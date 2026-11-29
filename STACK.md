@@ -709,10 +709,9 @@ PostgreSQL image".
 | Ingest TLS certificate | Cloudflare Origin CA, ECC, valid until 22 November 2041 | Variables `TLS_CERT` and `TLS_KEY`. The Origin CA ECC root expires 15 August 2029. |
 | Vehicle telemetry client | 1.3.0, vehicle firmware 2026.39.100 | From Tesla `fleet_status`. |
 | Tesla Fleet API | Region `na` | The owner's account is in the NA region. Streaming: 150,000 signals for 1 USD, a discount of 10 USD each month, a billing limit that the owner sets (ADR 0018). |
-| PostgreSQL | 19, Neon Free plan | Project `telemetry-19` (`weathered-feather-52305657`), region `aws-eu-central-1`, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
-| PostgreSQL recovery copy | 18.7, Neon Free plan | Project `telemetry` (`empty-pine-56940275`), branch `production`, endpoint `ep-young-dawn-bgyaj83l`: the data until the move to `telemetry-19`. No service writes to it. Its deletion needs the owner's approval (ADR 0019). |
+| PostgreSQL | 19, Neon Free plan | Project `telemetry` (`weathered-feather-52305657`), region `aws-eu-central-1`, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
 | Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-aged-bar-bgrle4tp`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
-| PostgreSQL test database | Neon branch `test` of `telemetry-19`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
+| PostgreSQL test database | Neon branch `test` of `telemetry`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
 | CI mise | 2026.11.14 | `version` input of the mise action; the same as on the development machine. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
@@ -877,8 +876,8 @@ never passes through an agent, a PR, or a log.
   records the estimate (ADR 0018).
 - The lead may create a second Railway service in project `calmdonut` when
   the architecture needs it.
-- The lead may create Neon branches of project `telemetry-19` (ADR 0019) as
-  isolated test databases, and an application role with limited privileges
+- The lead may create Neon branches of project `telemetry`
+  (`weathered-feather-52305657`, ADR 0019) as isolated test databases, and an application role with limited privileges
   (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
   lead decision 2).
 - The lead may ask Codex for a read-only second review of a single
