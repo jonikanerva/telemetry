@@ -172,7 +172,7 @@ reads the Rust version from `rust-toolchain.toml`
 
 | Task     | Content |
 | -------- | ------- |
-| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool or starts the service. |
+| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool. It starts a stopped service, and the first start installs the default kernel of the tool when none exists. |
 | `format` | `cargo fmt --all` and Prettier in write mode over the TypeScript packages and their config files. |
 | `lint`   | `cargo clippy --workspace --all-targets --locked -- -D warnings` for the host (linux/amd64 in CI), Clippy of `telemetry-web-server` with the feature `test-server`, type-aware Oxlint with `--deny-warnings`, and `tsc` of TypeScript 7 for `web`, `packages/api-client`, and `e2e`. |
 | `build`  | `cargo build --workspace --release --locked`, `vite build` of the SPA into `web/dist` with gzip copies, and the bundle-size check (`scripts/bundle-size.sh`). The build uses the committed client; it does not export or generate it. |
@@ -210,10 +210,10 @@ with the label of this project and the owner of the run;
 `scripts/test-postgres-test.sh` (in `checks`) tests these rules with stub
 programs. The passwords go to the tools through the environment or
 standard input, not on the command line. `verify`, `test`, `sqlx-check`, and
-`sqlx-prepare` need no URL and make no Neon connection. A missing Apple
-`container` or a stopped service fails the task; an agent sandbox that
-blocks its XPC service fails it the same way, so run these tasks outside
-the sandbox. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
+`sqlx-prepare` need no URL and make no Neon connection. The script starts a stopped service of Apple `container` itself
+(`container system start --enable-kernel-install`). A missing Apple
+`container` fails the task. An agent sandbox that blocks its XPC service
+fails the task with that cause, so run these tasks outside the sandbox. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
 role `neondb_owner` on the Neon branch `test` (§5). A missing URL is a
 failure, not a skipped check. Export it before the command
 (`set -a; . ./.env.test; set +a; mise run test-neon`, value in quotes); mise

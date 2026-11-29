@@ -23,7 +23,9 @@
 # `local` uses Apple `container` on the Mac. Each run gets a server of its
 # own: data in tmpfs, published on 127.0.0.1 with a random port in
 # 10000-18999, and labels with the owner process. The server goes away
-# when CMD ends. Each start removes the servers whose owner process is
+# when CMD ends. A stopped service of Apple `container` is started first;
+# a sandbox that blocks the service is a failure with that cause. Each
+# start removes the servers whose owner process is
 # gone, for example after `kill -9`. At most 4 servers of this project run
 # at the same time on the Mac; a new run waits for a free place. A nested
 # call inside CMD (for example `mise run test` inside `mise run verify`)
@@ -156,9 +158,34 @@ require_container() {
   case $version in
     '' | 0.*) die "Apple container ${version:-of an unknown version} is too old; version 1 or later is required" ;;
   esac
-  # An agent sandbox that blocks the XPC service of the tool fails here too.
+  ensure_service
+}
+
+# An agent sandbox that blocks the XPC service of the tool gives a
+# permission error. A start cannot correct that, so the script names the
+# cause.
+sandbox_blocked() { # $1 = the output of a failed `container system` call
+  case $1 in
+    *'not permitted'*)
+      die "an agent sandbox blocks the Apple container service (\"Operation not permitted\"). Run this command outside the sandbox." ;;
+  esac
+}
+
+# Starts the Apple container service when it is stopped. The flag
+# --enable-kernel-install prevents the question of the first start and
+# installs the default kernel of the tool when none exists. With standard
+# input from /dev/null, no start waits for an answer. The service stays
+# running after the run.
+ensure_service() {
+  if status_output=$(container system status 2>&1); then return 0; fi
+  sandbox_blocked "$status_output"
+  say "the Apple container service is stopped; starting it"
+  if ! start_output=$(container system start --enable-kernel-install 2>&1 < /dev/null); then
+    sandbox_blocked "$start_output"
+    die "'container system start --enable-kernel-install' failed: $start_output"
+  fi
   container system status > /dev/null 2>&1 ||
-    die "the Apple container service does not answer. Run 'container system start' (or run outside a sandbox that blocks it), then run the command again."
+    die "the Apple container service does not answer after its start. Run 'container system status' and read its output."
 }
 
 # A process identity that survives PID reuse: the PID and the start time.

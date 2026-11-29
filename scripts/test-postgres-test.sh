@@ -9,6 +9,10 @@
 #    of this project, and only a run directory with the name form of the
 #    script.
 #
+# 4. A stopped service of Apple `container` is started, without a question.
+# 5. A service that a sandbox blocks is not started, and the failure names
+#    the sandbox.
+#
 # `mise run checks` runs this script. It needs jq and openssl.
 set -eu
 
@@ -27,13 +31,23 @@ fail() {
 }
 
 # The stub `container`. STUB_LIST is the JSON of `container list`; `run`
-# always fails, so no test passes the start.
+# always fails, so no test passes the start. STUB_SERVICE is the state of
+# the service: `stopped` until a `system start` (the stub then writes
+# STUB_STARTED), or `blocked` by a sandbox.
 cat > "$work/bin/container" << 'EOF'
 #!/bin/sh
 echo "container $*" >> "$STUB_LOG"
 case $1 in
   --version) echo "container CLI version 1.7.1 (build: release)" ;;
-  system) exit 0 ;;
+  system)
+    case ${STUB_SERVICE:-running} in
+      blocked)
+        echo "Error: The operation couldn’t be completed. Operation not permitted" >&2
+        exit 1 ;;
+      stopped)
+        if [ "$2" = start ]; then : > "$STUB_STARTED"; exit 0; fi
+        [ -e "$STUB_STARTED" ] || { echo "Error: the service is not running" >&2; exit 1; } ;;
+    esac ;;
   list) printf '%s\n' "${STUB_LIST:-[]}" ;;
   delete) exit 0 ;;
   run) echo "stub: run refused" >&2; exit 1 ;;
@@ -88,8 +102,19 @@ if grep -q 'not-ours' "$log"; then fail "case 3: a call names the container of a
 [ ! -e "$stale_dir" ] || fail "case 3: the run directory of the stale container stays"
 [ -d "$other_dir" ] || fail "case 3: a directory outside the name form was removed"
 
+# 4. A stopped service: the script starts it and goes on to the run.
+run_script STUB_SERVICE=stopped STUB_STARTED="$work/started" || fail "case 4: the run did not fail"
+grep -q '^container system start --enable-kernel-install$' "$log" ||
+  fail "case 4: the stopped service was not started without a question"
+grep -q '^container run ' "$log" || fail "case 4: the run did not continue after the start"
+
+# 5. A blocked service: no start, and the failure names the sandbox.
+run_script STUB_SERVICE=blocked || fail "case 5: the run did not fail"
+if grep -q 'system start' "$log"; then fail "case 5: the script tried to start a blocked service"; fi
+grep -q 'sandbox blocks' "$work/out.log" || fail "case 5: the failure does not name the sandbox"
+
 if [ "$failures" -ne 0 ]; then
   cat "$work/out.log" >&2
   exit 1
 fi
-echo "test-postgres-test: 3 cases passed"
+echo "test-postgres-test: 5 cases passed"
