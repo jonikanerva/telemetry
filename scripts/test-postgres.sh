@@ -172,8 +172,10 @@ sandbox_blocked() { # $1 = the output of a failed `container system` call
 }
 
 # Starts the Apple container service when it is stopped. The flag
-# --enable-kernel-install prevents the question of the first start; with
-# standard input from /dev/null, no start waits for an answer.
+# --enable-kernel-install prevents the question of the first start and
+# installs the default kernel of the tool when none exists. With standard
+# input from /dev/null, no start waits for an answer. The service stays
+# running after the run.
 ensure_service() {
   if status_output=$(container system status 2>&1); then return 0; fi
   sandbox_blocked "$status_output"

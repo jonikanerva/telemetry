@@ -172,7 +172,7 @@ reads the Rust version from `rust-toolchain.toml`
 
 | Task     | Content |
 | -------- | ------- |
-| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool or starts the service. |
+| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool. It starts a stopped service, and the first start installs the default kernel of the tool when none exists. |
 | `format` | `cargo fmt --all` and Prettier in write mode over the TypeScript packages and their config files. |
 | `lint`   | `cargo clippy --workspace --all-targets --locked -- -D warnings` for the host (linux/amd64 in CI), Clippy of `telemetry-web-server` with the feature `test-server`, type-aware Oxlint with `--deny-warnings`, and `tsc` of TypeScript 7 for `web`, `packages/api-client`, and `e2e`. |
 | `build`  | `cargo build --workspace --release --locked`, `vite build` of the SPA into `web/dist` with gzip copies, and the bundle-size check (`scripts/bundle-size.sh`). The build uses the committed client; it does not export or generate it. |

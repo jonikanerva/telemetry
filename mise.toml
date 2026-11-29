@@ -39,7 +39,7 @@ run = [
   # the system packages that the browser needs.
   "if [ \"${CI:-}\" = true ]; then pnpm exec playwright install --with-deps chromium; else pnpm exec playwright install chromium; fi",
   # The local test server (scripts/test-postgres.sh): checks Apple
-  # `container` and its service, and pulls the image. CI has no Apple
+  # `container`, starts its service when it is stopped, and pulls the image. CI has no Apple
   # `container`; there scripts/test-postgres.sh ci starts the server.
   "if [ \"${CI:-}\" != true ]; then scripts/test-postgres.sh setup; fi",
 ]
