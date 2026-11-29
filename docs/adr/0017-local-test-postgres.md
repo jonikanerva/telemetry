@@ -2,6 +2,8 @@
 
 - Status: Accepted, 28 November 2026. Decided by the owner. The lead
   implemented the decision in PR #53.
+  - The image version `postgres:18.7-trixie` superseded by ADR 0019
+    (29 November 2026): `postgres:19.0-trixie`.
 - Scope: where the database tests and the SQLx check run, locally and in
   CI. Supersedes the test location of ADR 0002, "Test databases", and the
   statements of ADR 0008 that the development machine has no container

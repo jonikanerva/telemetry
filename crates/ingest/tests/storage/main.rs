@@ -1,4 +1,4 @@
-//! Tests of the storage against PostgreSQL 18: a local or CI test server
+//! Tests of the storage against PostgreSQL 19: a local or CI test server
 //! (`scripts/test-postgres.sh`), or the Neon branch `test` for the tests
 //! that need Neon (`mise run test-neon`).
 //!

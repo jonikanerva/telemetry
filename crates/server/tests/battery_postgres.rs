@@ -33,7 +33,8 @@ use telemetry_web_server::battery::postgres::{
 };
 use telemetry_web_server::battery::source::{BatterySource, SourceError, SourceRequest};
 
-const PRODUCTION_ENDPOINT: &str = "ep-young-dawn-bgyaj83l";
+/// The Neon endpoints that hold production data (`STACK.md` §15).
+const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
 const ROLES_SQL: &str = include_str!("../../../db/roles.sql");
 /// The migrations, in order. A new migration file joins this list.
 const MIGRATIONS: [&str; 1] = [include_str!("../../../migrations/0001_raw_tables.sql")];
@@ -43,7 +44,9 @@ fn test_url() -> String {
         "TEST_DATABASE_URL is not set. The database tests need the test database (README.md, Verification).",
     );
     assert!(
-        !url.to_ascii_lowercase().contains(PRODUCTION_ENDPOINT),
+        !PRODUCTION_ENDPOINTS
+            .iter()
+            .any(|endpoint| url.to_ascii_lowercase().contains(endpoint)),
         "TEST_DATABASE_URL names the production endpoint; the tests refuse it"
     );
     url

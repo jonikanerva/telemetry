@@ -297,7 +297,7 @@ run = [
   # - In `ci.yml`, each line with a `uses`, `version`, or `runs-on` key
   #   must have the one allowed form. The only allowed image is the
   #   PostgreSQL image of the database tests: one `postgres_image` line
-  #   with a PostgreSQL 18 tag and an index digest, which must be the
+  #   with a PostgreSQL 19 tag and an index digest, which must be the
   #   digest of that tag. Any other line with a `container`, `services`,
   #   or `image` key fails. Each mise action step must have a `version`
   #   input, each job must have one `runs-on`, and YAML anchors and
@@ -324,7 +324,7 @@ run = [
   uses_form=' +- uses: [a-z0-9-]+/[a-z0-9._-]+@[0-9a-f]{40} # v[0-9]+[.][0-9]+[.][0-9]+'
   version_form=' +version: [0-9]+[.][0-9]+[.][0-9]+'
   runs_form=' +runs-on: ubuntu-[0-9]+[.]04'
-  postgres_form=' +postgres_image: postgres:18[.][0-9]+-[a-z]+@sha256:[0-9a-f]{64}'
+  postgres_form=' +postgres_image: postgres:19[.][0-9]+-[a-z]+@sha256:[0-9a-f]{64}'
   # Every line with one of the keys (also quoted, also without "- ") and
   # every anchor or alias must be an allowed line. The keys container and
   # services have no allowed form; an image key only the postgres_image form.
@@ -334,7 +334,7 @@ run = [
     printf '%s\n' "$bad" | while IFS= read -r line; do
       echo "deps: $workflow line $line"
     done
-    echo "deps: the lines above are outside the allowlist. Allowed: '- uses: <owner>/<repo>@<40 lowercase hex> # vX.Y.Z' (a full release tag), 'version: X.Y.Z' (the mise action input), 'runs-on: ubuntu-NN.04', and 'postgres_image: postgres:18.N-<variant>@sha256:<64 lowercase hex>'. No container or services key and no other image key is allowed. $fix"
+    echo "deps: the lines above are outside the allowlist. Allowed: '- uses: <owner>/<repo>@<40 lowercase hex> # vX.Y.Z' (a full release tag), 'version: X.Y.Z' (the mise action input), 'runs-on: ubuntu-NN.04', and 'postgres_image: postgres:19.N-<variant>@sha256:<64 lowercase hex>'. No container or services key and no other image key is allowed. $fix"
     status=1
   fi
   # Each mise action step: the next two lines are "with:" and "version:".
@@ -386,13 +386,13 @@ run = [
     pg="$(sed -n 's/^ *postgres_image: postgres:\(.*\)$/\1/p' "$workflow")"
     pg_tag="${pg%@*}"; pg_digest="${pg#*@}"
     work="$(mktemp -d)"; printf '{}' > "$work/config.json"
-    pg_latest="$(DOCKER_CONFIG="$work" crane ls postgres | grep -E "^18[.][0-9]+-${pg_tag#*-}\$" | sort -V | tail -1)"
+    pg_latest="$(DOCKER_CONFIG="$work" crane ls postgres | grep -E "^19[.][0-9]+-${pg_tag#*-}\$" | sort -V | tail -1)"
     pg_tag_digest="$(DOCKER_CONFIG="$work" crane digest "postgres:$pg_tag" || true)"
     rm -rf "$work"
     if [ -z "$pg_latest" ] || [ -z "$pg_tag_digest" ]; then
       echo "deps: cannot read the postgres image tags or the digest of postgres:$pg_tag"; status=1
     else
-      echo "pinned CI postgres image: postgres:$pg_tag ($pg_digest); latest PostgreSQL 18 tag: $pg_latest"
+      echo "pinned CI postgres image: postgres:$pg_tag ($pg_digest); latest PostgreSQL 19 tag: $pg_latest"
       [ "$pg_tag_digest" = "$pg_digest" ] || { echo "deps: postgres_image pins $pg_digest, but postgres:$pg_tag is $pg_tag_digest"; status=1; }
     fi
   fi
