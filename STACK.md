@@ -192,7 +192,7 @@ reads the Rust version from `rust-toolchain.toml`
 
 Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the membership of `neon_superuser` (`the_roles_get_the_privileges_of_adr_0002`, `the_role_script_is_idempotent`). They run only in `test-neon` (ADR 0017). The filter of `test-db` and the filter of `test-neon` are complements.
 
-Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.1, cargo-shear 1.14.1,
+Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.2, cargo-shear 1.14.1,
 Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `rustls`, built from source, both programs `sqlx` and `cargo-sqlx`), jq
 1.8.2, crane 0.22.1, Node.js 24.22.3, and pnpm 12.23.0. `package.json` and
@@ -715,7 +715,7 @@ PostgreSQL image".
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
 | CI mise | 2026.11.14 | `version` input of the mise action; the same as on the development machine. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
-| CI action: mise | `jdx/mise-action` v5.3.0, commit `924e7c586e33d7d4bae9c14e26c5d22e2beb6e78` | Full commit SHA. |
+| CI action: mise | `jdx/mise-action` v5.4.0, commit `3277a0f272901982804abc53abd93520db809be4` | Full commit SHA. |
 | Test PostgreSQL image | `postgres:18.7-trixie`, index digest `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
 | Apple `container` | 1.7.1 on the development machine; version 1 or later required | Runs the local test server. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
 

@@ -7,7 +7,7 @@ idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 cargo-nextest = "0.9.152"
-cargo-deny = "0.22.1"
+cargo-deny = "0.22.2"
 "github:Boshen/cargo-shear" = "1.14.1"
 # sqlx-cli installs two programs: `sqlx` and `cargo-sqlx`. `cargo sqlx
 # prepare` (scripts/sqlx-metadata.sh) needs the second one.
