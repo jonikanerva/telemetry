@@ -5,7 +5,8 @@
     send a config whose estimated usage stays below 8 USD each month in
     the highest modelled month.
   - Grant 3 superseded by ADR 0019 (29 November 2026): the grant applies
-    to the Neon project `telemetry-19`.
+    to the Neon project `weathered-feather-52305657`, now named
+    `telemetry`.
 - Scope: three kinds of change that the lead may make without a separate
   owner approval. `STACK.md` §15 states the current grants.
 

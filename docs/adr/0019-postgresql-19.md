@@ -2,6 +2,14 @@
 
 - Status: Accepted, 29 November 2026. Decided by: owner. The lead
   implements the move.
+- Update, 29 November 2026: the owner approved the deletion of the
+  project `telemetry` (`empty-pine-56940275`, PostgreSQL 18) after every
+  row of it was found in the new project. The lead deleted it and renamed
+  the project `telemetry-19` (`weathered-feather-52305657`) to
+  `telemetry`. Decision 5 is complete. The test guards keep the endpoint
+  ID of the deleted project; their comment changes with the next ingest
+  change, because a change under `crates/ingest` releases ingest. A Railway rollback to a deployment before
+  the switch now names a deleted database; roll forward instead.
 - Scope: the major version of the production database and of the test
   databases, the Neon project that holds the production data, and the
   lead's Neon authority. Supersedes grant 3 of ADR 0004 for the new

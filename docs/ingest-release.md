@@ -12,7 +12,7 @@ Rules:
   URL into a PR, an issue, or a commit. Record counts, field names, and
   yes or no answers.
 - Run SQL read-only, for example in the Neon SQL Editor, on the branch
-  `production` of the project `telemetry-19`.
+  `production` of the project `telemetry`.
 - `railway` commands use the service `telemetry` in the environment
   `production` (`-s telemetry -e production`). The commands below leave
   out these two flags.
