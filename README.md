@@ -366,7 +366,7 @@ Two role tests need Neon. Run them with `mise run test-neon` after a
 change of the storage code, `db/`, `migrations/`, or a TLS crate, and
 before an ingest release. The task needs `NEON_TEST_DATABASE_URL`: the URL
 of the role `neondb_owner` on the Neon branch `test` of the project
-`telemetry`. Keep it in `.env.test` or another local file; never commit
+`telemetry-19`. Keep it in `.env.test` or another local file; never commit
 it:
 
 ```sh
