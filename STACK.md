@@ -213,7 +213,10 @@ standard input, not on the command line. `verify`, `test`, `sqlx-check`, and
 `sqlx-prepare` need no URL and make no Neon connection. The script starts a stopped service of Apple `container` itself
 (`container system start --enable-kernel-install`). A missing Apple
 `container` fails the task. An agent sandbox that blocks its XPC service
-fails the task with that cause, so run these tasks outside the sandbox. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
+fails the task with that cause. `.claude/settings.json` lists `setup`, `test`, `sqlx-check`, `sqlx-prepare`, and `verify` in
+`sandbox.excludedCommands`, so Claude Code runs a plain call such as
+`mise run verify` outside its sandbox. A call with `cd`, a pipe, a redirect,
+or an `&&` chain stays in the sandbox and fails. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
 role `neondb_owner` on the Neon branch `test` (§5). A missing URL is a
 failure, not a skipped check. Export it before the command
 (`set -a; . ./.env.test; set +a; mise run test-neon`, value in quotes); mise
