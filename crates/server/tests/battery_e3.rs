@@ -59,7 +59,8 @@ const DAILY_ROWS: [(i32, i64); 17] = [
 
 fn url() -> String {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
-    assert!(!url.to_ascii_lowercase().contains("ep-young-dawn-bgyaj83l"));
+    let lower = url.to_ascii_lowercase();
+    assert!(!lower.contains("ep-young-dawn-bgyaj83l") && !lower.contains("ep-aged-bar-bgrle4tp"));
     url
 }
 

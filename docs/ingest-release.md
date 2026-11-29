@@ -12,7 +12,7 @@ Rules:
   URL into a PR, an issue, or a commit. Record counts, field names, and
   yes or no answers.
 - Run SQL read-only, for example in the Neon SQL Editor, on the branch
-  `production` of the project `telemetry`.
+  `production` of the project `telemetry-19`.
 - `railway` commands use the service `telemetry` in the environment
   `production` (`-s telemetry -e production`). The commands below leave
   out these two flags.
@@ -27,9 +27,9 @@ Rules:
 2. Create the database roles on the branch `production`: README.md,
    "Database roles", steps 1 to 4. Expected: one JSON line
    `roles_applied`. Then read the server version read-only:
-   `SHOW server_version;`. Expected: PostgreSQL 18 (`18.x`), the major
-   version of the branch `test` (18.7). Another major version stops the
-   release: the migrations and the query metadata are tested on 18
+   `SHOW server_version;`. Expected: PostgreSQL 19 (`19.x`), the major
+   version of the branch `test` (19.0). Another major version stops the
+   release: the migrations and the query metadata are tested on 19
    (STACK.md section 5). Record the value in STACK.md section 15 in the
    next change.
 3. Set the service variables without a deployment. The values are the

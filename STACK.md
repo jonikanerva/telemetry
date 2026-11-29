@@ -199,7 +199,7 @@ Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
-server of PostgreSQL 18: Apple `container` locally, Docker in CI. Each has
+server of PostgreSQL 19 (ADR 0019): Apple `container` locally, Docker in CI. Each has
 TLS with a new test CA, the role `neondb_owner` (not a superuser), and
 `TEST_DATABASE_URL` with `sslrootcert`. A local run gets its own server
 (data in tmpfs, `127.0.0.1` with a random port in 10000-18999), which goes
@@ -256,7 +256,7 @@ Scope and gaps of `verify`:
   Markdown documents.
 
 **CI (GitHub Actions).** `.github/workflows/ci.yml` runs the jobs `ci`
-(with `postgres:18.7-trixie` on the runner, TLS, a test CA, and
+(with `postgres:19.0-trixie` on the runner, TLS, a test CA, and
 `sslmode=verify-full`), `vuln`, and `image-check` on `ubuntu-26.04`
 (linux/amd64) for each pull request that is not a draft and each push to
 `main`. A draft PR gets a run with skipped jobs. A daily schedule (04:17
@@ -625,7 +625,7 @@ approval.
 | §3: no scanner for the `apt-get` packages of the built image, the Rust toolchain, the mise tools, and the static C code of `/fleet-telemetry` | A known vulnerability there is found only by a manual comparison. | The manual comparisons of ADR 0005, decision 6. Before a change enables the `kafka` dispatcher, compare the OpenSSL and libcurl records one by one. | ADR 0005 | The built image can be downloaded; a scanner covers these surfaces; another dispatcher or another libzmq address; or by 2027-01-25. |
 | §3: reviewed ignore files of the image scan | An ignored advisory that later gets a Debian fix or a KEV listing stays hidden until its entry expires. | A recorded decision and an expiry for each entry; the deployment-fact checks; the build-log check of §15; manual KEV comparison. | ADR 0005 | Expiry: Go entries 2027-02-24, Debian 13 entries 2027-01-25. Earlier with a new upstream release, a base image change, a broken deployment fact, or a KEV listing. |
 | §3: no scan of the builder image `rust:<version>-slim-trixie` | A compiler or linker vulnerability that changes the binary is not found by a scanner. | The tag is pinned (`<channel of rust-toolchain.toml>-slim-<Debian codename of the final stage>`; no check holds this form); `deps` prints the newest tag; `image-check` runs the binary; manual KEV comparison. | ADR 0005 | A scanner of the built image in CI; a build-stage advisory in CISA KEV; a change of the builder image. |
-| §3: no scan of the test image `postgres:18.7-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. | It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). | ADR 0005, ADR 0017 | The image is used outside the tests. |
+| §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. | It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). | ADR 0005, ADR 0017, ADR 0019 | The image is used outside the tests. |
 | §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. | The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. | ADR 0011 | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
 | §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. | The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. | ADR 0008 | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
 | §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. | A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/ingest-release.md`. | ADR 0008 | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
@@ -709,14 +709,15 @@ PostgreSQL image".
 | Ingest TLS certificate | Cloudflare Origin CA, ECC, valid until 22 November 2041 | Variables `TLS_CERT` and `TLS_KEY`. The Origin CA ECC root expires 15 August 2029. |
 | Vehicle telemetry client | 1.3.0, vehicle firmware 2026.39.100 | From Tesla `fleet_status`. |
 | Tesla Fleet API | Region `na` | The owner's account is in the NA region. Streaming: 150,000 signals for 1 USD, a discount of 10 USD each month, a billing limit that the owner sets (ADR 0018). |
-| PostgreSQL | 18, Neon Free plan | Project `telemetry`, region `aws-eu-central-1`, database `neondb`, branch `production`. The branch `test` runs 18.7. |
-| Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-young-dawn-bgyaj83l`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
-| PostgreSQL test database | Neon branch `test`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
+| PostgreSQL | 19, Neon Free plan | Project `telemetry-19` (`weathered-feather-52305657`), region `aws-eu-central-1`, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
+| PostgreSQL recovery copy | 18.7, Neon Free plan | Project `telemetry` (`empty-pine-56940275`), branch `production`, endpoint `ep-young-dawn-bgyaj83l`: the data until the move to `telemetry-19`. No service writes to it. Its deletion needs the owner's approval (ADR 0019). |
+| Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-aged-bar-bgrle4tp`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
+| PostgreSQL test database | Neon branch `test` of `telemetry-19`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
 | CI mise | 2026.11.14 | `version` input of the mise action; the same as on the development machine. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
 | CI action: mise | `jdx/mise-action` v5.4.0, commit `3277a0f272901982804abc53abd93520db809be4` | Full commit SHA. |
-| Test PostgreSQL image | `postgres:18.7-trixie`, index digest `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
+| Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
 | Apple `container` | 1.7.1 on the development machine; version 1 or later required | Runs the local test server. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
 
 ### Release rules of the ingest service
@@ -868,7 +869,7 @@ The owner makes `WEB_PASSWORD_HASH` with `telemetry-web-server
 hash-password` on the owner's computer (README, "Web password"); the hash
 never passes through an agent, a PR, or a log.
 
-### Lead authority (ADR 0004, ADR 0007, ADR 0018)
+### Lead authority (ADR 0004, ADR 0007, ADR 0018, ADR 0019)
 
 - The lead may change and send the vehicle telemetry config when the
   estimated Tesla usage of the config stays below 8 USD each month in the
@@ -876,8 +877,8 @@ never passes through an agent, a PR, or a log.
   records the estimate (ADR 0018).
 - The lead may create a second Railway service in project `calmdonut` when
   the architecture needs it.
-- The lead may create Neon branches of project `telemetry` as isolated test
-  databases, and an application role with limited privileges
+- The lead may create Neon branches of project `telemetry-19` (ADR 0019) as
+  isolated test databases, and an application role with limited privileges
   (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
   lead decision 2).
 - The lead may ask Codex for a read-only second review of a single
