@@ -42,7 +42,7 @@ if [ -z "${TEST_DATABASE_URL:-}" ]; then
 fi
 # Host names are case-insensitive, so compare in lower case.
 case $(printf '%s' "$TEST_DATABASE_URL" | tr '[:upper:]' '[:lower:]') in
-  *ep-young-dawn-bgyaj83l*)
+  *ep-young-dawn-bgyaj83l*|*ep-aged-bar-bgrle4tp*)
     echo "sqlx-metadata: TEST_DATABASE_URL names the production endpoint. Refused." >&2
     exit 1 ;;
 esac

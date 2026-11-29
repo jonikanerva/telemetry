@@ -41,8 +41,10 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
 
-/// The Neon endpoint of the production branch (`STACK.md` §15).
-const PRODUCTION_ENDPOINT: &str = "ep-young-dawn-bgyaj83l";
+/// The Neon endpoints that hold production data (`STACK.md` §15): the
+/// production branch of `telemetry-19` and of the earlier project
+/// `telemetry`.
+const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
 
 /// Objects of earlier runs older than this are removed.
 const STALE_AFTER: Duration = Duration::from_hours(6);
@@ -69,18 +71,21 @@ pub fn test_url() -> SecretString {
 /// in a `host` or `options` parameter, or with the `-pooler` suffix. The
 /// error text does not hold the URL.
 pub fn guard(url: &str) -> Result<(), &'static str> {
-    if url.to_ascii_lowercase().contains(PRODUCTION_ENDPOINT) {
+    if names_production(url) {
         return Err("production endpoint");
     }
     let options = PgConnectOptions::from_str(url).map_err(|_| "not a PostgreSQL URL")?;
-    if options
-        .get_host()
-        .to_ascii_lowercase()
-        .contains(PRODUCTION_ENDPOINT)
-    {
+    if names_production(options.get_host()) {
         return Err("production endpoint");
     }
     Ok(())
+}
+
+fn names_production(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    PRODUCTION_ENDPOINTS
+        .iter()
+        .any(|endpoint| text.contains(endpoint))
 }
 
 /// The connection settings of the owner role for `schema`, as the storage
@@ -769,6 +774,9 @@ fn the_guard_refuses_the_production_endpoint() {
         "postgresql://u:p@EP-YOUNG-DAWN-BGYAJ83L.c-9.eu-central-1.aws.neon.tech/neondb",
         "postgresql://u:p@10.0.0.1/neondb?options=endpoint%3Dep-young-dawn-bgyaj83l",
         "postgresql://u:p@other.invalid/neondb?host=ep-young-dawn-bgyaj83l.aws.neon.tech",
+        "postgresql://u:p@ep-aged-bar-bgrle4tp.c-9.eu-central-1.aws.neon.tech/neondb",
+        "postgresql://u:p@EP-AGED-BAR-BGRLE4TP-pooler.c-9.eu-central-1.aws.neon.tech/neondb",
+        "postgresql://u:p@10.0.0.1/neondb?options=endpoint%3Dep-aged-bar-bgrle4tp",
     ] {
         assert_eq!(guard(url), Err("production endpoint"), "{url}");
     }
