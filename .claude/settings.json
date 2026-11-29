@@ -1,5 +1,12 @@
 {
   "sandbox": {
-    "excludedCommands": ["mise run light *"]
+    "excludedCommands": [
+      "mise run setup *",
+      "mise run light *",
+      "mise run test *",
+      "mise run sqlx-check *",
+      "mise run sqlx-prepare *",
+      "mise run verify *"
+    ]
   }
 }
