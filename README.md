@@ -315,7 +315,7 @@ mise run verify
 
 `mise run verify` runs the database tests on a new local PostgreSQL
 server in [Apple `container`](https://github.com/apple/container) (version
-1 or later, with its service started: `container system start`). It needs
+1 or later). The task starts a stopped service of the tool itself. It needs
 no database URL. `mise run setup` checks the tool and pulls the image.
 
 `mise run verify` is the single local gate. During development, run

@@ -61,8 +61,9 @@
   the wider scope.
 
 - A local `verify` runs the database tests in about 18 s of test time
-  and uses no CU-hours. It needs Apple `container` and its service; a
-  missing tool or a stopped service fails `setup` and `verify`.
+  and uses no CU-hours. It needs Apple `container` and its service. A
+  missing tool fails `setup` and `verify`. The script starts a stopped
+  service itself.
 - Agents in a sandbox that blocks the XPC service of Apple `container`
   must run the database commands outside the sandbox.
 - A local server cannot show these Neon facts. `test-neon` and the

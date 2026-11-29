@@ -210,10 +210,10 @@ with the label of this project and the owner of the run;
 `scripts/test-postgres-test.sh` (in `checks`) tests these rules with stub
 programs. The passwords go to the tools through the environment or
 standard input, not on the command line. `verify`, `test`, `sqlx-check`, and
-`sqlx-prepare` need no URL and make no Neon connection. A missing Apple
-`container` or a stopped service fails the task; an agent sandbox that
-blocks its XPC service fails it the same way, so run these tasks outside
-the sandbox. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
+`sqlx-prepare` need no URL and make no Neon connection. The script starts a stopped service of Apple `container` itself
+(`container system start --enable-kernel-install`). A missing Apple
+`container` fails the task. An agent sandbox that blocks its XPC service
+fails the task with that cause, so run these tasks outside the sandbox. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
 role `neondb_owner` on the Neon branch `test` (§5). A missing URL is a
 failure, not a skipped check. Export it before the command
 (`set -a; . ./.env.test; set +a; mise run test-neon`, value in quotes); mise
