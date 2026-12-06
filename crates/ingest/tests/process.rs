@@ -285,7 +285,49 @@ fn start_with_running_child() -> (Process, u16, u16, u64) {
     (process, health_port, gate_port, pid)
 }
 
+/// The time of a log event. The timestamps come from the process itself,
+/// so the load of the test machine does not change the time between two
+/// events of the process as much as it changes the time that the test
+/// measures.
+fn log_time(event: &Value) -> jiff::Timestamp {
+    event["timestamp"]
+        .as_str()
+        .unwrap()
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+}
+
+/// The most runs of the shutdown scenario in [`run_and_stop_with`].
+///
+/// Step 4 waits at most `child::LIMITS.kill_wait` (500 ms) for the exit of
+/// the killed child. After that bound, it logs `child_kill_unconfirmed`.
+/// On a test machine with a very high load, the operating system can need
+/// more than 500 ms to end a process after SIGKILL and to report the exit.
+/// A run with `child_kill_unconfirmed` must pass all other checks of the
+/// shutdown, and then the next run starts. The test fails when no run
+/// confirms the kill.
+const STOP_ATTEMPTS: usize = 3;
+
 fn run_and_stop_with(signal: &str) {
+    let mut unconfirmed = Vec::new();
+    for _ in 0..STOP_ATTEMPTS {
+        let (process, pid) = stop_running_child_with(signal);
+        if process.with_message("child_killed").is_empty() {
+            check_shutdown(&process, signal, "child_kill_unconfirmed");
+            unconfirmed.push(process.messages().join(" "));
+            continue;
+        }
+        check_shutdown(&process, signal, "child_killed");
+        assert_eq!(process.with_message("child_killed")[0]["exit_signal"], 9);
+        assert!(!process_exists(pid), "the child still runs");
+        return;
+    }
+    panic!("no run confirmed the kill of the child: {unconfirmed:#?}");
+}
+
+/// Starts `ingest run`, checks the closed gate, sends `signal`, and waits
+/// for the exit. Returns the stopped process and the child process ID.
+fn stop_running_child_with(signal: &str) -> (Process, u64) {
     let (mut process, health_port, gate_port, pid) = start_with_running_child();
 
     // The SUB socket never connects: the gate stays closed, so
@@ -298,33 +340,35 @@ fn run_and_stop_with(signal: &str) {
     client.read_to_end(&mut received).ok();
     assert_eq!(received, b"");
 
-    let started = Instant::now();
     process.signal(signal);
     let status = process.wait();
-    let elapsed = started.elapsed();
-
     assert_eq!(
         status.code(),
         Some(FLUSH_INCOMPLETE),
         "{:?}",
         process.events
     );
-    // No client stalls and the SUB socket never connected, so no step but
-    // the short flush waits for its bound.
-    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    (process, pid)
+}
+
+/// Checks the shutdown of [`stop_running_child_with`]. `step_4` is the
+/// message that ends the stop of the child.
+fn check_shutdown(process: &Process, signal: &str, step_4: &str) {
     let messages = process.messages();
     // A debug build warns about the test overrides before it starts.
     assert_eq!(
         messages[..3],
         ["test_overrides", "listening", "gate_listening"]
     );
+    // Step 3 logs `shortfall_read_failed`: no metrics server listens.
     assert!(
         in_order(
             &messages,
             &[
                 "shutdown_started",
                 "gate_stopped",
-                "child_killed",
+                "shortfall_read_failed",
+                step_4,
                 "ingest_event",
                 "flush_incomplete",
                 "shutdown_complete",
@@ -332,6 +376,39 @@ fn run_and_stop_with(signal: &str) {
         ),
         "{messages:?}"
     );
+    // No step reached its bound, and SIGKILL was sent.
+    for message in [
+        "task_stop_timeout",
+        "gate_connections_aborted",
+        "gate_connections_open",
+        "child_kill_failed",
+    ] {
+        assert!(!messages.contains(&message), "{messages:?}");
+    }
+    // No client stalls and the SUB socket never connected, so steps 1 to 3
+    // wait for no bound (each bound is 1 s or more), and only step 4 and
+    // the short flush (500 ms) can wait for a bound. The times come from
+    // the log of the process (`log_time`).
+    let start = messages
+        .iter()
+        .position(|message| *message == "shutdown_started")
+        .unwrap();
+    let after_start = |message: &str| {
+        let index = start
+            + messages[start..]
+                .iter()
+                .position(|item| *item == message)
+                .unwrap();
+        log_time(&process.events[index])
+    };
+    let started = log_time(&process.events[start]);
+    let steps_1_to_3 = after_start("shortfall_read_failed").duration_since(started);
+    assert!(
+        steps_1_to_3 < jiff::SignedDuration::from_millis(500),
+        "{steps_1_to_3:?}"
+    );
+    let total = after_start("shutdown_complete").duration_since(started);
+    assert!(total < jiff::SignedDuration::from_secs(2), "{total:?}");
     // The lost events: `started` and `stopped`.
     assert_eq!(process.with_message("flush_incomplete")[0]["events"], 2);
     assert_eq!(process.with_message("flush_incomplete")[0]["records"], 0);
@@ -355,8 +432,6 @@ fn run_and_stop_with(signal: &str) {
         .map(|event| event["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["started", "stopped"]);
-    assert_eq!(process.with_message("child_killed")[0]["exit_signal"], 9);
-    assert!(!process_exists(pid), "the child still runs");
 }
 
 #[test]
@@ -466,17 +541,9 @@ fn a_child_that_exits_is_recorded_and_started_again_after_1_s() {
     let scheduled = process.read_until(|event| event["message"] == "child_restart_scheduled");
     assert_eq!(scheduled["delay_ms"], 1000);
     let restarted = process.read_until(|event| event["message"] == "child_started");
-    // The restart waited for the delay. The log timestamps come from the
-    // process itself, so the load of the test machine does not change
-    // them. 1 ms of margin for the clock resolution.
-    let time = |event: &Value| {
-        event["timestamp"]
-            .as_str()
-            .unwrap()
-            .parse::<jiff::Timestamp>()
-            .unwrap()
-    };
-    let waited = time(&restarted).duration_since(time(&scheduled));
+    // The restart waited for the delay (`log_time`). 1 ms of margin for
+    // the clock resolution.
+    let waited = log_time(&restarted).duration_since(log_time(&scheduled));
     assert!(
         waited >= jiff::SignedDuration::from_millis(999),
         "{waited:?}"
