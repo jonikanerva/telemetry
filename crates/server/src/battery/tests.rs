@@ -39,6 +39,12 @@ impl BatterySource for Unreachable {
     }
 }
 
+impl crate::snapshot::SnapshotSource for Unreachable {
+    fn snapshot_rows<'a>(&'a self, _scenario: Option<&'a str>) -> crate::snapshot::RowsFuture<'a> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+}
+
 impl crate::consumption::ConsumptionSource for Unreachable {
     fn consumption<'a>(
         &'a self,
@@ -212,12 +218,13 @@ async fn send_with(
         sessions: SessionLimits::OWNER,
         throttle: ThrottleLimits::DEFAULT,
     });
-    let (_, consumption) = super::unit_test_state();
+    let (_, consumption, snapshot) = super::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         State::with_source(source.clone()),
         consumption,
+        snapshot,
     );
     let router = app::router(state, &files);
 
@@ -316,9 +323,9 @@ fn contract() -> &'static Value {
 
 /// Checks `value` against `schema` for the forms of the contract:
 /// `$ref`, `oneOf` (exactly one match), `type`, `enum`, `required`,
-/// `properties` (no undeclared key), `items`, `minimum`, `maximum`, and
-/// `format: date-time` (the strict wire instant).
-fn check(value: &Value, schema: &Value) {
+/// `properties` (no undeclared key), `additionalProperties`, `items`,
+/// `minimum`, `maximum`, and `format: date-time` (the strict wire instant).
+pub(crate) fn check(value: &Value, schema: &Value) {
     assert!(matches(value, schema), "{value} does not match {schema}");
 }
 
@@ -397,6 +404,12 @@ fn matches(value: &Value, schema: &Value) -> bool {
                     _ => return false,
                 }
             }
+        }
+        if let Some(additional) = schema.get("additionalProperties")
+            && additional.is_object()
+            && !object.values().all(|item| matches(item, additional))
+        {
+            return false;
         }
     }
     true

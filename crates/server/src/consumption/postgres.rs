@@ -83,7 +83,7 @@ pub async fn read_consumption_with(
         .map_err(|error| statement(&error))?;
     // The vehicles, the connection, the newest battery rows, and the
     // losses: the statements of the battery read.
-    let (vehicles, connectivity) = read_header(&mut tx, window).await?;
+    let (vehicles, connectivity) = read_header(&mut tx, window.to()).await?;
     let VehicleCount::One(vehicle_id) = vehicles else {
         commit(tx).await?;
         return Ok(Snapshot {

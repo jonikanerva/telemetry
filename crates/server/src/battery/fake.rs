@@ -15,8 +15,9 @@
 //!   two ids give 500 `data_contract_violation`.
 //! - `signals`: `vehicle_id`, `field` (8 `Soc`, 158 `EnergyRemaining`,
 //!   263 `NominalFullPackEnergyKwh`, 86 `OutsideTemp`; the consumption
-//!   view also reads 10 `Gear` and 5 `Odometer`; other fields are
-//!   ignored), `created_at`, `received_at`, `value_type` (the proto field
+//!   view also reads 10 `Gear` and 5 `Odometer`, and the snapshot the
+//!   fields of its allowlist; other fields are ignored), `created_at`,
+//!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
 //!   the column that `value_type` needs. `value_type` 10 is the invalid
@@ -88,10 +89,12 @@ use telemetry_web_domain::battery::{
     SignalRow, Snapshot, VehicleCount, Window, newest_connectivity, select_events, series_snapshot,
     tile_snapshot,
 };
+use telemetry_web_domain::snapshot::StoredRow;
 use tracing::warn;
 
 use super::source::{BatterySource, SnapshotFuture, SourceError, SourceRequest};
 use crate::consumption::{ConsumptionFuture, ConsumptionSource};
+use crate::snapshot::{RowsFuture, SnapshotSource};
 use crate::wire::Instant;
 
 /// The cookie that names the scenario.
@@ -169,6 +172,24 @@ impl BatterySource for FakeSource {
 impl ConsumptionSource for FakeSource {
     fn consumption<'a>(&'a self, request: &'a SourceRequest) -> ConsumptionFuture<'a> {
         Box::pin(self.read_consumption(request))
+    }
+}
+
+impl SnapshotSource for FakeSource {
+    fn snapshot_rows<'a>(&'a self, scenario: Option<&'a str>) -> RowsFuture<'a> {
+        Box::pin(async move {
+            // The range key does not matter: the snapshot reads the rows
+            // before `now` of the scenario.
+            let request = SourceRequest {
+                key: telemetry_web_domain::battery::RangeKey::Day,
+                scenario: scenario.map(str::to_owned),
+            };
+            let scenario = self.scenario(&request).await?;
+            snapshot_rows(&scenario, &request).map_err(|reason| {
+                warn!(reason, "scenario_invalid");
+                SourceError::Internal("scenario_invalid")
+            })
+        })
     }
 }
 
@@ -485,6 +506,43 @@ fn consumption_snapshot(
         tiles: battery.tiles,
         connectivity: battery.connectivity,
         events: battery.events,
+    })
+}
+
+/// The snapshot rows of a scenario: every signal of the vehicle. The
+/// rules of `telemetry_web_domain::snapshot` choose the newest row of each
+/// field before `now`, as the SQL of `crate::snapshot::postgres` does.
+fn snapshot_rows(
+    scenario: &Scenario,
+    request: &SourceRequest,
+) -> Result<crate::snapshot::Rows, &'static str> {
+    // The vehicles and the connectivity row: the battery snapshot of the
+    // scenario, which also checks the rows.
+    let battery = snapshot(scenario, request)?;
+    let signals = match battery.vehicles {
+        VehicleCount::One(vehicle_id) => scenario
+            .signals
+            .iter()
+            .filter(|signal| signal.vehicle_id == vehicle_id)
+            .map(|signal| StoredRow {
+                field: signal.field,
+                created_at: signal.created_at.timestamp(),
+                received_at: signal.received_at.timestamp(),
+                value_type: signal.value_type,
+                int_value: signal.int_value,
+                float_value: signal.float_value.map(FloatJson::value),
+                text_value: signal.text_value.clone(),
+                bool_value: signal.bool_value,
+                json_value: None,
+            })
+            .collect(),
+        VehicleCount::None | VehicleCount::Many => Vec::new(),
+    };
+    Ok(crate::snapshot::Rows {
+        now: scenario.now.timestamp(),
+        vehicles: battery.vehicles,
+        connectivity: battery.connectivity,
+        signals,
     })
 }
 

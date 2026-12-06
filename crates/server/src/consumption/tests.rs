@@ -100,12 +100,13 @@ async fn send(
         sessions: SessionLimits::OWNER,
         throttle: ThrottleLimits::DEFAULT,
     });
-    let (battery, _) = crate::battery::unit_test_state();
+    let (battery, _, snapshot) = crate::battery::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         battery,
         State::with_source(source.clone()),
+        snapshot,
     );
     let router = app::router(state, &files);
     let mut request = Request::builder().uri(uri);

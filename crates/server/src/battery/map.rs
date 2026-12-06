@@ -15,7 +15,7 @@ use crate::wire::Instant;
 #[error("a value does not fit the wire contract")]
 pub struct MapError;
 
-fn instant(at: jiff::Timestamp) -> Result<Instant, MapError> {
+pub(crate) fn instant(at: jiff::Timestamp) -> Result<Instant, MapError> {
     Instant::from_timestamp(at).map_err(|_| MapError)
 }
 
@@ -140,7 +140,8 @@ pub fn gaps(gaps: &domain::Limited<domain::Gap>) -> Result<dto::Gaps, MapError> 
     })
 }
 
-fn connection(connection: domain::Connection) -> Result<dto::Connection, MapError> {
+/// Maps a connection fact. The snapshot uses it too.
+pub(crate) fn connection(connection: domain::Connection) -> Result<dto::Connection, MapError> {
     Ok(match connection {
         domain::Connection::Connected { at } => dto::Connection::Connected { at: instant(at)? },
         domain::Connection::Disconnected { at } => {
@@ -150,7 +151,8 @@ fn connection(connection: domain::Connection) -> Result<dto::Connection, MapErro
     })
 }
 
-const fn freshness(freshness: domain::Freshness) -> dto::Freshness {
+/// Maps a freshness. The snapshot uses it too.
+pub(crate) const fn freshness(freshness: domain::Freshness) -> dto::Freshness {
     match freshness {
         domain::Freshness::Current => dto::Freshness::Current,
         domain::Freshness::Overdue => dto::Freshness::Overdue,

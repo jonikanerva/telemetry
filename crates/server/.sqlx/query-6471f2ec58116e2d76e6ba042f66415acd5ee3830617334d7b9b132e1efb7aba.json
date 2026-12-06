@@ -1,0 +1,111 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            f.field AS \"field!\",\n            s.created_at AS \"created_at!: jiff_sqlx::Timestamp\",\n            s.received_at AS \"received_at!: jiff_sqlx::Timestamp\",\n            s.value_type AS \"value_type!\",\n            s.int_value,\n            s.float_value,\n            left(s.text_value, 65) AS \"text_value\",\n            s.bool_value,\n            CASE WHEN octet_length(s.json_value::text) <= 2048 THEN s.json_value END AS \"json_value\"\n        FROM unnest($2::integer[]) AS f (field)\n        JOIN LATERAL (\n            SELECT created_at, received_at, value_type, int_value, float_value,\n                   text_value, bool_value, json_value\n            FROM vehicle_signal\n            WHERE vehicle_id = $1 AND field = f.field AND created_at < $3\n            ORDER BY created_at DESC\n            LIMIT 1\n        ) AS s ON true\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "field!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "received_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "value_type!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "value_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "int_value",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "int_value"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "float_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "float_value"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text_value",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bool_value",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "bool_value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "json_value",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Int4Array",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "6471f2ec58116e2d76e6ba042f66415acd5ee3830617334d7b9b132e1efb7aba"
+}
