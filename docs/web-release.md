@@ -53,9 +53,11 @@ Rules:
    script (`web_columns`). The snapshot of ADR 0020 needs the grants of
    `bool_value` and `json_value`: run the script without a password
    variable, from a checkout of the head of the PR to merge, before the
-   merge. Then check the grants:
-   `SELECT column_name FROM information_schema.column_privileges WHERE grantee = 'telemetry_web' AND table_name = 'vehicle_signal' ORDER BY 1`
+   merge. Then check the grants as the role that ran the script:
+   `SELECT a.attname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid WHERE n.nspname = 'raw' AND c.relname = 'vehicle_signal' AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('telemetry_web', c.oid, a.attnum, 'SELECT') ORDER BY 1`
    lists `bool_value` and `json_value`, and not `latitude` or `longitude`.
+   Do not use `information_schema.column_privileges`: it shows no rows for
+   the owner role, because that role does not inherit the grant roles.
 4. Set the service variables without a deployment. The values are the
    rows of the table "Railway settings of the service `telemetry-web`"
    whose column "Where the lead sets it" names a variable. Use
