@@ -1,8 +1,8 @@
 //! The read of `dispatch_total` from the Prometheus metrics of
 //! `fleet-telemetry` (ADR 0001, "ZMQ shortfall check").
 //!
-//! The metric, from the upstream source at tag `v0.10.1` (commit
-//! `6689adb`):
+//! The metric, from the upstream source at tag `v0.10.2` (commit
+//! `012d543`):
 //!
 //! - `server/streaming/socket.go`, lines 378-382: the counter has the
 //!   name `dispatch_total` and the one label `record_type`. Lines 288-291:

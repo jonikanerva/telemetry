@@ -34,5 +34,11 @@ permissions:
 # version (profile §2.1). The generated client is the same with the
 # override (scripts/contract-check.sh). Remove the override when a
 # generator release depends on js-yaml 4.3.2 or later.
+# @hey-api/shared 0.5.0, also a dependency of the generator, pins
+# cross-spawn 7.0.6. That version has the Windows-only advisories
+# GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f;
+# cross-spawn 7.1.2 fixes all three in the same major version. Remove the
+# override when a generator release depends on cross-spawn 7.1.1 or later.
 overrides:
   '@hey-api/json-schema-ref-parser@1.4.4>js-yaml': 4.3.2
+  '@hey-api/shared@0.5.0>cross-spawn': 7.1.2

@@ -23,7 +23,7 @@
 # binary links against the same glibc. The vuln task checks both parts.
 # rust-toolchain.toml is not copied: it also names rustfmt and Clippy,
 # which the build does not need and the slim image does not have.
-FROM rust:1.100.0-slim-trixie AS build
+FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /build
 # The query macros read the committed metadata in crates/ingest/.sqlx/ and
 # never connect to a database. .cargo/config.toml sets the same value.
@@ -45,7 +45,7 @@ RUN cargo build --release --locked -p ingest
 
 # Stage 2: the upstream server. The Tesla image has no shell. The final
 # stage copies only the binary.
-FROM tesla/fleet-telemetry:v0.10.1 AS upstream
+FROM tesla/fleet-telemetry:v0.10.2 AS upstream
 
 FROM debian:trixie-slim
 # The upgrade installs the Debian security fixes that are newer than the base

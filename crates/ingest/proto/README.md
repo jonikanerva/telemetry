@@ -4,11 +4,11 @@ These files are unchanged copies of the protobuf schema of Tesla's
 `fleet-telemetry` server. `build.rs` generates the Rust types from them
 (ADR 0001, "Wire format: protobuf").
 
-- Source: <https://github.com/teslamotors/fleet-telemetry/tree/6689adb831691b1de211b4aa8220babf7309f31c/protos>
-- Tag: `v0.10.1`. The deployed image is `tesla/fleet-telemetry:v0.10.1`
+- Source: <https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/protos>
+- Tag: `v0.10.2`. The deployed image is `tesla/fleet-telemetry:v0.10.2`
   (`ingest/Dockerfile`).
-- Commit: `6689adb831691b1de211b4aa8220babf7309f31c`. The GitHub API
-  showed on 26 November 2026 that tag `v0.10.1` points to this commit.
+- Commit: `012d543829d47f28ed1c3bedeef25bd2c1a3cd8d`. Tag `v0.10.2`
+  points to this commit (`git ls-remote`).
 - Licence: Apache License 2.0. `LICENSE` is the licence file of the
   upstream repository at the same commit.
 

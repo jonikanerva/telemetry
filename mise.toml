@@ -7,7 +7,7 @@ idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 cargo-nextest = "0.9.152"
-cargo-deny = "0.22.2"
+cargo-deny = "0.22.3"
 "github:Boshen/cargo-shear" = "1.14.1"
 # sqlx-cli installs two programs: `sqlx` and `cargo-sqlx`. `cargo sqlx
 # prepare` (scripts/sqlx-metadata.sh) needs the second one.
@@ -18,8 +18,8 @@ jq = "1.8.2"
 crane = "0.22.1"
 # The build-time runtime and the package manager of the SPA (STACK.md §1).
 # Node is not a production requirement: the web image serves the built files.
-node = "24.22.3"
-pnpm = "12.23.0"
+node = "24.23.0"
+pnpm = "12.26.0"
 
 [tasks.setup]
 description = "Install the pinned tools, the Rust toolchain, the locked dependencies, and the browser of the tests"
