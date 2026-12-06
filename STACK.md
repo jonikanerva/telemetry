@@ -486,12 +486,15 @@ at the pin.
 | @axe-core/playwright | 4.14.1 | `telemetry-web-e2e` | Accessibility checks in the journeys | MPL-2.0 (test only; the image holds no file of it) |
 | @types/react, @types/react-dom, @types/node | 19.3.3, 19.3.0, 24.19.4 | dev | Types; `@types/node` follows the Node 24 runtime | MIT |
 
-Override: `pnpm-workspace.yaml` sets `js-yaml` 4.3.2 for
+Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.2 for
 `@hey-api/json-schema-ref-parser@1.4.4`, which pins js-yaml 4.2.0 with
 three high advisories (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
-GHSA-2883-xcg3-v3hh). `contract-check` proves that the generated client
-does not change. Remove the override when a generator release depends on
-js-yaml 4.3.2 or later.
+GHSA-2883-xcg3-v3hh). It sets `cross-spawn` 7.1.2 for
+`@hey-api/shared@0.5.0`, which pins cross-spawn 7.0.6 with three
+Windows-only advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
+GHSA-w3gc-668g-rf8f). `contract-check` proves that the generated client
+does not change. Remove each override when a generator release depends on
+js-yaml 4.3.2 or later, or on cross-spawn 7.1.1 or later.
 
 Facts of the dependency tree:
 
