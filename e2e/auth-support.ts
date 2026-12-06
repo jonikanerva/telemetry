@@ -16,6 +16,13 @@ import { expect } from './support.js';
  */
 export const TEST_PASSWORD = 'e2e test-only password, not a secret 0001';
 
+/**
+ * The agent token of the test server (ADR 0020). It is a test-only value:
+ * playwright.config.ts gives the server its SHA-256 digest. It is never a
+ * real token.
+ */
+export const AGENT_TOKEN = '5a'.repeat(32);
+
 /** The name of the session cookie (ADR 0012). */
 export const SESSION_COOKIE = '__Host-telemetry_session';
 

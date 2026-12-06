@@ -32,12 +32,18 @@
 // same binary, from the test-only password of auth-support.ts. So the
 // repository holds no hash, and the journeys also check that the output of
 // `hash-password` works for a login.
+//
+// The server checks the agent token against WEB_AGENT_TOKEN_SHA256 (ADR
+// 0020). This file computes the digest of the test-only token of
+// auth-support.ts, so the repository holds no digest.
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import process from 'node:process';
 
 import { defineConfig, devices } from '@playwright/test';
 
-import { TEST_PASSWORD } from './auth-support.js';
+import { AGENT_TOKEN, TEST_PASSWORD } from './auth-support.js';
 import { SERVER_VERSION } from './support.js';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..');
@@ -87,6 +93,7 @@ export default defineConfig({
       WEB_TEST_TLS_KEY: path.join(tlsDir, 'key.pem'),
       WEB_PUBLIC_ORIGIN: new URL(baseURL).origin,
       E2E_TEST_PASSWORD: TEST_PASSWORD,
+      WEB_AGENT_TOKEN_SHA256: createHash('sha256').update(Buffer.from(AGENT_TOKEN, 'hex')).digest('hex'),
       // The scenario files of the battery journeys (battery.spec.ts).
       WEB_TEST_SCENARIO_DIR: path.join(repositoryRoot, 'e2e', 'scenarios'),
     },
