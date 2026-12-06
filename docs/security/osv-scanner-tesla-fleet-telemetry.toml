@@ -32,165 +32,26 @@ id = "GO-2022-0646"
 effectiveUntil = 2027-02-24
 reason = "Not affected (M: module only, s3crypto is not imported). See docs/security/image-advisories.md#githubcomawsaws-sdk-go"
 
-# --- github.com/eclipse/paho.mqtt.golang ---
-[[IgnoredVulns]]
-id = "GO-2025-4173"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: only behind the mqtt dispatcher, which is not configured). See docs/security/image-advisories.md#githubcomeclipsepahomqttgolang"
-
 # --- github.com/gorilla/websocket ---
 [[IgnoredVulns]]
 id = "GO-2026-6278"
 effectiveUntil = 2027-02-24
 reason = "Not affected (C: the server role never makes a mask key). See docs/security/image-advisories.md#githubcomgorillawebsocket"
 
-# --- github.com/sirupsen/logrus ---
-[[IgnoredVulns]]
-id = "GO-2025-4188"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: Entry.Writer is not called). See docs/security/image-advisories.md#githubcomsirupsenlogrus"
-
 # --- github.com/teslamotors/fleet-telemetry ---
 [[IgnoredVulns]]
 id = "GO-2026-5553"
 effectiveUntil = 2027-02-24
-reason = "False positive (F: version shows as (devel); v0.10.1 contains fix d5ca0da). See docs/security/image-advisories.md#githubcomteslamotorsfleet-telemetry"
+reason = "False positive (F: version shows as (devel); v0.10.2 contains fix d5ca0da). See docs/security/image-advisories.md#githubcomteslamotorsfleet-telemetry"
 
-# --- golang.org/x/net ---
+# --- go.opentelemetry.io/otel ---
 [[IgnoredVulns]]
-id = "GO-2025-3503"
+id = "GO-2026-6975"
 effectiveUntil = 2027-02-24
-reason = "Not affected (D: x/net/proxy only behind the mqtt dispatcher, which is not configured). See docs/security/image-advisories.md#golangorgxnet"
+reason = "Not affected (P: otel/baggage parsing is not called). See docs/security/image-advisories.md#goopentelemetryiootel"
 
+# --- go.opentelemetry.io/otel/trace ---
 [[IgnoredVulns]]
-id = "GO-2025-3595"
+id = "GO-2026-6974"
 effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-4440"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-4441"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-4918"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: x/net/http2 client transport code is not called). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5025"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5026"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: x/net/idna symbols are not called). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5027"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5028"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5029"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5030"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-5942"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/dns/dnsmessage is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6603"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: x/net/http2 only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6610"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: x/net/http2 symbols are not called). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6611"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: x/net/http2 only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6612"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: x/net/http2 only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6617"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: x/net/http2 only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6860"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-[[IgnoredVulns]]
-id = "GO-2026-6866"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/net/html is not imported). See docs/security/image-advisories.md#golangorgxnet"
-
-# --- golang.org/x/sys ---
-[[IgnoredVulns]]
-id = "GO-2026-5024"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: x/sys/windows is not in the linux/amd64 binary). See docs/security/image-advisories.md#golangorgxsys"
-
-# --- golang.org/x/text ---
-[[IgnoredVulns]]
-id = "GO-2026-5970"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: x/text/unicode/norm symbols are not called). See docs/security/image-advisories.md#golangorgxtext"
-
-[[IgnoredVulns]]
-id = "GO-2026-6629"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, x/text/secure/precis is not imported). See docs/security/image-advisories.md#golangorgxtext"
-
-# --- google.golang.org/grpc ---
-[[IgnoredVulns]]
-id = "GO-2026-4762"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: no gRPC server; grpc.Server.Serve is not called). See docs/security/image-advisories.md#googlegolangorggrpc"
-
-[[IgnoredVulns]]
-id = "GO-2026-6061"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: gRPC client only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#googlegolangorggrpc"
-
-[[IgnoredVulns]]
-id = "GO-2026-6348"
-effectiveUntil = 2027-02-24
-reason = "Not affected (D: gRPC client only behind the pubsub dispatcher, which is not configured). See docs/security/image-advisories.md#googlegolangorggrpc"
-
-[[IgnoredVulns]]
-id = "GO-2026-6441"
-effectiveUntil = 2027-02-24
-reason = "Not affected (M: module only, the xDS RBAC filter is not imported). See docs/security/image-advisories.md#googlegolangorggrpc"
-
-[[IgnoredVulns]]
-id = "GO-2026-6443"
-effectiveUntil = 2027-02-24
-reason = "Not affected (P: no gRPC server; the server transport is not called). See docs/security/image-advisories.md#googlegolangorggrpc"
+reason = "Not affected (C: autoSpan exists only when an eBPF auto-instrumentation agent attaches; none does). See docs/security/image-advisories.md#goopentelemetryiooteltrace"

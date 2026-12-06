@@ -699,7 +699,7 @@ PostgreSQL image".
 | Component | Version or value | Notes |
 | --------- | ---------------- | ----- |
 | Railway | Hobby plan, project `calmdonut`, service `telemetry` | Builds `ingest/Dockerfile` from `main`. A merge to `main` that changes a watch path is a release. PID 1 is the Railway init `/run/podman-init -- /entrypoint.sh` as UID 0; `ingest` is PID 2 as UID 10001 (ADR 0001, "Process tree on Railway"). |
-| Ingest server | `tesla/fleet-telemetry:v0.10.1` | Upstream binary, Go 1.27.4, dynamically linked against the glibc and libstdc++ of the base image. Triage: `docs/security/image-advisories.md`. |
+| Ingest server | `tesla/fleet-telemetry:v0.10.2` | Upstream binary, Go 1.27.4, dynamically linked against the glibc and libstdc++ of the base image. Triage: `docs/security/image-advisories.md`. |
 | Ingest base image | `debian:trixie-slim` | Debian 13. The build runs `apt-get upgrade`, so the packages depend on the build date. |
 | Ingest builder image | `rust:1.100.1-slim-trixie` | Rust 1.100.1 (`--profile minimal`) with gcc and libc6-dev. Only the `ingest` binary leaves the stage (§13). |
 | Railway web service | Hobby plan, project `calmdonut`, service `telemetry-web` | Builds `webapp/Dockerfile` from `main` (ADR 0010). Public address: the custom domain `tesla.calmdonut.com`; the Railway edge ends TLS with a Let's Encrypt certificate. No TCP proxy. Created by the lead before the first web release (ADR 0004, grant 2). |
@@ -779,7 +779,7 @@ PostgreSQL image".
   affected ignore files (ingest and web) together. A Debian fix for a library that the server loads
   (glibc, gcc-14) needs a rebuild of the image.
 - The deployment test requires `zmq.addr` `tcp://127.0.0.1:5284` for the
-  libzmq 4.3.4 listener of the `zmq` dispatcher.
+  libzmq 4.3.5 listener of the `zmq` dispatcher.
 
 #### Railway settings of the service `telemetry`
 

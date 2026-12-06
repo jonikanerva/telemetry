@@ -45,7 +45,7 @@ RUN cargo build --release --locked -p ingest
 
 # Stage 2: the upstream server. The Tesla image has no shell. The final
 # stage copies only the binary.
-FROM tesla/fleet-telemetry:v0.10.1 AS upstream
+FROM tesla/fleet-telemetry:v0.10.2 AS upstream
 
 FROM debian:trixie-slim
 # The upgrade installs the Debian security fixes that are newer than the base

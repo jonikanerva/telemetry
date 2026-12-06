@@ -6,9 +6,9 @@
 //!
 //! # What a ZMQ message holds
 //!
-//! The sources are the upstream files at tag `v0.10.1`, commit
-//! `6689adb831691b1de211b4aa8220babf7309f31c`
-//! (<https://github.com/teslamotors/fleet-telemetry/tree/6689adb831691b1de211b4aa8220babf7309f31c>).
+//! The sources are the upstream files at tag `v0.10.2`, commit
+//! `012d543829d47f28ed1c3bedeef25bd2c1a3cd8d`
+//! (<https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d>).
 //!
 //! - The ZMQ producer sends one message with two frames: the topic, then
 //!   the record payload (`datastore/zmq/zmq.go`, line 77). The message has

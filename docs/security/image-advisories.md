@@ -1,7 +1,9 @@
 # Image advisories: triage of the ingest image and the web image
 
 Status: the triage covers the advisory data of 26 November 2026 and, for
-the programs of the entrypoint, of 27 November 2026 (the triage snapshot). The reviewed ignore files
+the programs of the entrypoint, of 27 November 2026 (the triage snapshot).
+The Go modules and the static C libraries of
+`tesla/fleet-telemetry:v0.10.2` use the advisory data of 6 December 2026. The reviewed ignore files
 `docs/security/osv-scanner-tesla-fleet-telemetry.toml` and
 `docs/security/osv-scanner-debian.toml` record the decisions of this
 document for the ingest image in `mise run vuln`. Each ignore entry expires
@@ -23,21 +25,19 @@ does not verify. The metrics port 9090 listens on `127.0.0.1` only, so it
 is not reachable from outside the container. The profiler and the status
 port are off.
 
-**What is not exposed.** All 33 advisory groups of the Go modules in
-`/fleet-telemetry` are "not affected" in this deployment. 32 of them do not
+**What is not exposed.** All 6 advisory groups of the Go modules in
+`/fleet-telemetry` are "not affected" in this deployment. 5 of them do not
 affect the deployed code paths, and one is a false positive:
 
 | Class | Groups | Meaning |
 | ----- | ------ | ------- |
-| M | 16 | Module only: the binary does not import the vulnerable package. |
-| P | 7 | The package is imported, but the vulnerable symbol is not called. |
-| D | 8 | The symbol is called only through a dispatcher (`pubsub` or `mqtt`) that this deployment does not configure. |
-| C | 1 | The symbol is called, but the vulnerable condition does not occur (client-only behaviour). |
+| M | 2 | Module only: the binary does not import the vulnerable package. |
+| P | 1 | The package is imported, but the vulnerable symbol is not called. |
+| C | 2 | The symbol is called, but the vulnerable condition does not occur (client-only behaviour; auto-instrumentation that is not attached). |
 | F | 1 | False positive (GO-2026-5553). |
 
-The CRITICAL gRPC advisory CVE-2026-33186 is class P: the binary has no
-gRPC server. The 61 Debian 12 advisories of the upstream image are not in
-the production image, because the Dockerfile copies only the binary.
+The 62 Debian 12 advisories of the upstream image are not in the
+production image, because the Dockerfile copies only the binary.
 
 **What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 18
 advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
@@ -47,27 +47,26 @@ are accepted as a group with a reassessment rule. 14 of them are in
 libraries that the server process loads (glibc, libstdc++, libgcc).
 
 **Known exploited.** No compared CVE is in the CISA Known Exploited
-Vulnerabilities catalog (version 2026.11.25, 1805 entries; 0 matches).
-Compared: the 152 CVE IDs of the two image scans, CVE-2025-69277
-(libsodium, which the binary does not contain), and 119 CVE IDs that OSV
-lists for the static C libraries (see "Static C libraries"). Repeated on
-28 November 2026 with the catalog version 2026.11.27 (1808 entries): the
-97 CVE IDs of the 102 entries of the three ignore files (with the OSV
-aliases), and the 119 CVE IDs of the static C libraries; 0 matches.
+Vulnerabilities catalog (version 2026.12.04, 1814 entries; 0 matches).
+Compared on 6 December 2026: the CVE IDs of the image scans of
+`tesla/fleet-telemetry:v0.10.2` (60) and `debian:trixie-slim` (94)
+without ignore files, the CVE IDs of the entries of the three ignore
+files with the OSV aliases (72), and the 49 CVE IDs that OSV lists for
+the static C libraries (see "Static C libraries"); 157 distinct IDs.
 
 **Needs action.** None.
 
 **Decisions for the owner.**
 
-1. Post the drafted comment `docs/security/upstream-report-draft.md` to
-   the existing upstream issue 578 of the `fleet-telemetry` repository
-   (`https://github.com/teslamotors/fleet-telemetry/issues/578`),
-   or decide not to post it. The draft contains no deployment detail. Do
-   not paste this URL or an issue reference into a commit message, an
-   issue, a pull request, or a comment of this repository: GitHub turns
-   it into a visible event on the upstream issue.
-2. Accept the residual risk: the internet-facing binary carries outdated
-   Go modules and static C libraries. The protection depends on mTLS, on
+1. Delete the draft `docs/security/upstream-report-draft.md`, or keep
+   it. The draft describes v0.10.1. Release v0.10.2 updates the Go
+   modules that it names, so the draft is obsolete. Do not paste
+   the upstream issue URL of the draft or an issue reference into a
+   commit message, an issue, a pull request, or a comment of this
+   repository: GitHub turns it into a visible event on the upstream
+   issue.
+2. Accept the residual risk: the internet-facing binary carries Go
+   modules and static C libraries with known advisories. The protection depends on mTLS, on
    the dispatcher configuration, and on the loopback listeners. A holder
    of a valid Tesla vehicle certificate passes mTLS. A check fails when
    the configuration breaks one of these facts ("Ignore files and
@@ -77,25 +76,25 @@ aliases), and the 119 CVE IDs of the static C libraries; 0 matches.
 
 | Item | Value |
 | ---- | ----- |
-| Upstream image | `tesla/fleet-telemetry:v0.10.1`, linux/amd64 digest `sha256:dd3bfb47b730ab5c4c8a4efc7c7c6669ce21d4bf7e56e2a3ab1d25f30ce7adf0`, created 2026-11-25 |
-| Upstream source | tag `v0.10.1` = commit [`6689adb`](https://github.com/teslamotors/fleet-telemetry/tree/6689adb831691b1de211b4aa8220babf7309f31c). In the triage snapshot, upstream `main` is at the same commit. |
-| Binary | `/fleet-telemetry`, SHA-256 `6c52c888d42471f309491c00470202a72f4123134bd2e828070a8255a26375cd`, Go 1.27.4, `CGO_ENABLED=1`, linux/amd64 |
+| Upstream image | `tesla/fleet-telemetry:v0.10.2`, linux/amd64 digest `sha256:2e0204e2b56c1c739185d0638db824bc9f8661f367c05701a15e418afd9eb93b`, created 2026-12-01 |
+| Upstream source | tag `v0.10.2` = commit [`012d543`](https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d). On 6 December 2026, upstream `main` is at the same commit. |
+| Binary | `/fleet-telemetry`, SHA-256 `8e9460e8cf49a6e5faf0f219dc1ff7318ae7449dcbd20d49974c42b64903c066`, Go 1.27.4, `CGO_ENABLED=1`, linux/amd64 |
 | Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`. This is the same image as `trixie-20261123-slim`, the newest dated tag. Debian 13.8. |
 | Scanner | osv-scanner 2.7.1 (commit `02f96a4`), through `mise run vuln` |
-| Call-graph check | govulncheck v1.10.0, vulnerability database of 2026-11-24 |
-| Known exploited list | CISA KEV JSON feed, catalog version 2026.11.25 |
+| Call-graph check | govulncheck v1.10.0, vulnerability database of 2026-12-04 |
+| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.04 |
 
 Counts of the scan without ignore files:
 
-- `tesla/fleet-telemetry:v0.10.1`: the table shows 103 advisories. These
-  are 33 Go alias groups (44 IDs) in `/fleet-telemetry`, plus 70 Debian 12
+- `tesla/fleet-telemetry:v0.10.2`: the table shows 77 advisories. These
+  are 6 Go alias groups (8 IDs) in `/fleet-telemetry`, plus 71 Debian 12
   group rows. The distroless image has one dpkg status file for each
   binary package, and the table counts a group once for each file: gcc-12
-  appears four times (4 × 6). The Debian 12 rows contain 61 distinct IDs.
-  12 more Debian 12 rows have the urgency "unimportant" and are hidden.
-- `debian:trixie-slim`: the table shows 79 advisories. These are 69
+  appears four times. The Debian 12 rows contain 62 distinct IDs. More
+  Debian 12 rows have the urgency "unimportant" and are hidden.
+- `debian:trixie-slim`: the table shows 81 advisories. These are 71
   distinct groups; the table counts the 5 util-linux groups three times,
-  once for each util-linux version string. 25 more groups have the Debian
+  once for each util-linux version string. 28 more groups have the Debian
   urgency "unimportant". osv-scanner hides them, and they do not fail the
   scan.
 
@@ -107,12 +106,12 @@ package. The source mode builds a call graph from `main`. The binary mode
 reads the symbols that the linker kept.
 
 Commands, in an isolated scratch directory with a checkout of tag
-`v0.10.1`:
+`v0.10.2`:
 
 ```sh
 go install golang.org/x/vuln/cmd/govulncheck@latest   # v1.10.0
 # Source mode. pebbe/zmq4 needs zmq.h for type checking: a pkg-config
-# shim gives the include path of zmq.h from libzmq tag v4.3.4.
+# shim gives the include path of zmq.h from libzmq tag v4.3.5.
 CGO_ENABLED=1 PKG_CONFIG=<shim> govulncheck -C <checkout> -show verbose ./cmd/...
 CGO_ENABLED=1 PKG_CONFIG=<shim> govulncheck -C <checkout> -format json ./cmd/...
 # Binary mode on the binary from the image layer.
@@ -123,20 +122,17 @@ Results:
 
 | Mode | Called symbol | Imported package only | Required module only |
 | ---- | ------------- | --------------------- | -------------------- |
-| Source (`./cmd/...`) | 9 | 7 | 16 |
-| Binary | 12 | 4 | 15 |
+| Source (`./cmd/...`) | 2 | 1 | 2 |
+| Binary | 2 | 1 | 2 |
 
 Limitations:
 
 - The source mode ran for darwin/arm64, the host platform. A cross
   analysis for linux/amd64 needs a Linux C tool chain for cgo, and none is
   available. The binary mode on the real linux/amd64 binary is the cross
-  check. GO-2026-5024 (x/sys/windows) does not appear in the binary mode.
-- The binary mode shows 3 more "called" groups (GO-2026-4762,
-  GO-2026-6443, GO-2025-4188). The binary mode reports symbols that the
-  linker kept, for example methods reachable through an interface. It does
-  not prove a call. The source mode shows these 3 groups as "package
-  only".
+  check. Both modes give the same groups at the same levels.
+- The binary mode reports symbols that the linker kept, for example
+  methods reachable through an interface. It does not prove a call.
 - Some source traces go from `main` directly into a module through an
   interface call, for example `fmt.Fprintf` into `io.Writer`, or
   `err.Error()`. The call graph over-approximates interface calls: it
@@ -162,14 +158,14 @@ check ("Ignore files and deployment facts").
    forbid any `INGEST_` service variable (`docs/ingest-release.md`).
    The upstream layer of the binary contains only `fleet-telemetry`. The Debian 12
    files of the upstream image (`gcr.io/distroless/cc-debian12` base,
-   upstream [`Dockerfile#L31-L33`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/Dockerfile#L31-L33))
+   upstream [`Dockerfile#L31-L33`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Dockerfile#L31-L33))
    are not in the production image.
 2. **mTLS before HTTP.** `ExtractServiceTLSConfig` sets
    `ClientAuth: tls.RequireAndVerifyClientCert` with the embedded Tesla
    production CA
-   ([`config/config.go#L308-L345`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L308-L345)).
+   ([`config/config.go#L308-L345`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L308-L345)).
    `main` puts this config on the server before `ListenAndServeTLS`
-   ([`cmd/main.go#L75-L79`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/cmd/main.go#L75-L79)).
+   ([`cmd/main.go#L75-L79`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/cmd/main.go#L75-L79)).
    Go 1.27.4 `net/http` completes the TLS handshake before it reads a
    request, and returns on a handshake error
    ([`net/http/server.go#L1986-L2010`](https://github.com/golang/go/blob/go1.27.4/src/net/http/server.go#L1986-L2010);
@@ -194,55 +190,56 @@ check ("Ignore files and deployment facts").
 4. **HTTP/2 on the TLS port.** The Rust gate of `ingest` owns port 4443 and copies the bytes of each connection without parsing
    them to `fleet-telemetry` on `127.0.0.1:4444` (ADR 0001, "Layout"), so
    the same peer bytes reach the same Go code. The server is the standard `net/http` server
-   ([`server/streaming/server.go#L80-L84`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/streaming/server.go#L80-L84)).
+   ([`server/streaming/server.go#L80-L84`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/server.go#L80-L84)).
    Its HTTP/2 code is the copy inside the standard library
    (`net/http/internal/http2`), which Go 1.27.4 contains with the fixes of
    Go 1.27.2. No upstream source file imports `golang.org/x/net`,
-   `google.golang.org/grpc`, `golang.org/x/text`, or `golang.org/x/sys`
-   directly (search of all non-test `.go` files at the tag).
+   `google.golang.org/grpc`, `golang.org/x/text`, `golang.org/x/sys`, or
+   an OpenTelemetry package directly (`go list -deps` of `./cmd` at the
+   tag).
 5. **Dispatchers (checked).** `ingest/server_config.json` routes all
    record types to `zmq`. The deployment
    test allows only `zmq` and requires `zmq.addr`
    `tcp://127.0.0.1:5284`, so that libzmq listens on the loopback
    interface only. `ConfigureProducers` creates a producer
    only for a dispatcher that a record type names: Kafka
-   [`#L386-L396`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L386-L396),
-   Pub/Sub [`#L398-L407`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L398-L407),
-   Kinesis [`#L409-L423`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L409-L423),
-   ZMQ [`#L425-L434`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L425-L434),
-   MQTT [`#L436-L445`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L436-L445),
-   Redis [`#L447-L460`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L447-L460).
+   [`#L386-L396`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L386-L396),
+   Pub/Sub [`#L398-L407`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L398-L407),
+   Kinesis [`#L409-L423`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L409-L423),
+   ZMQ [`#L425-L434`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L425-L434),
+   MQTT [`#L436-L445`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L436-L445),
+   Redis [`#L447-L460`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L447-L460).
    The Pub/Sub topic setup and the MQTT connect run only when these
    producers exist
-   ([`#L479-L487`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L479-L487)).
+   ([`#L479-L487`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L479-L487)).
 6. **Listeners (checked).** `monitoring.prometheus_metrics_port` is 9090
    and `prometheus_metrics_host` is not set, so the metrics server binds
    `127.0.0.1:9090`
-   ([`server/monitoring/metrics_server.go#L35-L47`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/monitoring/metrics_server.go#L35-L47)).
+   ([`server/monitoring/metrics_server.go#L35-L47`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/monitoring/metrics_server.go#L35-L47)).
    The loopback default comes from upstream commit
    [`d5ca0da`](https://github.com/teslamotors/fleet-telemetry/commit/d5ca0dab55812029fd38eb77f079f74ce4f47286)
    (v0.9.0). `profiler_port` is not set, so the profiler is off
-   ([`#L49-L68`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/monitoring/metrics_server.go#L49-L68)).
+   ([`#L49-L68`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/monitoring/metrics_server.go#L49-L68)).
    `status_port` is not set, so the status server is off
-   ([`cmd/main.go#L59-L61`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/cmd/main.go#L59-L61)).
+   ([`cmd/main.go#L59-L61`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/cmd/main.go#L59-L61)).
    If it were set, it would bind all interfaces without TLS
-   ([`status_server.go#L28`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/monitoring/status_server.go#L28)).
+   ([`status_server.go#L28`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/monitoring/status_server.go#L28)).
    Railway exposes only the TCP proxy to port 4443. A loopback listener is
    not reachable over the Railway private network.
 7. **Dynamic linking.** The binary is dynamically linked (ELF
    interpreter `/lib64/ld-linux-x86-64.so.2`). A probable cause: the
    upstream Makefile passes `--ldflags 'extldflags="-static"'`, without
    the `-` before `extldflags`
-   ([`Makefile#L10`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/Makefile#L10));
+   ([`Makefile#L10`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Makefile#L10));
    this cause is not tested. Its ELF `NEEDED` entries are `libm.so.6`, `libstdc++.so.6`, `libgcc_s.so.1`, `libc.so.6`, and
    `ld-linux-x86-64.so.2`. At run time, the server loads these Debian 13
-   libraries of the production image. libzmq 4.3.4 with its own copies of
-   tweetnacl and SHA-1, and librdkafka 2.3.0 with its bundled libraries (OpenSSL 3.0.11, libcurl
-   7.86.0, zlib 1.2.13, zstd 1.5.2, lz4 1.9.3) are linked statically (see
+   libraries of the production image. libzmq 4.3.5 with its own copy of
+   SHA-1, and librdkafka 2.16.0 with its bundled libraries (OpenSSL 3.5.8, libcurl
+   8.22.0, zlib 1.3.2, zstd 1.5.7, lz4 1.9.4) are linked statically (see
    "Static C libraries").
 8. **Config key form (checked).** Upstream decodes the config with Go
    `encoding/json`
-   ([`config/config_initializer.go#L52`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config_initializer.go#L52)).
+   ([`config/config_initializer.go#L52`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config_initializer.go#L52)).
    `encoding/json` matches keys to fields without letter case. A repeated
    key decodes again into the same field, so a repeated object merges
    into the first one. The decoder reads only the first JSON value of the
@@ -272,7 +269,7 @@ check ("Ignore files and deployment facts").
   rule apply.
 - **Needs action:** a fix is due. No ignore entry is allowed.
 
-The KEV column shows "no" when the catalog version 2026.11.25 does not
+The KEV column shows "no" when the catalog version 2026.12.04 does not
 list the CVE. The catalog lists only CVE IDs, so an advisory without a CVE
 ID cannot be in it. Severity is the GitHub advisory rating with the score
 that osv-scanner shows. "not rated" means that OSV has no severity for the
@@ -281,8 +278,8 @@ group.
 ## Go modules in `/fleet-telemetry`
 
 Fix versions are from the OSV records. No `fleet-telemetry` release
-contains them; v0.10.1 is the newest release, and upstream `main` is at
-the same commit. Upstream issue 578 asks for the update.
+contains them; v0.10.2 is the newest release, and upstream `main` is at
+the same commit.
 
 ### github.com/aws/aws-sdk-go
 
@@ -294,224 +291,155 @@ v1.44.278. Imported only by `datastore/kinesis` (`aws`, `aws/session`,
 | GO-2022-0635 (CVE-2020-8912, GHSA-7f33-f4f5-xwgw) | not rated | no | `service/s3/s3crypto` is not imported. govulncheck: module only. No fix exists in SDK v1. | M |
 | GO-2022-0646 (CVE-2020-8911, GHSA-f5pg-7wfw-84q9) | not rated | no | Same as above. | M |
 
-### github.com/eclipse/paho.mqtt.golang
-
-v1.5.0, fixed in 1.5.1. Imported only by `datastore/mqtt`.
-
-| ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
-| ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2025-4173 (CVE-2025-10543, GHSA-32fw-gq77-f2f2) | MODERATE 6.3 | no | The OSV record lists no symbols, so govulncheck counts every function of the module. The faulty code is `encodeString` and `encodeBytes` ([paho v1.5.0 `packets/packets.go#L308-L340`](https://github.com/eclipse/paho.mqtt.golang/blob/v1.5.0/packets/packets.go#L308-L340)), which the packet `Write` methods call. The traces reach the module through `mqtt.NewProducer`, `Producer.Connect`, and `Producer.Produce`; these need an MQTT producer (fact 5). Two traces are the compiler-made package initialisers (`init`), which run at start but only set package variables: the imported packages have no `func init()`. The `String` traces are `fmt` interface calls; they need packet values, which only the MQTT client creates. | D |
-
 ### github.com/gorilla/websocket
 
 v1.5.3. The vehicle connection uses this module in the server role.
 
 | ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
 | ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-6278 (GHSA-w67g-5rqw-f597) | not rated | no CVE | The advisory is about the weak random source of the WebSocket mask key. `Upgrader.Upgrade` and `Conn.ReadMessage` are called on the vehicle path ([`server.go#L211`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/streaming/server.go#L211), [`socket.go#L200`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/server/streaming/socket.go#L200)). Only a client makes mask keys: `newMaskKey` is called only when `!c.isServer` ([websocket v1.5.3 `conn.go#L430-L436`, `#L603-L606`](https://github.com/gorilla/websocket/blob/v1.5.3/conn.go#L430-L436)), and `Upgrader` creates the connection with `isServer` true ([`server.go#L204`](https://github.com/gorilla/websocket/blob/v1.5.3/server.go#L204)). The client role (`Dialer.Dial`) is used only by the MQTT WebSocket transport (fact 5). The connection is also inside TLS. | C |
-
-### github.com/sirupsen/logrus
-
-v1.9.0, fixed in 1.9.1 and 1.9.3.
-
-| ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
-| ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2025-4188 (CVE-2025-65637, GHSA-4f99-4q7p-p3gh) | HIGH 8.7 | no | The vulnerable symbols are `Entry.Writer`, `Entry.WriterLevel`, `Logger.Writer`, and `Logger.WriterLevel`. govulncheck source mode: package only, no call. The binary mode lists the symbols as linked, not as called. | P |
+| GO-2026-6278 (GHSA-w67g-5rqw-f597) | not rated | no CVE | The advisory is about the weak random source of the WebSocket mask key. `Upgrader.Upgrade` and `Conn.ReadMessage` are called on the vehicle path ([`server.go#L211`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/server.go#L211), [`socket.go#L200`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/socket.go#L200)). Only a client makes mask keys: `newMaskKey` is called only when `!c.isServer` ([websocket v1.5.3 `conn.go#L430-L436`, `#L603-L606`](https://github.com/gorilla/websocket/blob/v1.5.3/conn.go#L430-L436)), and `Upgrader` creates the connection with `isServer` true ([`server.go#L204`](https://github.com/gorilla/websocket/blob/v1.5.3/server.go#L204)). The client role (`Dialer.Dial`) is used only by the MQTT WebSocket transport (fact 5). The connection is also inside TLS. | C |
 
 ### github.com/teslamotors/fleet-telemetry
 
 The binary reports the main module as `(devel)`, because upstream builds
 with `go build cmd/main.go`
-([`Makefile#L27`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/Makefile#L27)).
+([`Makefile#L27`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Makefile#L27)).
 osv-scanner cannot compare `(devel)` with a version range and reports it.
 
 | ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
 | ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-5553 (GHSA-prxj-3gcv-cqrh) | MODERATE 5.9 | no CVE | Affected range: before 0.9.0. The fix is commit [`d5ca0da`](https://github.com/teslamotors/fleet-telemetry/commit/d5ca0dab55812029fd38eb77f079f74ce4f47286) (the advisory names it). `git merge-base --is-ancestor d5ca0da v0.10.1` succeeds. The binary contains the string `missing_verified_client_certificate`, which the fix adds, and not `missing_certificate_error`, which the fix removes. The image tag is `v0.10.1`. | F |
+| GO-2026-5553 (GHSA-prxj-3gcv-cqrh) | MODERATE 5.9 | no CVE | Affected range: before 0.9.0. The fix is commit [`d5ca0da`](https://github.com/teslamotors/fleet-telemetry/commit/d5ca0dab55812029fd38eb77f079f74ce4f47286) (the advisory names it). `git merge-base --is-ancestor d5ca0da v0.10.2` succeeds. The binary contains the string `missing_verified_client_certificate`, which the fix adds, and not `missing_certificate_error`, which the fix removes. The image tag is `v0.10.2`. | F |
 
-### golang.org/x/net
+### OpenTelemetry modules
 
-v0.33.0. The binary uses `x/net` only through other modules. Import graph
-(`GOOS=linux GOARCH=amd64 go list -deps ./cmd` at the tag):
+`go.opentelemetry.io/otel` and `go.opentelemetry.io/otel/trace` v1.45.0,
+fixed in 1.47.0. No upstream source file imports an OpenTelemetry
+package. Import graph (`GOOS=linux GOARCH=amd64 go list -deps ./cmd` at
+the tag): the modules enter the build through the Google Cloud client
+stack. `cloud.google.com/go/pubsub` imports `otel`, `otel/propagation`,
+and `otel/trace`. `otelgrpc` (imported by
+`google.golang.org/api/transport/grpc` and
+`cloud.google.com/go/auth/grpctransport`) and `otelhttp` (imported by
+`google.golang.org/api/transport/http` and
+`cloud.google.com/go/auth/httptransport`) import the same packages. Two
+upstream packages import `cloud.google.com/go/pubsub`:
+`datastore/googlepubsub` (the Pub/Sub dispatcher) and `config`, which
+uses it only as a field type (`Publisher *pubsub.Client`,
+[`config/config.go#L148`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L148)).
+The only call that creates a Pub/Sub client is in
+`datastore/googlepubsub/publisher.go#L56`, which runs only for the
+Pub/Sub producer (fact 5).
 
-- `x/net/http2` is imported by `google.golang.org/grpc/internal/transport`
-  and `google.golang.org/api/transport/http`. `x/net/http2`,
-  `google.golang.org/grpc`, `x/net/idna`, and `x/text/unicode/norm` enter
-  the build through `cloud.google.com/go/pubsub`. Two upstream packages
-  import that module: `datastore/googlepubsub` (the Pub/Sub dispatcher)
-  and `config`, which uses it only as a field type (`Publisher
-  *pubsub.Client`,
-  [`config/config.go#L148`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L148)).
-  The only call that creates a Pub/Sub client is in
-  `datastore/googlepubsub/publisher.go#L56`, which runs only for the
-  Pub/Sub producer.
-- `x/net/proxy` is imported only by paho MQTT. The only upstream package
-  through which it enters is `datastore/mqtt`.
-
-The vehicle port uses the HTTP/2 copy of the standard library (fact 4).
-For the HTTP/2 advisories GO-2026-6603, -6610, -6611, -6612, and -6617,
-the standard library part is fixed in Go 1.27.2, and the binary has Go
-1.27.4. Every govulncheck trace that enters `x/net/http2` through an
-upstream function passes `datastore/googlepubsub`. The other traces start
-at `main` with an interface call (`err.Error()`, `String`, `io.Writer`).
-They need values of `x/net/http2` types. Only code of the Google Cloud
-client stack creates such values, and that stack runs only when the
-Pub/Sub producer exists (fact 5).
+#### go.opentelemetry.io/otel
 
 | ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
 | ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2025-3503 (CVE-2025-22870, GHSA-qxp5-gwg8-xv66) | MODERATE 4.4 | no | `proxy.FromEnvironment` and `proxy.PerHost.Dial` only through `mqtt.Producer.Connect`. | D |
-| GO-2025-3595 (CVE-2025-22872, GHSA-vvgc-356p-c3xw) | MODERATE 5.3 | no | `x/net/html` is not imported. Module only. | M |
-| GO-2026-4440 (CVE-2025-47911, GHSA-w4gw-w5jq-g9jh) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-4441 (CVE-2025-58190) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-4918 (CVE-2026-33814) | not rated | no | HTTP/2 client transport. Package only, no call. | P |
-| GO-2026-5025 (CVE-2026-42506) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-5026 (CVE-2026-39821) | not rated | no | `x/net/idna`. Package only, no call. The standard library part is fixed in Go 1.27.0. | P |
-| GO-2026-5027 (CVE-2026-42502) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-5028 (CVE-2026-25680, GHSA-5cv4-jp36-h3mw) | MODERATE 6.5 | no | `x/net/html`. Module only. | M |
-| GO-2026-5029 (CVE-2026-25681) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-5030 (CVE-2026-27136) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-5942 (CVE-2026-46600) | not rated | no | `x/net/dns/dnsmessage` is not imported. Module only. The standard library part is fixed in Go 1.27.0. | M |
-| GO-2026-6603 (CVE-2026-78659) | not rated | no | HTTP/2 server memory exhaustion. `x/net/http2` only through `googlepubsub.configurePubsub`, and through interface calls (see above). | D |
-| GO-2026-6610 (CVE-2026-78660) | not rated | no | HTTP/2 transport. Package only, no call. | P |
-| GO-2026-6611 (CVE-2026-78669) | not rated | no | Same traces as GO-2026-6603. | D |
-| GO-2026-6612 (CVE-2026-78663) | not rated | no | Same traces as GO-2026-6603. | D |
-| GO-2026-6617 (CVE-2026-97032) | not rated | no | Same traces as GO-2026-6603. | D |
-| GO-2026-6860 (CVE-2026-78661) | not rated | no | `x/net/html`. Module only. | M |
-| GO-2026-6866 (CVE-2026-97045) | not rated | no | `x/net/html`. Module only. | M |
+| GO-2026-6975 (CVE-2026-128086, GHSA-rrfc-gjm9-cgrj) | not rated | no | Memory allocation amplification in the W3C baggage parser (`baggage.Parse`, `propagation.Baggage.Extract`). govulncheck source and binary mode: package only, no call. | P |
 
-### golang.org/x/sys
-
-v0.30.0.
+#### go.opentelemetry.io/otel/trace
 
 | ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
 | ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-5024 (CVE-2026-39824) | not rated | no | `x/sys/windows`. Not compiled into the linux/amd64 binary; the binary mode does not report it. Module only. | M |
-
-### golang.org/x/text
-
-v0.21.0.
-
-| ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
-| ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-5970 (CVE-2026-56852) | not rated | no | `x/text/unicode/norm`. Package only, no call. | P |
-| GO-2026-6629 (CVE-2026-56851) | not rated | no | `x/text/secure/precis` is not imported. Module only. | M |
-
-### google.golang.org/grpc
-
-v1.56.3. Imported only through `cloud.google.com/go/pubsub`. Only
-`datastore/googlepubsub` creates a Pub/Sub client; `config` uses the
-module only as a field type (see `golang.org/x/net`). The binary has no gRPC server: no upstream
-file creates one, and govulncheck finds no call of `grpc.Server.Serve`
-or `grpc.Server.ServeHTTP`.
-
-| ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
-| ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-4762 (CVE-2026-33186, GHSA-p77j-4mvh-x3m3) | CRITICAL 9.1 | no | Authorization bypass in the gRPC server. Package only, no call. The binary mode lists `grpc.Server.Serve` as linked, not as called. | P |
-| GO-2026-6061 (GHSA-hrxh-6v49-42gf) | HIGH 8.8 | no CVE | Client transport symbols only through `googlepubsub.NewProducer`, `ProvisionTopics`, and `Close`. The `transportReader.Read` trace is an `io.Reader` interface call; it needs a gRPC transport, which only the Pub/Sub client creates. | D |
-| GO-2026-6348 (CVE-2026-84304, GHSA-vp52-pcj8-j9qc) | HIGH 8.7 | no | Same traces as GO-2026-6061. | D |
-| GO-2026-6441 (CVE-2026-84303, GHSA-qc2q-p7wx-3px3) | MODERATE 6.3 | no | xDS RBAC HTTP filter is not imported. Module only. | M |
-| GO-2026-6443 (CVE-2026-84445, GHSA-2v4p-qf9q-27wj) | HIGH 8.7 | no | Server transport (`http2Server.HandleStreams`). Package only, no call. | P |
+| GO-2026-6974 (CVE-2026-128085, GHSA-q7gw-24fr-5p69) | MODERATE 5.3 | no | The attribute value length limit does not count U+FFFD runes correctly. The vulnerable symbols of this module are the methods of `autoSpan` and `autoTracer.Start`. govulncheck reports them as called in both modes. The source traces start at `main` with interface calls (`json.SemanticError.Error`, `gobrake.Notifier.NotifyOnPanic`), or pass `googlepubsub.Producer.Produce` (fact 5). The types exist only in the auto-instrumentation path. `autoTracer` comes only from `autoTracerProvider.Tracer`, and `autoSpan` only from `autoTracer.Start` ([otel/trace v1.45.0 `auto.go#L28-L57`](https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.45.0/trace/auto.go#L28-L57)). `newAutoTracerProvider` returns the provider. `noopSpan.tracerProvider` calls it only when `*autoInstEnabled` is true ([`noop.go#L84-L105`](https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.45.0/trace/noop.go#L84-L105)); `(*autoSpan).TracerProvider` needs an `autoSpan` that already exists. `autoInstEnabled` is an unexported package variable that points to `false`. No Go code of the package writes it. The eBPF agent of `go.opentelemetry.io/auto` writes it from outside the process when it attaches (the comment at `noop.go#L89-L93`). No such agent runs: the container runs only `ingest` and `fleet-telemetry`, as user 10001 without capabilities. The global tracer of `otel/internal/global` has its own switch of the same kind and then uses `go.opentelemetry.io/auto/sdk`, not `autoSpan` ([otel v1.45.0 `internal/global/trace.go#L144-L188`](https://github.com/open-telemetry/opentelemetry-go/blob/v1.45.0/internal/global/trace.go#L144-L188)). | C |
 
 ## Static C libraries in `/fleet-telemetry`
 
 osv-scanner and govulncheck do not see C libraries that are linked into
 the binary. Two sources put static C code into `/fleet-telemetry`:
 
-- The upstream Dockerfile builds libzmq 4.3.4 as a static library
-  ([`Dockerfile#L14-L20`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/Dockerfile#L14-L20)).
-  It also builds libsodium 1.0.19
-  ([`Dockerfile#L5-L11`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/Dockerfile#L5-L11)),
+- The upstream Dockerfile builds libzmq 4.3.5 as a static library
+  ([`Dockerfile#L14-L20`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Dockerfile#L14-L20)).
+  It also builds libsodium 1.0.22
+  ([`Dockerfile#L5-L11`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Dockerfile#L5-L11)),
   but the libzmq build does not use it: libzmq's `./configure` runs
-  without `--with-libsodium`, and libzmq 4.3.4 then uses its own copy of
-  tweetnacl ([`configure.ac#L536-L541`](https://github.com/zeromq/libzmq/blob/v4.3.4/configure.ac#L536-L541):
-  "defaults to tweetnacl", `--with-libsodium` "default=no"). The binary
-  confirms this: the symbol table has the file symbol `tweetnacl.c`;
-  `sodium_init` is the 3-byte stub `xorl %eax, %eax; retq`; the only
-  C symbols with `sodium`, `crypto_`, or `randombytes` in the name are
-  the 14 tweetnacl names of libzmq (`crypto_box*`, `crypto_core_hsalsa20`,
-  `crypto_core_salsa20`, `crypto_sign*`, `randombytes`,
-  `randombytes_close`, `sodium_init`); no `sodium_version_string`,
-  `crypto_core_ed25519_*`, or `crypto_generichash` symbol exists; and the
-  binary contains no `libsodium` string. libsodium is not linked.
-- `confluent-kafka-go/v2` v2.3.0 links its prebuilt bundle
+  without `--with-libsodium`. libzmq 4.3.5 has no tweetnacl copy; it
+  enables CURVE only with libsodium
+  ([`configure.ac#L561-L623`](https://github.com/zeromq/libzmq/blob/v4.3.5/configure.ac#L561-L623):
+  `--with-libsodium` "default=no", and without it no CURVE library is
+  selected). The binary confirms this: it has no file symbol `tweetnacl.c`
+  and no `curve_*` file; no C symbol starts with `sodium_`,
+  `crypto_box`, `crypto_core_ed25519`, or `crypto_generichash`;
+  `zmq::random_open()` and `zmq::random_close()` are a single `retq`
+  each; and the binary contains no `libsodium` string. libsodium is not
+  linked, and CURVE is not in the build.
+- `confluent-kafka-go/v2` v2.16.1 links its prebuilt bundle
   `kafka/librdkafka_vendor/librdkafka_glibc_linux_amd64.a` (SHA-256
-  `7e6c80d323ad6a0dc9fbcb693cf607bc62997a4591e940e7f9d4e8ae56f0f198`;
-  the module hash in the binary is `h1:icCHutJouWlQREayFwCc7lxDAhws08td+W3/gdqgZts=`).
-  The bundle contains librdkafka and the libraries that librdkafka v2.3.0
+  `186e2f2bfe9f2a311dd3ddd842ec29085c1c4889932e71c9ca82647c474b4703`;
+  the module hash in the binary is `h1:/ijZ+cEblgBZFkqNbcZL28MPb7QftY/c6EpRjda9vOQ=`).
+  The bundle contains librdkafka and the libraries that librdkafka v2.16.0
   builds from source
-  ([`mklove/modules`](https://github.com/confluentinc/librdkafka/tree/v2.3.0/mklove/modules)).
+  ([`mklove/modules`](https://github.com/confluentinc/librdkafka/tree/v2.16.0/mklove/modules)).
 
 | Component | Version | Evidence of the version | Use in this deployment |
 | --------- | ------- | ----------------------- | ---------------------- |
-| libzmq | 4.3.4 | Upstream `Dockerfile#L15`; `zmq_version` in the binary returns 4, 3, 4. | At each start, the Go package `zmq4` creates a libzmq context, without a socket (see "Code that runs at each start"). The `zmq` dispatcher binds a PUB socket on `tcp://127.0.0.1:5284` (see "Code that runs with the `zmq` dispatcher"). |
-| tweetnacl (copy in libzmq 4.3.4, `src/tweetnacl.c`) | the libzmq 4.3.4 copy | Binary: file symbol `tweetnacl.c` and its local functions (`car25519`, `pack25519`, `scalarmult`, ...); `sodium_init` is the tweetnacl stub; `randombytes` calls only `getrandom` and `sleep`. | Used by libzmq only for CURVE. The configuration does not enable CURVE. |
-| SHA-1 (copy in libzmq 4.3.4, `external/sha1`) | the libzmq 4.3.4 copy | Binary: file symbol `sha1`, next to the libzmq WebSocket files (`ws_engine`, `ws_listener`). | Used by the libzmq WebSocket transport only. Not configured. |
+| libzmq | 4.3.5 | Upstream `Dockerfile#L15`; `zmq_version` in the binary returns 4, 3, 5. | At each start, the Go package `zmq4` creates a libzmq context, without a socket (see "Code that runs at each start"). The `zmq` dispatcher binds a PUB socket on `tcp://127.0.0.1:5284` (see "Code that runs with the `zmq` dispatcher"). |
+| SHA-1 (copy in libzmq 4.3.5, `external/sha1`) | the libzmq 4.3.5 copy | Binary: file symbol `sha1.c`, next to the libzmq WebSocket files (`ws_engine.cpp`, `ws_listener.cpp`). | Used by the libzmq WebSocket transport only. Not configured. |
 | libsodium | not linked | See above: built by the upstream Dockerfile, but not used by the libzmq build; no libsodium symbol or string in the binary. | Not applicable. |
-| librdkafka | 2.3.0 | String `librdkafka v2.3.0` in the binary. | Only behind the `kafka` dispatcher. |
-| OpenSSL (libssl, libcrypto) | 3.0.11 | String `OpenSSL 3.0.11 19 Sep 2023` in the binary; `configure.libssl` sets 3.0.11. | The CPU feature detection runs at each start (see "Code that runs at each start"). All other code only behind the `kafka` dispatcher. |
-| libcurl | 7.86.0 | String `libcurl/7.86.0` in the bundle archive; `configure.libcurl` sets 7.86.0. The binary contains the names of 44 curl objects, but not `version.o`. | Used by librdkafka for the OAUTHBEARER OIDC token request. Only behind the `kafka` dispatcher. |
-| zlib | 1.2.13 | Strings `deflate 1.2.13` and `inflate 1.2.13` in the binary. | Only behind the `kafka` dispatcher. |
-| zstd | 1.5.2 | `ZSTD_versionNumber` returns 10502; `configure.libzstd` sets 1.5.2. | Only behind the `kafka` dispatcher. |
-| lz4 | 1.9.3 (librdkafka copy) | `LZ4_versionNumber` returns 10903; `src/lz4.h` of librdkafka v2.3.0. | Only behind the `kafka` dispatcher. |
-| Cyrus SASL | not linked | The bundle excludes GSSAPI, because Cyrus SASL needs dynamic linking ([`packaging/nuget/staticpackage.py#L17-L20`](https://github.com/confluentinc/librdkafka/blob/v2.3.0/packaging/nuget/staticpackage.py#L17-L20)). The binary has no Cyrus SASL symbol; `rd_kafka_sasl_client_new` is librdkafka code (PLAIN, SCRAM, OAUTHBEARER). | Not applicable. |
+| librdkafka | 2.16.0 | `rd_kafka_version` in the binary returns `0x021000ff`; `RD_KAFKA_VERSION` of the bundled `rdkafka.h`. | Only behind the `kafka` dispatcher. |
+| OpenSSL (libssl, libcrypto) | 3.5.8 | String `OpenSSL 3.5.8 25 Aug 2026` in the binary; `configure.libssl` sets 3.5.8. | The CPU feature detection runs at each start (see "Code that runs at each start"). All other code only behind the `kafka` dispatcher. |
+| libcurl | 8.22.0 | String `libcurl/8.22.0` in the bundle archive; `configure.libcurl` sets 8.22.0. The binary contains the names of 77 curl objects, but not `version.o`. | Used by librdkafka for HTTP requests, for example the OAUTHBEARER OIDC token request. Only behind the `kafka` dispatcher. |
+| zlib | 1.3.2 | Strings `deflate 1.3.2` and `inflate 1.3.2` in the binary; `configure.zlib` sets 1.3.2. | Only behind the `kafka` dispatcher. The gzip file functions (`gzwrite.o`, `gzlib.o`, `gzread.o`) are not linked. |
+| zstd | 1.5.7 | `ZSTD_versionNumber` returns 10507; `configure.libzstd` sets 1.5.7. | Only behind the `kafka` dispatcher. |
+| lz4 | 1.9.4 (librdkafka copy) | `LZ4_versionNumber` returns 10904; `src/lz4.h` of librdkafka v2.16.0; `LICENSES.txt` of the bundle names lz4 commit `5ff8396` (tag `v1.9.4`). | Only behind the `kafka` dispatcher. |
+| Cyrus SASL | not linked | The binary has no `sasl_*` and no `gss_*` symbol; `rdkafka_sasl*.o` is librdkafka code (PLAIN, SCRAM, OAUTHBEARER). | Not applicable. |
 
 Evidence against the binary itself, for each row:
 
-- **From the binary alone:** libzmq (`zmq_version`), tweetnacl (file
-  symbol and functions), SHA-1 (file symbol), librdkafka (version
-  string), OpenSSL (version string; 502 `libcrypto-lib-*` and 39
-  `libssl-lib-*` object names), zlib (version strings; `adler32.o`,
+- **From the binary alone:** libzmq (`zmq_version`), SHA-1 (file
+  symbol), librdkafka (`rd_kafka_version`), OpenSSL (version string; 549
+  `libcrypto-lib-*`, 72 `libssl-lib-*`, 139 `libdefault-lib-*`, and 8
+  `libcommon-lib-*` object names), zlib (version strings; `adler32.o`,
   `deflate.o`, `inflate.o`), zstd (`ZSTD_versionNumber`; `zstd_*.o`
-  object names), lz4 (`LZ4_versionNumber`), and the absence of libsodium
-  and Cyrus SASL (no symbol, no string).
+  object names), lz4 (`LZ4_versionNumber`), and the absence of libsodium,
+  CURVE, and Cyrus SASL (no symbol, no string).
 - **Partly from the bundle archive:** libcurl. The binary proves that
-  libcurl is linked (44 `libcurl_la-*.o` object names, 84 `curl_*`
+  libcurl is linked (77 `libcurl_la-*.o` object names, 94 `curl_*`
   symbols), but it has no version string, because `version.o` is not
-  linked. The version 7.86.0 comes from the string `libcurl/7.86.0` in
+  linked. The version 8.22.0 comes from the string `libcurl/8.22.0` in
   the bundle archive of the module that the binary records (same `h1:`
-  hash) and from `configure.libcurl` of librdkafka v2.3.0.
-- **Completeness:** the ELF symbol table has 973 file symbols. After
-  removal of the files of libzmq 4.3.4 (`src/`, `external/sha1`,
-  `tweetnacl`), librdkafka v2.3.0 (`src/`), OpenSSL, libcurl, zlib, zstd,
-  the cgo files of the Go packages (also `dummy.c` of `zmq4`), the Go
-  linker entry `go.go`, and the C run time (`crt1.o`,
-  `crtstuff`, the Go `runtime/cgo` files), no file symbol is left. The
-  list above is complete for the code that has file symbols.
+  hash) and from `configure.libcurl` of librdkafka v2.16.0.
+- **Completeness:** the ELF symbol table has 1118 file symbols. After
+  removal of the files of libzmq 4.3.5 (`src/`, `external/sha1`),
+  librdkafka v2.16.0 (`src/` with its copies of lz4, xxhash, snappy,
+  cJSON, crc32c, nanopb, and the HDR histogram), OpenSSL, libcurl, zlib,
+  zstd, the cgo files of the Go packages (also `dummy.c` of `zmq4`), the
+  Go linker entry `go.go`, and the C run time (`crt1.o`, `crtstuff.c`, its
+  unnamed end marker, and the Go `runtime/cgo` files), no file symbol is
+  left. The list above is complete for the code that has file symbols.
 
 **Code that runs at each start.** Some code of the static components runs
 at each start, in every configuration. Method: the ELF dynamic section
 (`objdump -p`: `INIT`, `INIT_ARRAY` of 2 entries, `FINI`, `FINI_ARRAY`,
 no `PREINIT_ARRAY`), the disassembly of `_init` and of each
-`.init_array` entry, and the direct calls of the 457 Go package `init`
+`.init_array` entry, and the direct calls of the 497 Go package `init`
 functions (`go tool objdump`). The glibc start code calls `_init`
 (`DT_INIT`) and then the `.init_array` entries before `main`.
 
 | Start path | What it runs | Input | Evidence |
 | ---------- | ------------ | ----- | -------- |
-| ELF `_init` | `OPENSSL_cpuid_setup` of OpenSSL 3.0.11: CPU feature detection. It reads the environment variable `OPENSSL_ia32cap` (`getenv`), parses it with `ossl_strtouint64`, and runs `OPENSSL_ia32_cpuid` (the `CPUID` instruction). | The process environment and the CPU. No network input. The environment comes from the Railway service variables; no file of this repository sets `OPENSSL_ia32cap`. | `_init` at `0x408000` calls `OPENSSL_cpuid_setup`; its only calls are `getenv@plt`, `ossl_strtouint64`, and `OPENSSL_ia32_cpuid`. OpenSSL 3.0.11 [`crypto/cpuid.c#L95-L157`](https://github.com/openssl/openssl/blob/openssl-3.0.11/crypto/cpuid.c#L95-L157). None of the 45 OSV records for OpenSSL 3.0.11 contains `cpuid` or `ia32cap` in its summary or details. |
+| ELF `_init` | `OPENSSL_cpuid_setup` of OpenSSL 3.5.8: CPU feature detection. It reads the environment variable `OPENSSL_ia32cap` (`getenv`), parses it with `ossl_strtouint64`, and runs `OPENSSL_ia32_cpuid` (the `CPUID` instruction). | The process environment and the CPU. No network input. The environment comes from the Railway service variables; no file of this repository sets `OPENSSL_ia32cap`. | `_init` at `0x408000` calls `OPENSSL_cpuid_setup`; its only calls are `getenv@plt`, `ossl_strtouint64`, and `OPENSSL_ia32_cpuid`. OpenSSL 3.5.8 [`crypto/cpuid.c#L94-L171`](https://github.com/openssl/openssl/blob/openssl-3.5.8/crypto/cpuid.c#L94-L171). None of the 27 OSV records for OpenSSL 3.5.8 contains `cpuid` or `ia32cap` in its summary or details. |
 | ELF `.init_array` | `frame_dummy` (C run time) and the libzmq constructor of `ctx.cpp`, which only sets `zmq::ctx_t::max_socket_id` to 0. | None. | Disassembly of both entries. |
-| Go `zmq4.init.0` | `zmq_version`, then `zmq4_ctx_new` (libzmq `zmq_ctx_new`): it allocates a `ctx_t`, reads `getpid`, and creates the local signalling descriptor of the terminate mailbox (`eventfd`; `make_fdpair` calls `eventfd@plt`). `zmq::random_open()` is a single `retq` in this build, so no random source is read. It opens no network socket and starts no I/O thread: libzmq starts the reaper and the I/O threads only with the first socket. | None (the process ID only). No network input. | `go tool objdump`: the only Go `init` with a direct call into C is `zmq4.init.0` (calls `Version` and `_C2func_zmq4_ctx_new`); [`zmq4.go#L129-L158`](https://github.com/pebbe/zmq4/blob/v1.2.10/zmq4.go#L129-L158). libzmq 4.3.4 [`zmq.cpp#L130-L148`](https://github.com/zeromq/libzmq/blob/v4.3.4/src/zmq.cpp#L130-L148), [`ctx.cpp#L76-L105`](https://github.com/zeromq/libzmq/blob/v4.3.4/src/ctx.cpp#L76-L105), [`ctx.cpp#L478-L491`](https://github.com/zeromq/libzmq/blob/v4.3.4/src/ctx.cpp#L478-L491) (`start` only in `create_socket`). |
+| Go `zmq4.init.0` | `zmq_version`, then `zmq4_ctx_new` (libzmq `zmq_ctx_new`): it allocates a `ctx_t`, reads `getpid`, and creates the local signalling descriptor of the terminate mailbox (`eventfd`). `zmq::random_open()` is a single `retq` in this build, so no random source is read. It opens no network socket and starts no I/O thread: libzmq starts the reaper and the I/O threads only with the first socket. | None (the process ID only). No network input. | `go tool objdump`: the only Go `init` with a direct call into C is `zmq4.init.0` (calls `Version` and `_C2func_zmq4_ctx_new`); [`zmq4.go#L129-L158`](https://github.com/pebbe/zmq4/blob/v1.2.10/zmq4.go#L129-L158). libzmq 4.3.5 [`zmq.cpp#L109-L126`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/zmq.cpp#L109-L126), [`ctx.cpp#L49-L79`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/ctx.cpp#L49-L79), [`ctx.cpp#L458-L497`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/ctx.cpp#L458-L497) (`start` only in `create_socket`). |
 
 **Code that runs with the `zmq` dispatcher.** The deployed
 configuration sends every record type to `zmq`. At start,
 `zmq.NewProducer` creates a PUB socket (libzmq starts its reaper and one
 I/O thread) and binds `tcp://127.0.0.1:5284`
-([`datastore/zmq/zmq.go#L115-L187`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/datastore/zmq/zmq.go#L115-L187)).
+([`datastore/zmq/zmq.go#L115-L187`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/datastore/zmq/zmq.go#L115-L187)).
 Then libzmq runs its TCP listener, the ZMTP handshake with the NULL
 mechanism, the subscription handling, and the message framing for each
 peer that connects. Input: only peers on the loopback interface of the
 container. Two processes run there: `ingest`, whose SUB socket (the
 `zeromq` crate) is the only peer, and `fleet-telemetry` itself. The
 deployment test requires the literal address `127.0.0.1`, so no other host
-can connect. CURVE is off (no `server_key_json_path`), so the tweetnacl
-copy does not run. The transport is `tcp://`, not `ws://`, so the SHA-1
-copy of the WebSocket transport does not run. The OSV query for the
-release commit of libzmq 4.3.4 has no record (table below).
+can connect. CURVE is not in the build. The transport is `tcp://`, not
+`ws://`, so the SHA-1 copy of the WebSocket transport does not run. The
+OSV query for the release commit of libzmq 4.3.5 has no record (table
+below).
 
 Which libzmq code takes input from a peer: the TCP listener and accept;
 the greeting, which also selects the older protocols, because libzmq
-4.3.4 accepts ZMTP 1.0 and 2.0 peers (`src/zmtp_engine.cpp`, the
+4.3.5 accepts ZMTP 1.0 and 2.0 peers (`src/zmtp_engine.cpp`, the
 `v1_decoder` and `v2_decoder` paths) besides ZMTP 3.x; the NULL mechanism
 handshake (the peer sends its greeting, mechanism name, and READY command
 with its socket type); the ZMTP 3.1 `PING` command, which libzmq answers
@@ -559,9 +487,9 @@ runs without the `kafka` dispatcher:
   package, which has no `init` function. Upstream imports that package
   in `datastore/kafka` and in `config`. `config` uses only the Go type
   `ConfigMap` and calls `convertKafkaConfig` only for the Kafka producer
-  ([`config/config.go#L386-L396`](https://github.com/teslamotors/fleet-telemetry/blob/6689adb831691b1de211b4aa8220babf7309f31c/config/config.go#L386-L396)).
+  ([`config/config.go#L386-L396`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L386-L396)).
 - libzmq does not use OpenSSL: the binary has no GnuTLS symbol and no
-  libzmq TLS transport; libzmq uses its tweetnacl copy for CURVE.
+  libzmq TLS transport, and CURVE is not in the build.
 - The deployment test fails when a record type names a dispatcher other
   than `zmq`. `vuln` fails on a repeated `records` object (fact 8).
 
@@ -574,19 +502,18 @@ scanner result):
 
 | Component | Release commit | OSV records | Decision |
 | --------- | -------------- | ----------- | -------- |
-| OpenSSL 3.0.11 | `6ba3884` (tag `openssl-3.0.11`) | 45 (45 CVE IDs) | Not affected while the `kafka` dispatcher is not configured (class D). The records were not compared one by one. |
-| libcurl 7.86.0 | `cd95ee9` (tag `curl-7_86_0`) | 123 (68 CVE IDs) | Class D, as above. Not compared one by one. |
-| zlib 1.2.13 | `04f42ce` (tag `v1.2.13`) | 5 | Class D. 3 of them are in `minizip`, `untgz`, or the Perl module, which are not part of the library. |
-| zstd 1.5.2 | `e47e674` (tag `v1.5.2`) | 0 | No record. |
-| lz4 1.9.3 | `d443718` (tag `v1.9.3`) | 1 (CVE-2021-3520) | Fixed in the librdkafka copy: librdkafka v2.1.0 updated `lz4.c` for CVE-2021-3520 ([`CHANGELOG.md#L237`](https://github.com/confluentinc/librdkafka/blob/v2.3.0/CHANGELOG.md#L237)). |
-| librdkafka 2.3.0 | `95a542c` (tag `v2.3.0`) | 0 | No record. Class D. |
-| libzmq 4.3.4 | `4097855` (tag `v4.3.4`) | 0 | No record. The known advisories CVE-2020-15166, CVE-2021-20235, and CVE-2021-20236 affect versions before 4.3.3. |
-| tweetnacl (libzmq copy) | none of its own | not applicable | tweetnacl has no release commits and no OSV package. The copy is a file of the libzmq repository, so the libzmq 4.3.4 query above covers it (0 records). Reachable only through CURVE, which is not enabled. Not compared further. |
-| SHA-1 (libzmq copy) | none of its own | not applicable | A file of the libzmq repository, covered by the libzmq 4.3.4 query. Reachable only through the WebSocket transport, which is not configured. |
-| libsodium 1.0.19 | `fb4533b` (tag `1.0.19-RELEASE`) | 0 | Not linked (see above). CVE-2025-69277 does not apply: `crypto_core_ed25519_is_valid_point` is not in the binary. |
+| OpenSSL 3.5.8 | `f4dc4d5` (tag `openssl-3.5.8`) | 27 (27 CVE IDs) | Not affected while the `kafka` dispatcher is not configured (class D). The records were not compared one by one. |
+| libcurl 8.22.0 | `0134682` (tag `curl-8_22_0`) | 21 (21 CVE IDs) | Class D, as above. Not compared one by one. |
+| zlib 1.3.2 | `da607da` (tag `v1.3.2`) | 1 (CVE-2026-85091) | Not affected: the fault is in `gzwrite`, and the gzip file functions are not linked (no `gzwrite.o`, no `gzwrite` symbol). |
+| zstd 1.5.7 | `f8745da` (tag `v1.5.7`) | 0 | No record. |
+| lz4 1.9.4 | `5ff8396` (tag `v1.9.4`) | 0 | No record. |
+| librdkafka 2.16.0 | `c6c9973` (tag `v2.16.0`) | 0 | No record. Class D. |
+| libzmq 4.3.5 | `622fc6d` (tag `v4.3.5`) | 0 | No record. |
+| SHA-1 (libzmq copy) | none of its own | not applicable | A file of the libzmq repository, covered by the libzmq 4.3.5 query. Reachable only through the WebSocket transport, which is not configured. |
+| libsodium 1.0.22 | `77e1ce5` (tag `1.0.22-RELEASE`) | 0 | Not linked (see above). |
 
-An empty OSV answer does not prove that no vulnerability exists. The 119
-CVE IDs of these records are not in the CISA KEV catalog 2026.11.25. The
+An empty OSV answer does not prove that no vulnerability exists. The 49
+CVE IDs of these records are not in the CISA KEV catalog 2026.12.04. The
 OpenSSL and curl records are not compared one by one, because the code is
 not reachable in this deployment; the dispatcher check of the deployment
 test guards this decision. Compare them before any change enables the `kafka`
@@ -597,8 +524,8 @@ STACK.md §13 records this surface as a gap without a scanner.
 ## Debian 12 packages of the upstream image
 
 The upstream image is based on `gcr.io/distroless/cc-debian12`. The scan
-finds 61 Debian 12 advisories in 5 source packages: `ca-certificates`
-(1), `gcc-12` (7), `glibc` (30), `openssl` (20), and `tzdata` (3).
+finds 62 Debian 12 advisories in 5 source packages: `ca-certificates`
+(1), `gcc-12` (7), `glibc` (30), `openssl` (21), and `tzdata` (3).
 
 Decision: **not in the production image.** Evidence: the production
 `Dockerfile` copies only `/fleet-telemetry` from the stage `upstream`
@@ -702,7 +629,7 @@ named above. The `chmod` and `install` steps run at build time.
 
 The Go server does not use the Debian OpenSSL: it uses Go `crypto/tls`,
 and `libssl` is not in its `NEEDED` list. The binary carries its own
-static OpenSSL 3.0.11 for librdkafka. Of that code, only the CPU feature
+static OpenSSL 3.5.8 for librdkafka. Of that code, only the CPU feature
 detection `OPENSSL_cpuid_setup` runs in the deployed configuration, at
 each start (see "Static C libraries").
 
@@ -847,7 +774,7 @@ the server changes, or at the expiry date.
 
 ## Ignore files and deployment facts
 
-- `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 33 entries
+- `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 6 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
 - `docs/security/osv-scanner-debian.toml`: 71 entries, one for each
@@ -937,21 +864,22 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected for the triage snapshot:
-   exit 0; "Filtered 44 vulnerabilities" for the upstream image and
-   "Filtered 159 vulnerabilities" for each of the two Debian scans
+1. `mise run vuln` (needs the network). Expected on 6 December 2026:
+   exit 0; "Filtered 8 vulnerabilities" for the upstream image and
+   "Filtered 163 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected: 103 and 79 in the summary lines.
+   writes. Expected on 6 December 2026: 77 and 81 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
-   `v0.10.1` in a scratch directory.
+   `v0.10.2` in a scratch directory.
 4. KEV: download
    `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`,
    collect the CVE IDs and the `upstream` CVE IDs of the osv-scanner JSON
-   output (152 IDs in the triage snapshot), add CVE-2025-69277 (libsodium,
-   not linked) and the CVE IDs of the OSV commit queries for the static C libraries (119 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog.
+   output and of the OSV records of the ignore entries, add the CVE IDs
+   of the OSV commit queries for the static C libraries (49 IDs), and
+   intersect with `.vulnerabilities[].cveID` of the catalog (157 distinct
+   IDs on 6 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for

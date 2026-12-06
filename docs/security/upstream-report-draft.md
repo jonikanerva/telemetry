@@ -6,9 +6,11 @@
 > in such text into a visible event on the upstream issue. Use this text
 > only in the upstream issue itself, after the owner decides to post it.
 
-Status: draft for the owner. Not posted. Post it as a comment on the
-upstream issue `https://github.com/teslamotors/fleet-telemetry/issues/578`,
-or decide not to post it. The text contains no detail of this deployment.
+Status: obsolete. Not posted. The text describes v0.10.1. Release v0.10.2
+updates the Go modules that the text names (x/net, gRPC, x/text, logrus,
+paho), and the production image uses v0.10.2. Do not post the text as it
+is. The owner decides whether to delete this draft
+(`docs/security/image-advisories.md`, "Decisions for the owner").
 
 Reason for the draft: high-severity
 advisories of the bundled Go modules (gRPC CRITICAL and HIGH, logrus HIGH)

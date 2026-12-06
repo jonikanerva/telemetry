@@ -33,7 +33,7 @@
 //! kill-on-drop, so a dropped child handle sends SIGKILL, and Tokio reaps
 //! such a child in the background. When `ingest` is PID 1, a process that
 //! another process leaves behind is adopted by `ingest` and is not reaped:
-//! the first-party Go source of `fleet-telemetry` v0.10.1 starts no process
+//! the first-party Go source of `fleet-telemetry` v0.10.2 starts no process
 //! (no `os/exec`, `syscall.ForkExec`, or `os.StartProcess`), and
 //! `ingest/entrypoint.sh` waits for each program that it starts and ends
 //! with `exec` (through `setpriv`, which also ends with `exec`), so no such
@@ -41,7 +41,7 @@
 //! `waitpid(-1)` would need `unsafe` code or another crate, and it would
 //! race with the wait of Tokio. The lead decided for no general reaping (PR
 //! #18). Evidence limit: the search covered the first-party Go source of
-//! the tag (commit `6689adb`), not its Go dependencies, and was not checked
+//! the tag (commit `012d543`), not its Go dependencies, and was not checked
 //! on a running container. A process that a dependency starts and leaves
 //! behind would stay a zombie; it uses a process table entry and nothing
 //! else.

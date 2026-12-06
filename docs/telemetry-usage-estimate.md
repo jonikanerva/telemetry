@@ -358,7 +358,7 @@ Record the totals of each measurement in issue #41, under the privacy
 rule above. Put the measured totals in this document with the date of
 the measurement.
 
-Do not use the Prometheus signal counter of the server: in v0.10.1,
+Do not use the Prometheus signal counter of the server: in v0.10.2,
 `trackSignalUsage` runs only for messages that exceed the server rate
 limit.
 
