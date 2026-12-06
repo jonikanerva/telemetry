@@ -392,6 +392,8 @@ const WEB_COLUMNS: [(&str, &[&str]); 4] = [
             "int_value",
             "float_value",
             "text_value",
+            "bool_value",
+            "json_value",
         ],
     ),
     (
@@ -415,11 +417,10 @@ const WEB_COLUMNS: [(&str, &[&str]); 4] = [
 
 /// The reads that the web role must not run: the location, the VIN, the
 /// other columns, and the tables that the web does not read.
-const WEB_DENIED_READS: [&str; 17] = [
+const WEB_DENIED_READS: [&str; 16] = [
     "SELECT latitude FROM vehicle_signal",
     "SELECT longitude FROM vehicle_signal",
-    "SELECT json_value FROM vehicle_signal",
-    "SELECT bool_value FROM vehicle_signal",
+    "SELECT latitude, longitude, json_value FROM vehicle_signal",
     "SELECT is_resend FROM vehicle_signal",
     "SELECT * FROM vehicle_signal",
     "SELECT count(*) FROM vehicle_signal WHERE latitude IS NOT NULL",

@@ -71,11 +71,12 @@
 --    of `web_columns` only. Each grant is a column privilege, never a
 --    table privilege, so a column that a later migration adds stays
 --    unreadable. The web role reads no latitude or longitude: it gets
---    nothing on `vehicle_signal.latitude`, `longitude`, `json_value`,
---    `bool_value`, and `is_resend`, on `connectivity_event.network_interface`
---    and `received_at`, or on `ingest_event.id`. The grants are by column,
---    not by field: the role can read the values of the granted columns for
---    every field, also `GpsHeading`, `GpsAccuracyMeters`, `MilesToArrival`,
+--    nothing on `vehicle_signal.latitude`, `longitude`, and `is_resend`,
+--    on `connectivity_event.network_interface` and `received_at`, or on
+--    `ingest_event.id`. It reads `bool_value` and `json_value` for the
+--    vehicle snapshot (ADR 0020). The grants are by column, not by field:
+--    the role can read the values of the granted columns for every field,
+--    also `GpsHeading`, `GpsAccuracyMeters`, `MilesToArrival`,
 --    `MinutesToArrival`, and `VehicleName` (STACK.md section 5). It
 --    gets nothing on `vehicle.vin`, on `unprocessed_record` (its payload
 --    bytes hold the VIN), on `vehicle_alert`, `vehicle_error`,
@@ -112,7 +113,7 @@ DECLARE
     -- table name first. A column that is not listed stays unreadable,
     -- also a column that a later migration adds.
     web_columns text[] := ARRAY[
-        ARRAY['vehicle_signal', 'vehicle_id, field, created_at, received_at, value_type, int_value, float_value, text_value'],
+        ARRAY['vehicle_signal', 'vehicle_id, field, created_at, received_at, value_type, int_value, float_value, text_value, bool_value, json_value'],
         ARRAY['connectivity_event', 'connection_id, vehicle_id, created_at, status'],
         ARRAY['ingest_event', 'run_id, occurred_at, kind, reason, dropped_count, first_received_at, last_received_at'],
         ARRAY['vehicle', 'id']
