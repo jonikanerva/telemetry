@@ -1,4 +1,5 @@
-//! Database tests of the PostgreSQL source of the battery view.
+//! Database tests of the PostgreSQL sources of the battery, consumption,
+//! and snapshot views.
 //!
 //! Each test makes its own schema and roles with `db/roles.sql` (as the
 //! production procedure does), applies `migrations/` as the migrator
@@ -28,10 +29,15 @@ use telemetry_web_domain::battery::{
     SeriesPair, SignalRow, Snapshot, VehicleCount, Window, derive_gaps, newest_connectivity,
     select_events, series_snapshot, tile_snapshot,
 };
+use telemetry_web_domain::snapshot::{
+    NotShownReason, SnapshotField, Value as SnapshotValue, derive_view,
+};
 use telemetry_web_server::battery::postgres::{
     DatabaseOptions, PostgresSource, READ_TRANSACTION, read_snapshot, read_snapshot_with,
 };
 use telemetry_web_server::battery::source::{BatterySource, SourceError, SourceRequest};
+use telemetry_web_server::snapshot::SnapshotSource;
+use telemetry_web_server::snapshot::postgres::read_rows;
 
 /// The Neon endpoints that hold production data (`STACK.md` §15).
 const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
@@ -116,6 +122,25 @@ struct Signal {
     float_value: Option<f64>,
     text_value: Option<String>,
     bool_value: Option<bool>,
+    /// The JSON text of `json_value`.
+    json_value: Option<String>,
+    /// `latitude` and `longitude`.
+    location: Option<(f64, f64)>,
+}
+
+/// A row with no value; each test sets the column of its `value_type`.
+fn bare(field: i32, created_at: Timestamp, value_type: i16) -> Signal {
+    Signal {
+        field,
+        created_at,
+        value_type,
+        int_value: None,
+        float_value: None,
+        text_value: None,
+        bool_value: None,
+        json_value: None,
+        location: None,
+    }
 }
 
 impl Signal {
@@ -262,13 +287,18 @@ async fn insert(conn: &mut PgConnection, rows: &Rows) {
         let types: Vec<i16> = chunk.iter().map(|s| s.value_type).collect();
         let bools: Vec<Option<bool>> = chunk.iter().map(|s| s.bool_value).collect();
         let texts: Vec<Option<String>> = chunk.iter().map(|s| s.text_value.clone()).collect();
+        let jsons: Vec<Option<String>> = chunk.iter().map(|s| s.json_value.clone()).collect();
+        let latitudes: Vec<Option<f64>> = chunk.iter().map(|s| s.location.map(|l| l.0)).collect();
+        let longitudes: Vec<Option<f64>> = chunk.iter().map(|s| s.location.map(|l| l.1)).collect();
         sqlx::query(
             "INSERT INTO vehicle_signal (created_at, received_at, int_value, float_value, field,
-                vehicle_id, value_type, is_resend, bool_value, text_value)
-             SELECT c, r, i, f, fi, 1, t, false, b, x
+                vehicle_id, value_type, is_resend, bool_value, text_value, json_value, latitude,
+                longitude)
+             SELECT c, r, i, f, fi, 1, t, false, b, x, j::jsonb, la, lo
              FROM unnest($1::timestamptz[], $2::timestamptz[], $3::bigint[], $4::float8[],
-                         $5::integer[], $6::smallint[], $7::boolean[], $8::text[])
-                  AS u (c, r, i, f, fi, t, b, x)",
+                         $5::integer[], $6::smallint[], $7::boolean[], $8::text[], $9::text[],
+                         $10::float8[], $11::float8[])
+                  AS u (c, r, i, f, fi, t, b, x, j, la, lo)",
         )
         .bind(created)
         .bind(received_at)
@@ -278,6 +308,9 @@ async fn insert(conn: &mut PgConnection, rows: &Rows) {
         .bind(types)
         .bind(bools)
         .bind(texts)
+        .bind(jsons)
+        .bind(latitudes)
+        .bind(longitudes)
         .execute(&mut *conn)
         .await
         .unwrap();
@@ -459,13 +492,8 @@ fn at(text: &str) -> Timestamp {
 
 fn float(field: Field, created_at: Timestamp, value: f64) -> Signal {
     Signal {
-        field: field.number(),
-        created_at,
-        value_type: 5,
-        int_value: None,
         float_value: Some(value),
-        text_value: None,
-        bool_value: None,
+        ..bare(field.number(), created_at, 5)
     }
 }
 
@@ -589,13 +617,11 @@ fn challenge_rows() -> Rows {
     ];
     for (created, value_type, int_value, float_value, text_value, bool_value) in forms {
         signals.push(Signal {
-            field: Field::Soc.number(),
-            created_at: created,
-            value_type,
             int_value,
             float_value,
             text_value: text_value.map(str::to_owned),
             bool_value,
+            ..bare(Field::Soc.number(), created, value_type)
         });
     }
     // The capacity: one value long before every range, a few in the
@@ -1055,6 +1081,11 @@ async fn the_source_reads_as_the_web_role_over_its_own_login() {
                 status: 2,
             })
         );
+        // The snapshot read of the same source, over the same login.
+        let snapshot_rows = source.snapshot_rows(None).await.unwrap();
+        assert_eq!(snapshot_rows.vehicles, VehicleCount::One(1));
+        let fields: Vec<i32> = snapshot_rows.signals.iter().map(|row| row.field).collect();
+        assert_eq!(fields, [SnapshotField::Soc.number()]);
     })
     .await;
 }
@@ -1187,16 +1218,7 @@ async fn an_unreachable_database_is_unavailable_not_empty() {
 /// A Gear, Odometer, `EnergyRemaining`, `OutsideTemp`, or `VehicleSpeed`
 /// row of the consumption tests.
 fn row(field: i32, created_at: &str, value_type: i16, value: f64) -> Signal {
-    Signal {
-        field,
-        created_at: at(created_at),
-        value_type,
-        int_value: None,
-        float_value: None,
-        text_value: None,
-        bool_value: None,
-    }
-    .with_value(value)
+    bare(field, at(created_at), value_type).with_value(value)
 }
 
 impl Signal {
@@ -1460,4 +1482,261 @@ async fn a_cut_of_a_distinct_row_at_a_shared_instant_is_truncated() {
         },
     )
     .await;
+}
+
+// --- Snapshot ----------------------------------------------------------
+
+/// The rows of the snapshot tests: older and newer rows of one field, a
+/// row at the time of the read, every value form, one bad row among valid
+/// rows, and location rows of an allowlisted field and of `Location`.
+fn snapshot_rows() -> Rows {
+    use SnapshotField as F;
+    let text = |field: F, time: &str, value: &str| Signal {
+        text_value: Some(value.to_owned()),
+        ..bare(field.number(), at(time), 1)
+    };
+    let json = |field: F, time: &str, value_type: i16, value: &str| Signal {
+        json_value: Some(value.to_owned()),
+        ..bare(field.number(), at(time), value_type)
+    };
+    let flag = |field: F, time: &str, value_type: i16| Signal {
+        bool_value: Some(true),
+        ..bare(field.number(), at(time), value_type)
+    };
+    let long_value = format!(r#"{{"front_left": "{}"}}"#, "x".repeat(3000));
+    Rows {
+        vehicles: 1,
+        connectivity: vec![ConnectivityRow {
+            connection_id: 3,
+            created_at: at("2026-11-27T09:00:00Z"),
+            status: 1,
+        }],
+        signals: vec![
+            text(F::Version, "2026-11-27T08:00:00Z", "2026.38.4"),
+            text(F::Version, "2026-11-27T11:00:00Z", "2026.44.25"),
+            // At the time of the read: not read (`created_at < now`).
+            text(F::Version, NOW, "2026.50.1"),
+            text(
+                F::SoftwareUpdateVersion,
+                "2026-11-27T11:00:00Z",
+                &"9".repeat(100),
+            ),
+            flag(F::SoftwareUpdateAvailable, "2026-11-27T11:00:00Z", 6),
+            // The newer invalid marker hides the older `true`.
+            flag(F::Locked, "2026-11-27T10:00:00Z", 6),
+            flag(F::Locked, "2026-11-27T11:00:00Z", 10),
+            json(
+                F::DoorState,
+                "2026-11-27T11:00:00Z",
+                21,
+                r#"{"DriverFront": true, "DriverRear": false, "PassengerFront": false,
+                    "PassengerRear": false, "TrunkFront": false, "TrunkRear": false}"#,
+            ),
+            json(
+                F::SoftwareUpdateScheduledStartTime,
+                "2026-11-27T11:00:00Z",
+                31,
+                r#"{"hour": 2, "minute": 30, "second": 0}"#,
+            ),
+            // The bad row: a flag that is not a boolean.
+            json(
+                F::TpmsHardWarnings,
+                "2026-11-27T11:00:00Z",
+                39,
+                r#"{"front_left": "yes"}"#,
+            ),
+            // A JSON value above 2048 bytes: the SQL does not return it.
+            json(F::TpmsSoftWarnings, "2026-11-27T11:00:00Z", 39, &long_value),
+            Signal {
+                int_value: Some(2),
+                ..bare(F::Gear.number(), at("2026-11-27T11:00:00Z"), 9)
+            },
+            Signal {
+                float_value: Some(80.5),
+                ..bare(F::Soc.number(), at("2026-11-27T11:30:00Z"), 5)
+            },
+            Signal {
+                location: Some((60.1699, 24.9384)),
+                ..bare(F::LocatedAtHome.number(), at("2026-11-27T11:00:00Z"), 7)
+            },
+            // `Location` (21) is not in the allowlist.
+            Signal {
+                location: Some((60.1699, 24.9384)),
+                ..bare(21, at("2026-11-27T11:00:00Z"), 7)
+            },
+        ],
+        ..Rows::default()
+    }
+}
+
+/// The allowlisted fields of [`snapshot_rows`], sorted by number.
+fn snapshot_fields() -> Vec<i32> {
+    use SnapshotField as F;
+    let mut fields: Vec<i32> = [
+        F::Version,
+        F::SoftwareUpdateVersion,
+        F::SoftwareUpdateAvailable,
+        F::Locked,
+        F::DoorState,
+        F::SoftwareUpdateScheduledStartTime,
+        F::TpmsHardWarnings,
+        F::TpmsSoftWarnings,
+        F::Gear,
+        F::Soc,
+        F::LocatedAtHome,
+    ]
+    .into_iter()
+    .map(SnapshotField::number)
+    .collect();
+    fields.sort_unstable();
+    fields
+}
+
+/// The SQL of the snapshot reads, as the web role, the newest row before
+/// the time of the read of each allowlisted field, and nothing else. The
+/// web role has no grant on `latitude` and `longitude`, so a query that
+/// read them would fail.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_snapshot_read_gives_the_newest_row_of_each_allowlisted_field() {
+    use SnapshotField as F;
+    assert_eq!(SnapshotField::from_number(21), None);
+    with_rows(&snapshot_rows(), async move |mut conn: PgConnection, _| {
+        let rows = read_rows(&mut conn, at(NOW)).await.unwrap();
+        assert_eq!(rows.now, at(NOW));
+        assert_eq!(rows.vehicles, VehicleCount::One(1));
+        let mut fields: Vec<i32> = rows.signals.iter().map(|row| row.field).collect();
+        fields.sort_unstable();
+        assert_eq!(
+            fields,
+            snapshot_fields(),
+            "one row for each field with rows"
+        );
+        let row_of = |field: F| {
+            rows.signals
+                .iter()
+                .find(|row| row.field == field.number())
+                .unwrap()
+        };
+        assert_eq!(row_of(F::TpmsSoftWarnings).json_value, None);
+        assert_eq!(
+            row_of(F::SoftwareUpdateVersion)
+                .text_value
+                .as_deref()
+                .map(str::len),
+            Some(65)
+        );
+
+        let view = derive_view(rows.now, rows.vehicles, rows.connectivity, &rows.signals).unwrap();
+        let value = |field: F| view.reading(field).map(|reading| reading.value.clone());
+        let version = view.reading(F::Version).unwrap();
+        assert_eq!(version.created_at, at("2026-11-27T11:00:00Z"));
+        assert_eq!(version.received_at, at("2026-11-27T11:00:03Z"));
+        assert_eq!(
+            version.value,
+            SnapshotValue::Text {
+                text: "2026.44.25".to_owned(),
+                truncated: false
+            }
+        );
+        assert_eq!(
+            value(F::SoftwareUpdateVersion),
+            Some(SnapshotValue::Text {
+                text: "9".repeat(64),
+                truncated: true
+            })
+        );
+        assert_eq!(
+            value(F::SoftwareUpdateAvailable),
+            Some(SnapshotValue::Boolean(true))
+        );
+        assert_eq!(value(F::Locked), Some(SnapshotValue::Invalid));
+        let Some(SnapshotValue::Flags(mut doors)) = value(F::DoorState) else {
+            panic!("DoorState is not flags");
+        };
+        doors.sort();
+        assert_eq!(doors.len(), 6);
+        assert_eq!(doors[0], ("DriverFront".to_owned(), true));
+        assert_eq!(
+            value(F::SoftwareUpdateScheduledStartTime),
+            Some(SnapshotValue::TimeOfDay {
+                hour: 2,
+                minute: 30,
+                second: 0
+            })
+        );
+        for field in [F::TpmsHardWarnings, F::TpmsSoftWarnings] {
+            assert_eq!(
+                value(field),
+                Some(SnapshotValue::NotShown(NotShownReason::UnexpectedForm)),
+                "{field:?}"
+            );
+        }
+        assert_eq!(
+            value(F::Gear),
+            Some(SnapshotValue::Enum {
+                number: 2,
+                label: Some("ShiftStateP")
+            })
+        );
+        assert_eq!(value(F::Soc), Some(SnapshotValue::Number(80.5)));
+        assert_eq!(
+            value(F::LocatedAtHome),
+            Some(SnapshotValue::NotShown(NotShownReason::Location))
+        );
+        assert_eq!(value(F::BatteryLevel), None);
+        assert_eq!(view.last_received_at, Some(at("2026-11-27T11:30:03Z")));
+    })
+    .await;
+}
+
+/// A newer `Version` row is the value of the next read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_version_row_is_the_value_of_the_next_read() {
+    with_rows(&snapshot_rows(), async move |mut conn: PgConnection, _| {
+        let version = |rows: &telemetry_web_server::snapshot::Rows| {
+            rows.signals
+                .iter()
+                .find(|row| row.field == SnapshotField::Version.number())
+                .and_then(|row| row.text_value.clone())
+        };
+        let before = read_rows(&mut conn, at(NOW)).await.unwrap();
+        assert_eq!(version(&before).as_deref(), Some("2026.44.25"));
+        let after = read_rows(&mut conn, at(NOW) + SignedDuration::from_secs(1))
+            .await
+            .unwrap();
+        assert_eq!(version(&after).as_deref(), Some("2026.50.1"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_snapshot_read_of_no_vehicle_and_two_vehicles_reads_no_signal() {
+    // Without a vehicle no row can exist (foreign key); two vehicles keep
+    // the rows of vehicle 1.
+    let no_vehicle = Rows::default();
+    let two_vehicles = Rows {
+        vehicles: 2,
+        ..snapshot_rows()
+    };
+    for (rows, expected) in [
+        (no_vehicle, VehicleCount::None),
+        (two_vehicles, VehicleCount::Many),
+    ] {
+        with_rows(&rows, async move |mut conn: PgConnection, _| {
+            let rows = read_rows(&mut conn, at(NOW)).await.unwrap();
+            assert_eq!(rows.vehicles, expected);
+            assert_eq!(rows.signals.len(), 0);
+            assert_eq!(rows.connectivity, None);
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_unreachable_database_gives_no_empty_snapshot() {
+    let options =
+        DatabaseOptions::from_url("postgresql://telemetry_web:x@127.0.0.1:1/neondb").unwrap();
+    let source = PostgresSource::with_clock(options, Arc::new(|| at(NOW)));
+    let error = source.snapshot_rows(None).await.unwrap_err();
+    assert!(matches!(error, SourceError::Unavailable(_)), "{error:?}");
 }

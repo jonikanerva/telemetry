@@ -43,6 +43,7 @@ fn main() -> ExitCode {
         #[cfg(feature = "test-server")]
         Ok(Command::ServeTest) => serve(Mode::Test),
         Ok(Command::HashPassword) => hash_password(),
+        Ok(Command::NewAgentToken) => new_agent_token(),
         Ok(Command::ExportOpenapi(path)) => match openapi::export(&path) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
@@ -73,6 +74,24 @@ fn hash_password() -> ExitCode {
         Err(err) => {
             // The text is static (`HashPasswordError`); it holds no input.
             let line = format!("hash-password: {err}\n");
+            std::io::stderr().write_all(line.as_bytes()).ok();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Writes only the two lines of the token and the digest to standard
+/// output on success. A failure writes one static line to standard error,
+/// as `hash-password` does.
+fn new_agent_token() -> ExitCode {
+    use std::io::Write as _;
+
+    let stdout = std::io::stdout();
+    match telemetry_web_server::auth::agent::new_agent_token(&mut stdout.lock()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            // The text is static (`NewTokenError`); it holds no token.
+            let line = format!("new-agent-token: {err}\n");
             std::io::stderr().write_all(line.as_bytes()).ok();
             ExitCode::FAILURE
         }

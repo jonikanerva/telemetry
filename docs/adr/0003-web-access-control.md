@@ -5,6 +5,9 @@
 - Scope: who can open the web application and how the owner signs in. The
   first web PR owns the implementation. This ADR names no crate and no
   code.
+- Related: ADR 0020 adds a read-only agent token for the owner's agent.
+  The password and the browser session stay the only way in for a
+  person.
 
 ## Context
 

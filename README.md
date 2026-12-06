@@ -94,7 +94,7 @@ vehicle ──TCP──▶ gate (ingest, port 4443) ──▶ fleet-telemetry (1
 | `config/telemetry_config.json` | Telemetry config for the vehicle: host, port, CA, and signals  |
 | `crates/ingest/`               | Rust ingest process                                            |
 | `crates/ingest/.sqlx/`         | Query metadata of the SQLx macros of `ingest`                  |
-| `crates/domain/`               | Package `telemetry-web-domain`: web domain rules; empty now   |
+| `crates/domain/`               | Package `telemetry-web-domain`: web domain rules of the battery and consumption views and the vehicle snapshot |
 | `crates/server/`               | Package `telemetry-web-server`: HTTP server, problem mapping, static files, contract export (ADR 0010) |
 | `contract/openapi.json`        | Committed OpenAPI 3.1 export of the server                     |
 | `packages/api-client/`         | Generated client and Zod schemas (`src/generated/`, never edited) and the facade |
@@ -210,6 +210,65 @@ names the variable and the reason, never the value.
 
 To change the password, repeat the steps. To end every session without a
 password change, redeploy or restart the service.
+
+## Agent token
+
+The owner's agent reads the API with a token instead of the password
+(ADR 0020). The token opens only `GET` on three routes:
+`/api/v1/snapshot`, `/api/v1/battery`, and `/api/v1/consumption`. It
+cannot log in, change data, or open another route. The service holds
+only the SHA-256 digest of the token in the optional Railway variable
+`WEB_AGENT_TOKEN_SHA256`. Without the variable, agent access is off.
+
+Make a token and set the variable on the owner's computer. The token and
+the digest never pass through an agent of this repository, a PR, an
+issue, or a log.
+
+1. In the repository on macOS, run these commands. They make a token,
+   set the digest without a deployment, and copy the token to the
+   clipboard. Neither value appears on the screen or in the shell
+   history:
+
+   ```sh
+   OUT="$(cargo run --quiet --locked -p telemetry-web-server -- new-agent-token)" \
+     && printf '%s' "${OUT#*WEB_AGENT_TOKEN_SHA256=}" \
+     | railway variable set -s telemetry-web -e production --skip-deploys --stdin WEB_AGENT_TOKEN_SHA256 \
+     && printf '%s\n' "$OUT" | sed -n 's/^agent_token=//p' | tr -d '\n' | pbcopy
+   unset OUT
+   ```
+
+2. Paste the token into the secret store of the agent. Clear the
+   clipboard.
+3. The new digest applies at the next deployment of the service. Redeploy
+   the service in the Railway deployment view, or wait for the next
+   release. A deployment also ends every browser session.
+
+The agent sends the token in the `Authorization` header, never in the
+URL:
+
+```sh
+curl -sS --fail-with-body -H "Authorization: Bearer $AGENT_TOKEN" \
+  https://tesla.calmdonut.com/api/v1/snapshot
+```
+
+The battery and consumption routes need a range, for example
+`/api/v1/battery?range=24h` and `/api/v1/consumption?range=7d`. A
+refused request gets `401` with the problem code `unauthenticated`: no
+token, a wrong or old token, a header in another form, a route outside
+the three routes, or `HEAD`. Two cases are different, as for a request
+without a session: another method on one of the three routes gets
+`405`, and an unknown `/api/` path gets `404`, both in the problem
+format. `contract/openapi.json` describes the answers.
+
+To rotate the token, repeat the steps: the old token gets `401` after the
+deployment. Rotate it at once after a suspected leak. The server does
+not limit the number of agent requests, so a leaked token can keep the
+Neon compute awake and use the monthly CU-hours. To turn agent access
+off, remove the variable in the Railway variables view and redeploy.
+
+The server stops at the start when the variable is set but is not 64
+lowercase hex digits. The error names the variable and the reason, never
+the value.
 
 ## Deployment
 
@@ -395,9 +454,10 @@ only read, and only the columns that the web uses. Each grant is a
 `SELECT` on a list of columns, never on a whole table. The array
 `web_columns` in `db/roles.sql` holds the list.
 
-The web role cannot read the location (`latitude`, `longitude`,
-`json_value` of `vehicle_signal`), the VIN, `unprocessed_record`,
-`vehicle_alert`, or `vehicle_error`. A column that a migration adds
+The web role cannot read the location (`latitude` and `longitude` of
+`vehicle_signal`), `is_resend`, the VIN, `unprocessed_record`,
+`vehicle_alert`, or `vehicle_error`. It reads `bool_value` and
+`json_value` for the vehicle snapshot (ADR 0020). A column that a migration adds
 stays unreadable for the web role.
 `db/roles.sql` creates the three roles and the schema. Run it once
 on each Neon branch that runs the service, before the first deployment

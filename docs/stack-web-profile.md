@@ -228,7 +228,8 @@ throttle are a first-party session system. The requirements above for
 such a system apply with the first web PR: a threat model, an independent
 security review, and end-to-end evidence. The cookie, CSRF, rotation,
 fixation, expiry, revocation, and logout rules above also apply. ADR 0003
-records the demonstrated need.
+records the demonstrated need. A read-only agent token, with its own
+threat model, opens three `GET` routes for the owner's agent (ADR 0020).
 
 ---
 

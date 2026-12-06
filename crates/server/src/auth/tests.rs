@@ -121,6 +121,7 @@ fn state_with_limits(
         verifier,
         sessions,
         throttle,
+        agent: None,
     })
 }
 
@@ -196,8 +197,8 @@ impl App {
         );
         dir.write("assets/app.js", b"x");
         let static_files = StaticFiles::load(dir.path()).unwrap();
-        let (battery, consumption) = crate::battery::unit_test_state();
-        let app_state = AppState::new(Version::unknown(), state, battery, consumption);
+        let (battery, consumption, snapshot) = crate::battery::unit_test_state();
+        let app_state = AppState::new(Version::unknown(), state, battery, consumption, snapshot);
         // The production assembly (`app::build_with_api` with the routes of
         // the contract), with a counting route at the mount point of the
         // battery API, where slice S3 mounts `battery::router()`.
@@ -211,9 +212,13 @@ impl App {
             })
             .post(|| async { "changed" }),
         );
-        // The consumption API is mounted as in production; its source is
-        // never reached without a session.
-        let api = crate::openapi::documented_router_with(slice.merge(crate::consumption::router()));
+        // The consumption and snapshot APIs are mounted as in production;
+        // their sources are never reached without a session.
+        let api = crate::openapi::documented_router_with(
+            slice
+                .merge(crate::consumption::router())
+                .merge(crate::snapshot::router()),
+        );
         let router = build_with_api(app_state, &static_files, Router::new(), api);
         Self {
             _dir: dir,
@@ -1073,6 +1078,9 @@ fn debug_of_the_state_and_the_config_shows_no_secret() {
     let config = Config {
         password_hash: StoredHash::parse(&hash).unwrap(),
         origin: PublicOrigin::parse(ORIGIN).unwrap(),
+        // The digest of 32 zero bytes starts with `66687aad`
+        // (`head -c 32 /dev/zero | shasum -a 256`).
+        agent_token: Some(crate::auth::agent::digest_of_hex(&"00".repeat(32))),
     };
     let salt = hash.split('$').nth(4).unwrap();
     let output = hash.rsplit('$').next().unwrap();
@@ -1084,6 +1092,8 @@ fn debug_of_the_state_and_the_config_shows_no_secret() {
     for text in [format!("{config:?}"), format!("{state:?}")] {
         assert!(!text.contains(salt), "{text}");
         assert!(!text.contains(output), "{text}");
+        assert!(!text.contains("66687aad"), "{text}");
+        assert!(text.contains("TokenDigest([redacted])"), "{text}");
     }
     let password = Password(PASSWORD.to_owned());
     assert!(!format!("{password:?}").contains(PASSWORD));
@@ -1262,3 +1272,5 @@ async fn session_responses_match_the_contract() {
     assert!(operations["delete"]["responses"]["204"].is_object());
     assert!(logout.body.is_empty());
 }
+
+mod agent;

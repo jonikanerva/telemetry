@@ -47,7 +47,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session and no valid agent token.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -130,7 +130,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session and no valid agent token.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -201,7 +201,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -289,7 +289,7 @@
             }
           },
           "401": {
-            "description": "The password is not correct.",
+            "description": "The password is not correct, or the request carries an agent token, which this route does not accept.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -389,6 +389,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The request did not come from the application origin.",
             "content": {
@@ -421,6 +431,78 @@
           },
           "503": {
             "description": "The request took too long.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot": {
+      "get": {
+        "tags": [
+          "snapshot"
+        ],
+        "summary": "Returns the newest stored value of each snapshot field.",
+        "description": "The guard (`crate::auth`) runs first: without a valid session or agent\ntoken the answer is 401 `unauthenticated`, and no read starts. A\ndatabase that cannot be reached gives 503 `database_unavailable`, never\nan empty snapshot.",
+        "operationId": "getSnapshot",
+        "responses": {
+          "200": {
+            "description": "The newest stored value of each field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid, or it carries more than one session cookie.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session and no valid agent token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data breaks an assumption (`data_contract_violation`), or an unexpected failure (`internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available (`database_unavailable`), the server is busy (`service_busy`), or the request took too long (`timeout`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1274,6 +1356,16 @@
           }
         }
       },
+      "NotShownReason": {
+        "type": "string",
+        "description": "Why a stored value is not shown.",
+        "enum": [
+          "not_finite",
+          "integer_out_of_range",
+          "location",
+          "unexpected_form"
+        ]
+      },
       "Point": {
         "type": "object",
         "description": "One bucket of usable samples.",
@@ -1552,6 +1644,782 @@
           }
         }
       },
+      "Signal": {
+        "type": "object",
+        "description": "The newest stored row of one field.",
+        "required": [
+          "created_at",
+          "received_at",
+          "value"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Vehicle clock: the time of the record."
+          },
+          "received_at": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Ingest clock: the time that the ingest process read the record."
+          },
+          "value": {
+            "$ref": "#/components/schemas/SignalValue",
+            "description": "The value."
+          }
+        }
+      },
+      "SignalValue": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A text. Never parsed: `\"12.3\"` stays a text.",
+            "required": [
+              "text",
+              "truncated",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "The text, at most 64 bytes of UTF-8."
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "True when the stored text is longer and `text` is its start."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An integer.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "integer"
+                ]
+              },
+              "value": {
+                "type": "integer",
+                "description": "A safe integer of JSON: at most 2^53 - 1 in magnitude.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A finite number.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ]
+              },
+              "value": {
+                "type": "number",
+                "format": "double",
+                "description": "The number as stored."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A boolean.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "boolean"
+                ]
+              },
+              "value": {
+                "type": "boolean",
+                "description": "The boolean."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The invalid marker: the vehicle had no valid value. It is not false\nand not zero.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "invalid"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An enum variant.",
+            "required": [
+              "number",
+              "label",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "enum"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The name of the number in Tesla's `vehicle_data.proto`, or null\nfor a number or an enum that the server does not name."
+              },
+              "number": {
+                "type": "integer",
+                "description": "A safe integer of JSON: at most 2^53 - 1 in magnitude.",
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The boolean fields of a message (`Doors` or `TireLocation`), with\nthe field names of `vehicle_data.proto`.",
+            "required": [
+              "flags",
+              "kind"
+            ],
+            "properties": {
+              "flags": {
+                "type": "object",
+                "description": "Each field name and its value.",
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "flags"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A time of day (message `Time`), as the vehicle sent it.",
+            "required": [
+              "hour",
+              "minute",
+              "second",
+              "kind"
+            ],
+            "properties": {
+              "hour": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The hour."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "time_of_day"
+                ]
+              },
+              "minute": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The minute."
+              },
+              "second": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The second."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A stored value that the response does not show.",
+            "required": [
+              "reason",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "not_shown"
+                ]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/NotShownReason",
+                "description": "Why."
+              }
+            }
+          }
+        ],
+        "description": "A stored value, by the type that the vehicle sent."
+      },
+      "SnapshotSignals": {
+        "type": "object",
+        "description": "The newest stored value of each field, keyed by the Tesla field\nname. A key is null when the field has no stored row. The\nvalue types of most fields are not verified against stored\ndata, so read `value.kind`.",
+        "required": [
+          "BatteryLevel",
+          "Soc",
+          "EstBatteryRange",
+          "RatedRange",
+          "ChargeLimitSoc",
+          "ChargeState",
+          "DetailedChargeState",
+          "ACChargingPower",
+          "DCChargingPower",
+          "ChargeAmps",
+          "ChargerVoltage",
+          "TimeToFullCharge",
+          "Gear",
+          "VehicleSpeed",
+          "Odometer",
+          "InsideTemp",
+          "OutsideTemp",
+          "HvacPower",
+          "ClimateKeeperMode",
+          "PreconditioningEnabled",
+          "SentryMode",
+          "Locked",
+          "DoorState",
+          "FdWindow",
+          "FpWindow",
+          "RdWindow",
+          "RpWindow",
+          "TpmsPressureFl",
+          "TpmsPressureFr",
+          "TpmsPressureRl",
+          "TpmsPressureRr",
+          "TpmsHardWarnings",
+          "TpmsSoftWarnings",
+          "Version",
+          "SoftwareUpdateAvailable",
+          "SoftwareUpdateVersion",
+          "SoftwareUpdateScheduledStartTime",
+          "SoftwareUpdateExpectedDurationMinutes",
+          "SoftwareUpdateInProgress",
+          "SoftwareUpdateDownloadPercentComplete",
+          "SoftwareUpdateInstallationPercentComplete",
+          "LocatedAtHome",
+          "LocatedAtWork",
+          "LocatedAtFavorite"
+        ],
+        "properties": {
+          "ACChargingPower": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "AC charging power. Tesla states no unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "BatteryLevel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Charge level of the whole pack. Unit: percent of the total pack (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ChargeAmps": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Charge current. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ChargeLimitSoc": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Charge limit. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ChargeState": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Charge state; the enum `ChargingState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ChargerVoltage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Charger voltage. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ClimateKeeperMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Climate keeper mode; the enum `ClimateKeeperModeState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "DCChargingPower": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "DC charging power. Unit: kW (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "DetailedChargeState": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Detailed charge state; the enum `DetailedChargeStateValue` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "DoorState": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Doors and trunks; flags of the message `Doors` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "EstBatteryRange": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Estimated range. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "FdWindow": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Driver front window; the enum `WindowState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "FpWindow": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Passenger front window; the enum `WindowState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Gear": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Gear; the enum `ShiftState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "HvacPower": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Climate power state; the enum `HvacPowerState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "InsideTemp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Cabin temperature. Unit: degree Celsius (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "LocatedAtFavorite": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The car is at a favourite location of the Tesla account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "LocatedAtHome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The car is at the home location of the Tesla account. The response holds no coordinates."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "LocatedAtWork": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The car is at the work location of the Tesla account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Locked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Locked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Odometer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Odometer. Unit: miles (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "OutsideTemp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Outside temperature. Tesla states no unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "PreconditioningEnabled": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Preconditioning."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "RatedRange": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Rated range. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "RdWindow": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Driver rear window; the enum `WindowState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "RpWindow": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Passenger rear window; the enum `WindowState` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SentryMode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Sentry Mode; a boolean or the enum `SentryModeState`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Soc": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Usable state of charge. Unit: percent of the usable pack (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateAvailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Whether a software update is available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateDownloadPercentComplete": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The download progress of the software update, in percent by the field name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateExpectedDurationMinutes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The expected duration of the software update, in minutes by the field name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateInProgress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Whether a software update installs now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateInstallationPercentComplete": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The installation progress of the software update, in percent by the field name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateScheduledStartTime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The scheduled start of the software update, in the form that the vehicle sends."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "SoftwareUpdateVersion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The version of the available software update."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TimeToFullCharge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Time to a full charge. No documented unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsHardWarnings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Hard tyre pressure warnings; flags of the message `TireLocation` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsPressureFl": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Tyre pressure, front left. Unit: bar (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsPressureFr": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Tyre pressure, front right. Unit: bar (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsPressureRl": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Tyre pressure, rear left. Unit: bar (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsPressureRr": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Tyre pressure, rear right. Unit: bar (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "TpmsSoftWarnings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Soft tyre pressure warnings; flags of the message `TireLocation` when the vehicle sends it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "VehicleSpeed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "Speed. Unit: mph (Tesla)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Version": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Signal",
+                "description": "The installed software version."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "SpeedUnit": {
         "type": "string",
         "description": "Kilometres for each hour.",
@@ -1600,6 +2468,66 @@
           "kilowatt_hour",
           "degree_celsius"
         ]
+      },
+      "Vehicle": {
+        "type": "object",
+        "description": "The connection and the freshness of the data (ADR 0013, decisions 2\nand 3).",
+        "required": [
+          "connection",
+          "last_received_at",
+          "freshness"
+        ],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/Connection",
+            "description": "The newest stored connectivity event of the vehicle. `disconnected`\nis asleep or offline."
+          },
+          "freshness": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Freshness",
+                "description": "Whether new data is expected and has arrived, from\n`last_received_at`; null when no field has a value."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_received_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "Ingest clock: the newest `received_at` among the values of\n`signals`, or null when no field has a value."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VehicleSnapshot": {
+        "type": "object",
+        "description": "The body of a successful `GET /api/v1/snapshot`.",
+        "required": [
+          "generated_at",
+          "vehicle",
+          "signals"
+        ],
+        "properties": {
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "The time of the response (server clock)."
+          },
+          "signals": {
+            "$ref": "#/components/schemas/SnapshotSignals",
+            "description": "The newest stored value of each field."
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/Vehicle",
+            "description": "The connection and the freshness of the data."
+          }
+        }
       }
     }
   },

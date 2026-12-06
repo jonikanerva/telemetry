@@ -138,12 +138,17 @@ Tesla overage.
 | Argon2id hash of the web password | Checks the owner's password at login | Railway service variables of the web service; the owner creates the hash on the owner's computer | Until the owner changes the password |
 | Login sessions of the web application | Keep the owner signed in after a login | Session cookie in the owner's browser; where the server keeps session data is a technical choice of the first web PR | Session expiry or logout |
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
+| Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
+| Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN | Not controlled by the product (xAI) |
 
 - Forbidden data flows: location, VIN, or signal data to any party other
   than Neon and Railway without owner approval. No secret in the repository,
   in an image, or in the browser bundle. Allowed flow: the request to the
   owner's `spot-price` service holds a time range only, with no location
-  and no VIN.
+  and no VIN. Allowed flow: the vehicle snapshot, battery, and consumption
+  answers go to the owner's agent at xAI through the agent token. They
+  hold no coordinates and no VIN; the `LocatedAtHome`, `LocatedAtWork`,
+  and `LocatedAtFavorite` flags and the drive times are in them.
 - Access control (ADR 0003): one
   password protects the web application. The owner uses a long random
   password from a password manager. There is no second factor. The
@@ -153,6 +158,12 @@ Tesla overage.
   Cloudflare Access is not used, because it needs a payment method on
   the Cloudflare account, also for the free plan. It can go in front of
   the application later without an application change.
+- Agent access (ADR 0020): the owner's agent reads three read-only API
+  routes (the vehicle snapshot, battery, and consumption) with a token.
+  The token cannot log in, change data, or open another route. The
+  server stores only a hash of the token. Agent access is off when the
+  hash is not set. The owner replaces the token after a suspected leak.
+  The server does not limit the number of agent requests.
 - Agent review: the repository has no
   `AGENTS.md`. Claude Code is the only agent with a contract in the
   repository. The lead may ask Codex for a read-only second review of a

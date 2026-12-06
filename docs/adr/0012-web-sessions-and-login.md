@@ -11,6 +11,9 @@
   a global throttle). This ADR holds the technical decisions and the
   threat model that `docs/stack-web-profile.md` §2.5 requires for a
   first-party session system.
+- Related: ADR 0020 adds the agent token. The guard judges a request with
+  an `Authorization` header only by the agent rules, before decision 5
+  and decision 10 apply; ADR 0020 decisions 3 and 4 hold those rules.
 
 ## Context
 

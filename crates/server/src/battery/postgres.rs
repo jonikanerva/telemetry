@@ -163,8 +163,8 @@ impl PostgresSource {
     }
 
     /// The bounds of a read around `reader`: the read slot, the clock, and
-    /// the deadline [`READ_DEADLINE`] of the whole read. The battery and
-    /// the consumption reads share the read slots.
+    /// the deadline [`READ_DEADLINE`] of the whole read. The window of the
+    /// range of `request` ends at the time of the read.
     pub(crate) async fn read_with<T, F, R>(
         &self,
         request: &SourceRequest,
@@ -174,14 +174,28 @@ impl PostgresSource {
         F: FnOnce(Window) -> R,
         R: Future<Output = Result<T, SourceError>>,
     {
+        let key = request.key;
+        self.read_at(async move |now| {
+            let window = Window::ending_at(key, now)
+                .map_err(|_| SourceError::Internal("clock_out_of_range"))?;
+            reader(window).await
+        })
+        .await
+    }
+
+    /// The bounds of a read around `reader`, which gets the time of the
+    /// read (microsecond precision). The battery, the consumption, and the
+    /// snapshot reads share the read slots.
+    pub(crate) async fn read_at<T>(
+        &self,
+        reader: impl AsyncFnOnce(Timestamp) -> Result<T, SourceError>,
+    ) -> Result<T, SourceError> {
         let _permit = tokio::time::timeout(PERMIT_WAIT, self.permits.acquire())
             .await
             .map_err(|_| SourceError::Busy)?
             .map_err(|_| SourceError::Internal("semaphore_closed"))?;
         let now = crate::wire::Instant::truncated((self.clock)()).timestamp();
-        let window = Window::ending_at(request.key, now)
-            .map_err(|_| SourceError::Internal("clock_out_of_range"))?;
-        tokio::time::timeout(READ_DEADLINE, reader(window))
+        tokio::time::timeout(READ_DEADLINE, reader(now))
             .await
             .map_err(|_| SourceError::Timeout("read_deadline"))?
     }
@@ -330,7 +344,7 @@ pub async fn read_snapshot_with(
         .await
         .map_err(|error| statement(&error))?;
 
-    let (vehicles, connectivity) = read_header(&mut tx, window).await?;
+    let (vehicles, connectivity) = read_header(&mut tx, window.to()).await?;
     after_first().await;
     let VehicleCount::One(vehicle_id) = vehicles else {
         commit(tx).await?;
@@ -359,11 +373,11 @@ pub async fn read_snapshot_with(
 }
 
 /// The vehicles and the newest CONNECTED or DISCONNECTED row of the
-/// vehicle (`connection::newest_connectivity`), in one statement. The
-/// consumption read uses it too.
+/// vehicle before `to` (`connection::newest_connectivity`), in one
+/// statement. The consumption and the snapshot reads use it too.
 pub(crate) async fn read_header(
     conn: &mut PgConnection,
-    window: Window,
+    to: Timestamp,
 ) -> Result<(VehicleCount, Option<ConnectivityRow>), SourceError> {
     // The vehicles and the newest CONNECTED or DISCONNECTED row of the
     // vehicle (`connection::newest_connectivity`), in one statement.
@@ -384,7 +398,7 @@ pub(crate) async fn read_header(
             LIMIT 1
         ) AS c ON true
         "#,
-        window.to().to_sqlx() as _,
+        to.to_sqlx() as _,
     )
     .fetch_one(&mut *conn)
     .await

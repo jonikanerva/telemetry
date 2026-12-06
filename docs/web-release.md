@@ -10,8 +10,9 @@ checks the table against the image and the code.
 
 Rules:
 
-- Do not put a password, a password hash, a session token, a database URL,
-  a VIN, a location, or a signal value into a PR, an issue, or a commit.
+- Do not put a password, a password hash, a session token, an agent
+  token or its digest, a database URL, a VIN, a location, or a signal
+  value into a PR, an issue, or a commit.
 - `railway` commands use the service `telemetry-web` in the environment
   `production` (`-s telemetry-web -e production`). The commands below
   leave out these two flags.
@@ -48,7 +49,13 @@ Rules:
    `docs/ingest-release.md`, section 1, step 2 for this release: it
    rotates the ingest passwords. The script is idempotent. Run it again
    without a password variable after a migration that adds a table or a
-   column that the web reads.
+   column that the web reads, and after a change of the web grants of the
+   script (`web_columns`). The snapshot of ADR 0020 needs the grants of
+   `bool_value` and `json_value`: run the script without a password
+   variable, from a checkout of the head of the PR to merge, before the
+   merge. Then check the grants:
+   `SELECT column_name FROM information_schema.column_privileges WHERE grantee = 'telemetry_web' AND table_name = 'vehicle_signal' ORDER BY 1`
+   lists `bool_value` and `json_value`, and not `latitude` or `longitude`.
 4. Set the service variables without a deployment. The values are the
    rows of the table "Railway settings of the service `telemetry-web`"
    whose column "Where the lead sets it" names a variable. Use
@@ -62,6 +69,13 @@ Rules:
      lead does not ask for the value and does not read it back. To check
      that the variable exists, list only the names:
      `railway variable list --json | jq -r 'keys[]'`.
+   - `WEB_AGENT_TOKEN_SHA256` is optional (ADR 0020). The owner sets it
+     (README, "Agent token"); the lead does not ask for the token or the
+     digest. Without it, agent access is off and every request with an
+     `Authorization` header gets 401. A malformed value stops the server
+     at the start with the event `invalid_configuration` and the field
+     `name` `WEB_AGENT_TOKEN_SHA256`; the healthcheck then fails, and
+     Railway keeps the old deployment.
    - `DATABASE_URL` is a secret:
      `postgresql://telemetry_web:<web password>@<host>/neondb?sslmode=verify-full`,
      with the direct host of the owner URL of step 3, not the `-pooler`
@@ -89,6 +103,13 @@ Order of the steps:
 - With `DATABASE_URL`, `GET /api/v1/battery` answers only a request with
   a valid session (the session guard of ADR 0012); without a session it
   answers 401 and reads no database.
+- The grants of step 3 come before the merge of a version that reads a
+  newly granted column. Without them, the new read fails with a privilege
+  error: 500 `internal_error`, never an empty answer. The battery and
+  consumption APIs do not read the new columns.
+- `db/roles.sql` is an input of the ingest image (watch path `/db/**`).
+  A merge that changes it also releases ingest
+  (`docs/ingest-release.md`). The ingest service reads no web grant.
 - The custom domain stays attached during a release. Do not remove it
   and do not proxy its record at Cloudflare (STACK.md section 15).
 
@@ -117,9 +138,12 @@ with its reason.
 | Deployed revision      | `railway ssh -- sh -c 'echo $RAILWAY_GIT_COMMIT_SHA'`, or the deployment view               | The merge commit SHA.                                                                                        |
 | Health and version     | `curl -s https://tesla.calmdonut.com/health`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
 | User of the process    | `railway ssh -- grep -e ^Uid -e ^Gid /proc/1/status /proc/[0-9]*/status`                    | The server process has `Uid` and `Gid` 10001.                                                                |
-| No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, or a cookie. Record only the count of such lines.       |
+| No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, or an agent token. Record only the count of such lines. |
 | API without a session  | `curl -s -i https://tesla.calmdonut.com/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Battery API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
+| Snapshot API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" https://tesla.calmdonut.com/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
+| Agent token (owner)    | The owner runs `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AGENT_TOKEN" https://tesla.calmdonut.com/api/v1/snapshot` and the same command for `/api/v1/session` | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
 | Back-forward cache (owner) | After the login, the owner opens another site in the same tab, logs out in a second tab, and goes Back in the first tab | The login page, not the earlier data (the `pageshow` reload of ADR 0012, decision 14; no browser test covers this path). |
 | Login (owner)          | The owner opens `https://tesla.calmdonut.com/`, logs in, sees the start page (the battery view `/battery`), and logs out | The login page, the battery view after the login, and the login page after the logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
 | Public checks          | `curl -sI https://tesla.calmdonut.com/` and `curl -sI https://tesla.calmdonut.com/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |

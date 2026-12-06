@@ -193,6 +193,16 @@ export const zLoginRequest = z.object({
 });
 
 /**
+ * Why a stored value is not shown.
+ */
+export const zNotShownReason = z.enum([
+    'not_finite',
+    'integer_out_of_range',
+    'location',
+    'unexpected_form'
+]);
+
+/**
  * One bucket of usable samples.
  */
 export const zPoint = z.object({
@@ -282,6 +292,113 @@ export const zRestarts = z.object({
 export const zSession = z.object({
     expires_at: zInstant,
     idle_expires_at: zInstant
+});
+
+/**
+ * A stored value, by the type that the vehicle sent.
+ */
+export const zSignalValue = z.union([
+    z.object({
+        kind: z.enum(['text']),
+        text: z.string(),
+        truncated: z.boolean()
+    }),
+    z.object({
+        kind: z.enum(['integer']),
+        value: z.int().gte(-9007199254740991).lte(9007199254740991)
+    }),
+    z.object({
+        kind: z.enum(['number']),
+        value: z.number()
+    }),
+    z.object({
+        kind: z.enum(['boolean']),
+        value: z.boolean()
+    }),
+    z.object({
+        kind: z.enum(['invalid'])
+    }),
+    z.object({
+        kind: z.enum(['enum']),
+        label: z.string().nullable(),
+        number: z.int().gte(-9007199254740991).lte(9007199254740991)
+    }),
+    z.object({
+        flags: z.record(z.string(), z.boolean()),
+        kind: z.enum(['flags'])
+    }),
+    z.object({
+        hour: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+        kind: z.enum(['time_of_day']),
+        minute: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+        second: z.int().min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' }).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+    }),
+    z.object({
+        kind: z.enum(['not_shown']),
+        reason: zNotShownReason
+    })
+]);
+
+/**
+ * The newest stored row of one field.
+ */
+export const zSignal = z.object({
+    created_at: zInstant,
+    received_at: zInstant,
+    value: zSignalValue
+});
+
+/**
+ * The newest stored value of each field, keyed by the Tesla field
+ * name. A key is null when the field has no stored row. The
+ * value types of most fields are not verified against stored
+ * data, so read `value.kind`.
+ */
+export const zSnapshotSignals = z.object({
+    ACChargingPower: zSignal.nullable(),
+    BatteryLevel: zSignal.nullable(),
+    ChargeAmps: zSignal.nullable(),
+    ChargeLimitSoc: zSignal.nullable(),
+    ChargeState: zSignal.nullable(),
+    ChargerVoltage: zSignal.nullable(),
+    ClimateKeeperMode: zSignal.nullable(),
+    DCChargingPower: zSignal.nullable(),
+    DetailedChargeState: zSignal.nullable(),
+    DoorState: zSignal.nullable(),
+    EstBatteryRange: zSignal.nullable(),
+    FdWindow: zSignal.nullable(),
+    FpWindow: zSignal.nullable(),
+    Gear: zSignal.nullable(),
+    HvacPower: zSignal.nullable(),
+    InsideTemp: zSignal.nullable(),
+    LocatedAtFavorite: zSignal.nullable(),
+    LocatedAtHome: zSignal.nullable(),
+    LocatedAtWork: zSignal.nullable(),
+    Locked: zSignal.nullable(),
+    Odometer: zSignal.nullable(),
+    OutsideTemp: zSignal.nullable(),
+    PreconditioningEnabled: zSignal.nullable(),
+    RatedRange: zSignal.nullable(),
+    RdWindow: zSignal.nullable(),
+    RpWindow: zSignal.nullable(),
+    SentryMode: zSignal.nullable(),
+    Soc: zSignal.nullable(),
+    SoftwareUpdateAvailable: zSignal.nullable(),
+    SoftwareUpdateDownloadPercentComplete: zSignal.nullable(),
+    SoftwareUpdateExpectedDurationMinutes: zSignal.nullable(),
+    SoftwareUpdateInProgress: zSignal.nullable(),
+    SoftwareUpdateInstallationPercentComplete: zSignal.nullable(),
+    SoftwareUpdateScheduledStartTime: zSignal.nullable(),
+    SoftwareUpdateVersion: zSignal.nullable(),
+    TimeToFullCharge: zSignal.nullable(),
+    TpmsHardWarnings: zSignal.nullable(),
+    TpmsPressureFl: zSignal.nullable(),
+    TpmsPressureFr: zSignal.nullable(),
+    TpmsPressureRl: zSignal.nullable(),
+    TpmsPressureRr: zSignal.nullable(),
+    TpmsSoftWarnings: zSignal.nullable(),
+    VehicleSpeed: zSignal.nullable(),
+    Version: zSignal.nullable()
 });
 
 /**
@@ -425,6 +542,25 @@ export const zBatteryView = z.union([
     })
 ]);
 
+/**
+ * The connection and the freshness of the data (ADR 0013, decisions 2
+ * and 3).
+ */
+export const zVehicle = z.object({
+    connection: zConnection,
+    freshness: zFreshness.nullable(),
+    last_received_at: zInstant.nullable()
+});
+
+/**
+ * The body of a successful `GET /api/v1/snapshot`.
+ */
+export const zVehicleSnapshot = z.object({
+    generated_at: zInstant,
+    signals: zSnapshotSignals,
+    vehicle: zVehicle
+});
+
 export const zGetBatteryQuery = z.object({
     range: zRangeKey
 });
@@ -459,6 +595,11 @@ export const zLoginBody = zLoginRequest;
  * The password is correct. The response sets the session cookie.
  */
 export const zLoginResponse = zSession;
+
+/**
+ * The newest stored value of each field.
+ */
+export const zGetSnapshotResponse = zVehicleSnapshot;
 
 /**
  * The server answers requests.

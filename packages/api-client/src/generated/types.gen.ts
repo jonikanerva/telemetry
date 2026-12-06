@@ -508,6 +508,11 @@ export type LoginRequest = {
 };
 
 /**
+ * Why a stored value is not shown.
+ */
+export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
+
+/**
  * One bucket of usable samples.
  */
 export type Point = {
@@ -665,6 +670,151 @@ export type Session = {
 };
 
 /**
+ * The newest stored row of one field.
+ */
+export type Signal = {
+    /**
+     * Vehicle clock: the time of the record.
+     */
+    created_at: Instant;
+    /**
+     * Ingest clock: the time that the ingest process read the record.
+     */
+    received_at: Instant;
+    /**
+     * The value.
+     */
+    value: SignalValue;
+};
+
+/**
+ * A stored value, by the type that the vehicle sent.
+ */
+export type SignalValue = {
+    kind: 'text';
+    /**
+     * The text, at most 64 bytes of UTF-8.
+     */
+    text: string;
+    /**
+     * True when the stored text is longer and `text` is its start.
+     */
+    truncated: boolean;
+} | {
+    kind: 'integer';
+    /**
+     * A safe integer of JSON: at most 2^53 - 1 in magnitude.
+     */
+    value: number;
+} | {
+    kind: 'number';
+    /**
+     * The number as stored.
+     */
+    value: number;
+} | {
+    kind: 'boolean';
+    /**
+     * The boolean.
+     */
+    value: boolean;
+} | {
+    kind: 'invalid';
+} | {
+    kind: 'enum';
+    /**
+     * The name of the number in Tesla's `vehicle_data.proto`, or null
+     * for a number or an enum that the server does not name.
+     */
+    label: string | null;
+    /**
+     * A safe integer of JSON: at most 2^53 - 1 in magnitude.
+     */
+    number: number;
+} | {
+    /**
+     * Each field name and its value.
+     */
+    flags: {
+        [key: string]: boolean;
+    };
+    kind: 'flags';
+} | {
+    /**
+     * The hour.
+     */
+    hour: number;
+    kind: 'time_of_day';
+    /**
+     * The minute.
+     */
+    minute: number;
+    /**
+     * The second.
+     */
+    second: number;
+} | {
+    kind: 'not_shown';
+    /**
+     * Why.
+     */
+    reason: NotShownReason;
+};
+
+/**
+ * The newest stored value of each field, keyed by the Tesla field
+ * name. A key is null when the field has no stored row. The
+ * value types of most fields are not verified against stored
+ * data, so read `value.kind`.
+ */
+export type SnapshotSignals = {
+    ACChargingPower: Signal | null;
+    BatteryLevel: Signal | null;
+    ChargeAmps: Signal | null;
+    ChargeLimitSoc: Signal | null;
+    ChargeState: Signal | null;
+    ChargerVoltage: Signal | null;
+    ClimateKeeperMode: Signal | null;
+    DCChargingPower: Signal | null;
+    DetailedChargeState: Signal | null;
+    DoorState: Signal | null;
+    EstBatteryRange: Signal | null;
+    FdWindow: Signal | null;
+    FpWindow: Signal | null;
+    Gear: Signal | null;
+    HvacPower: Signal | null;
+    InsideTemp: Signal | null;
+    LocatedAtFavorite: Signal | null;
+    LocatedAtHome: Signal | null;
+    LocatedAtWork: Signal | null;
+    Locked: Signal | null;
+    Odometer: Signal | null;
+    OutsideTemp: Signal | null;
+    PreconditioningEnabled: Signal | null;
+    RatedRange: Signal | null;
+    RdWindow: Signal | null;
+    RpWindow: Signal | null;
+    SentryMode: Signal | null;
+    Soc: Signal | null;
+    SoftwareUpdateAvailable: Signal | null;
+    SoftwareUpdateDownloadPercentComplete: Signal | null;
+    SoftwareUpdateExpectedDurationMinutes: Signal | null;
+    SoftwareUpdateInProgress: Signal | null;
+    SoftwareUpdateInstallationPercentComplete: Signal | null;
+    SoftwareUpdateScheduledStartTime: Signal | null;
+    SoftwareUpdateVersion: Signal | null;
+    TimeToFullCharge: Signal | null;
+    TpmsHardWarnings: Signal | null;
+    TpmsPressureFl: Signal | null;
+    TpmsPressureFr: Signal | null;
+    TpmsPressureRl: Signal | null;
+    TpmsPressureRr: Signal | null;
+    TpmsSoftWarnings: Signal | null;
+    VehicleSpeed: Signal | null;
+    Version: Signal | null;
+};
+
+/**
  * Kilometres for each hour.
  */
 export type SpeedUnit = 'km/h';
@@ -699,6 +849,38 @@ export type UnitSource = 'documented' | 'assumed';
  */
 export type UnitSymbol = 'percent' | 'kilowatt_hour' | 'degree_celsius';
 
+/**
+ * The connection and the freshness of the data (ADR 0013, decisions 2
+ * and 3).
+ */
+export type Vehicle = {
+    /**
+     * The newest stored connectivity event of the vehicle. `disconnected`
+     * is asleep or offline.
+     */
+    connection: Connection;
+    freshness: Freshness | null;
+    last_received_at: Instant | null;
+};
+
+/**
+ * The body of a successful `GET /api/v1/snapshot`.
+ */
+export type VehicleSnapshot = {
+    /**
+     * The time of the response (server clock).
+     */
+    generated_at: Instant;
+    /**
+     * The newest stored value of each field.
+     */
+    signals: SnapshotSignals;
+    /**
+     * The connection and the freshness of the data.
+     */
+    vehicle: Vehicle;
+};
+
 export type GetBatteryData = {
     body?: never;
     path?: never;
@@ -717,7 +899,7 @@ export type GetBatteryErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session and no valid agent token.
      */
     401: Problem;
     /**
@@ -763,7 +945,7 @@ export type GetConsumptionErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session and no valid agent token.
      */
     401: Problem;
     /**
@@ -803,6 +985,10 @@ export type LogoutErrors = {
      * The request is not valid, or it carries more than one session cookie.
      */
     400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
     /**
      * The request did not come from the application origin.
      */
@@ -845,7 +1031,7 @@ export type GetSessionErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
      */
     401: Problem;
     /**
@@ -886,7 +1072,7 @@ export type LoginErrors = {
      */
     400: Problem;
     /**
-     * The password is not correct.
+     * The password is not correct, or the request carries an agent token, which this route does not accept.
      */
     401: Problem;
     /**
@@ -925,6 +1111,47 @@ export type LoginResponses = {
 };
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
+
+export type GetSnapshotData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/snapshot';
+};
+
+export type GetSnapshotErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session and no valid agent token.
+     */
+    401: Problem;
+    /**
+     * The request body is larger than the limit.
+     */
+    413: Problem;
+    /**
+     * Stored data breaks an assumption (`data_contract_violation`), or an unexpected failure (`internal_error`).
+     */
+    500: Problem;
+    /**
+     * The database is not available (`database_unavailable`), the server is busy (`service_busy`), or the request took too long (`timeout`).
+     */
+    503: Problem;
+};
+
+export type GetSnapshotError = GetSnapshotErrors[keyof GetSnapshotErrors];
+
+export type GetSnapshotResponses = {
+    /**
+     * The newest stored value of each field.
+     */
+    200: VehicleSnapshot;
+};
+
+export type GetSnapshotResponse = GetSnapshotResponses[keyof GetSnapshotResponses];
 
 export type GetHealthData = {
     body?: never;

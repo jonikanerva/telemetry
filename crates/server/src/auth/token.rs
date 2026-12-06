@@ -42,27 +42,13 @@ impl SessionToken {
     /// uppercase hex, gives `None`, so one token has one cookie form.
     #[must_use]
     pub fn from_hex(text: &str) -> Option<Self> {
-        let bytes = text.as_bytes();
-        if bytes.len() != TOKEN_HEX_LEN {
-            return None;
-        }
-        let mut token = [0_u8; TOKEN_BYTES];
-        for (byte, pair) in token.iter_mut().zip(bytes.as_chunks::<2>().0) {
-            *byte = (hex_value(pair[0])? << 4) | hex_value(pair[1])?;
-        }
-        Some(Self(token))
+        parse_hex(text.as_bytes()).map(Self)
     }
 
     /// The 64 lowercase hex digits of the cookie value.
     #[must_use]
     pub fn to_hex(&self) -> String {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut text = String::with_capacity(TOKEN_HEX_LEN);
-        for byte in self.0 {
-            text.push(char::from(HEX[usize::from(byte >> 4)]));
-            text.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-        text
+        to_hex(&self.0)
     }
 
     /// Compares two tokens in constant time.
@@ -83,6 +69,31 @@ impl fmt::Debug for SessionToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SessionToken([redacted])")
     }
+}
+
+/// Parses exactly 64 lowercase hex digits into 32 bytes. Every other
+/// text, also uppercase hex, gives `None`, so 32 bytes have one text form.
+/// The session token and the agent token (`super::agent`) use it.
+pub(crate) fn parse_hex(text: &[u8]) -> Option<[u8; TOKEN_BYTES]> {
+    if text.len() != TOKEN_HEX_LEN {
+        return None;
+    }
+    let mut bytes = [0_u8; TOKEN_BYTES];
+    for (byte, pair) in bytes.iter_mut().zip(text.as_chunks::<2>().0) {
+        *byte = (hex_value(pair[0])? << 4) | hex_value(pair[1])?;
+    }
+    Some(bytes)
+}
+
+/// The 64 lowercase hex digits of 32 bytes.
+pub(crate) fn to_hex(bytes: &[u8; TOKEN_BYTES]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(TOKEN_HEX_LEN);
+    for byte in bytes {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    text
 }
 
 const fn hex_value(digit: u8) -> Option<u8> {

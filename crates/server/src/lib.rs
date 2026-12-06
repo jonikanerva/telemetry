@@ -10,8 +10,8 @@
 //! - [`problem`]: the public error contract (RFC 9457 problem details).
 //! - [`health`]: `GET /health`.
 //! - [`openapi`]: the documented routes and the `OpenAPI` export.
-//! - [`auth`], [`battery`], and [`consumption`]: the API routes under `/api/v1`. Later
-//!   slices fill them.
+//! - [`auth`], [`battery`], [`consumption`], and [`snapshot`]: the API
+//!   routes under `/api/v1`.
 //! - [`wire`]: wire types that several API modules share.
 //! - [`logging`]: JSON logs with an allowlist of fields.
 //! - [`server`]: the HTTP/1 accept loop and its limits.
@@ -39,6 +39,7 @@ pub mod openapi;
 pub mod problem;
 pub mod server;
 pub mod shutdown;
+pub mod snapshot;
 #[cfg(feature = "test-server")]
 pub mod test_routes;
 #[cfg(feature = "test-server")]

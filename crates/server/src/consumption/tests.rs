@@ -36,7 +36,7 @@ struct Fixed {
 }
 
 /// One drive of 12.5 mi and 4 kWh, and one ongoing drive.
-fn snapshot(key: RangeKey) -> Snapshot {
+pub(crate) fn snapshot(key: RangeKey) -> Snapshot {
     let window = Window::ending_at(key, at(NOW)).unwrap();
     let newest_first = vec![
         (at("2026-11-27T11:50:00Z"), Gear::Moving),
@@ -99,13 +99,15 @@ async fn send(
         verifier: Arc::new(FakeVerifier::default()),
         sessions: SessionLimits::OWNER,
         throttle: ThrottleLimits::DEFAULT,
+        agent: None,
     });
-    let (battery, _) = crate::battery::unit_test_state();
+    let (battery, _, snapshot) = crate::battery::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         battery,
         State::with_source(source.clone()),
+        snapshot,
     );
     let router = app::router(state, &files);
     let mut request = Request::builder().uri(uri);

@@ -39,6 +39,12 @@ impl BatterySource for Unreachable {
     }
 }
 
+impl crate::snapshot::SnapshotSource for Unreachable {
+    fn snapshot_rows<'a>(&'a self, _scenario: Option<&'a str>) -> crate::snapshot::RowsFuture<'a> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+}
+
 impl crate::consumption::ConsumptionSource for Unreachable {
     fn consumption<'a>(
         &'a self,
@@ -139,6 +145,12 @@ impl Rows {
     }
 }
 
+/// The snapshot of one vehicle without signals, for the tests of other
+/// modules (`crate::auth::tests::agent`).
+pub(crate) fn one_vehicle_snapshot(key: RangeKey) -> Snapshot {
+    Rows::one_vehicle().snapshot(key)
+}
+
 /// A source that answers each request with the snapshot of its rows, or
 /// with an error, and counts the calls.
 #[derive(Debug)]
@@ -211,13 +223,15 @@ async fn send_with(
         verifier: Arc::new(FakeVerifier::default()),
         sessions: SessionLimits::OWNER,
         throttle: ThrottleLimits::DEFAULT,
+        agent: None,
     });
-    let (_, consumption) = super::unit_test_state();
+    let (_, consumption, snapshot) = super::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         State::with_source(source.clone()),
         consumption,
+        snapshot,
     );
     let router = app::router(state, &files);
 
@@ -316,9 +330,9 @@ fn contract() -> &'static Value {
 
 /// Checks `value` against `schema` for the forms of the contract:
 /// `$ref`, `oneOf` (exactly one match), `type`, `enum`, `required`,
-/// `properties` (no undeclared key), `items`, `minimum`, `maximum`, and
-/// `format: date-time` (the strict wire instant).
-fn check(value: &Value, schema: &Value) {
+/// `properties` (no undeclared key), `additionalProperties`, `items`,
+/// `minimum`, `maximum`, and `format: date-time` (the strict wire instant).
+pub(crate) fn check(value: &Value, schema: &Value) {
     assert!(matches(value, schema), "{value} does not match {schema}");
 }
 
@@ -397,6 +411,12 @@ fn matches(value: &Value, schema: &Value) -> bool {
                     _ => return false,
                 }
             }
+        }
+        if let Some(additional) = schema.get("additionalProperties")
+            && additional.is_object()
+            && !object.values().all(|item| matches(item, additional))
+        {
+            return false;
         }
     }
     true
