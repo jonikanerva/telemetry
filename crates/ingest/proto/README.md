@@ -7,8 +7,8 @@ These files are unchanged copies of the protobuf schema of Tesla's
 - Source: <https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/protos>
 - Tag: `v0.10.2`. The deployed image is `tesla/fleet-telemetry:v0.10.2`
   (`ingest/Dockerfile`).
-- Commit: `012d543829d47f28ed1c3bedeef25bd2c1a3cd8d`. `git ls-remote`
-  showed on 6 December 2026 that tag `v0.10.2` points to this commit.
+- Commit: `012d543829d47f28ed1c3bedeef25bd2c1a3cd8d`. Tag `v0.10.2`
+  points to this commit (`git ls-remote`).
 - Licence: Apache License 2.0. `LICENSE` is the licence file of the
   upstream repository at the same commit.
 

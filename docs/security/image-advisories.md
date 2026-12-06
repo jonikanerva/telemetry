@@ -828,9 +828,10 @@ required check and does not join `verify`. Evidence:
 
 - New gating advisories arrive often. The OSV publication date is a proxy
   for the day on which a finding first appears in the scan. Publication
-  dates of the 69 gating Debian 13 groups: 27 in November 2026 (until the 26th), 16 in
-  October. They arrived on 9 different days between 30 October and
-  25 November, and 6 of them after the base image of 23 November. For the
+  dates of the 71 gating Debian 13 groups: 2 in December 2026 (until the
+  4th), 27 in November, 16 in October. They arrived on 11 different days
+  between 30 October and 4 December, and 8 of them after the base image of
+  23 November. For the
   Go groups: 8 in October 2026.
 - In `verify`, each new advisory would fail the check for every open
   change, also a change that does not touch the image. Each new ignore
