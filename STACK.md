@@ -17,7 +17,7 @@ import it.
 ## 0. Project shape
 
 - **Project risk rationale:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
-- **Change risk:** `DOCTRINE.md` (introduction) decides the risk class of each changed surface. These paths are examples of the high class here: `crates/ingest`, `ingest/`, `db/`, `migrations/`, each database role and query, `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the configuration and secrets of the web server (`crates/server/src/config.rs`, `WEB_PASSWORD_HASH`), the log redaction of both services (`logging.rs`), `config/telemetry_config.json`, the Railway settings of both services, the CI workflow, `scripts/`, the check tasks of `mise.toml`, `deny.toml`, `docs/security/`, and every other input of an image (the watch paths of §15) or of a CI gate. Any other code that handles a secret, access control, the session, or location or the VIN is also high class. Light class: the SPA views, the display rules of `crates/domain`, and read-only API responses, unless they expose location or the VIN. A class does not waive a required check.
+- **Change risk:** `DOCTRINE.md` (introduction) decides the risk class of each changed surface. These paths are examples of the high class here: `crates/ingest`, `ingest/`, `db/`, `migrations/`, each database role and query, `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the configuration and secrets of the web server (`crates/server/src/config.rs`, `WEB_PASSWORD_HASH`, `WEB_AGENT_TOKEN_SHA256`), the log redaction of both services (`logging.rs`), `config/telemetry_config.json`, the Railway settings of both services, the CI workflow, `scripts/`, the check tasks of `mise.toml`, `deny.toml`, `docs/security/`, and every other input of an image (the watch paths of §15) or of a CI gate. Any other code that handles a secret, access control, the session, or location or the VIN is also high class. Light class: the SPA views, the display rules of `crates/domain`, and read-only API responses, unless they expose location or the VIN. A class does not waive a required check.
 - **Phase scope (ADR 0009):** the ingest path and the raw storage are live. The web phase has started: these parts of `docs/stack-web-profile.md` are binding: §1 Frontend, §2.1, §2.4, §2.5, the web rows of §4, §11, and the pnpm, TypeScript, Oxlint, Vitest, and Playwright parts of §3, §6, and §14. The derived periods (drives, charges, parked) come later. The general text of the other sections in `docs/stack-web-profile.md` binds all code wherever the code has that concern; read the section when a change touches its topic.
 - **Shape:** a monorepo with two Railway services. The service `telemetry` runs one image with Tesla's `fleet-telemetry` server (upstream Go binary) and the Rust ingest process, which supervises it and writes the records to PostgreSQL (ADR 0001). The service `telemetry-web` runs one image with the Rust web server and the built SPA on one origin (ADR 0010). The application server uses Rust (ADR 0009).
 
@@ -36,7 +36,7 @@ repo/
   crates/ingest/src/     # Ingest process: gate, supervisor, ZMQ reader, PostgreSQL writer
   crates/ingest/proto/   # Vendored upstream .proto files of the deployed fleet-telemetry tag
   crates/ingest/.sqlx/   # Committed query metadata of the SQLx macros of ingest
-  crates/domain/         # Package telemetry-web-domain: pure web domain rules (battery view, ADR 0013; consumption view)
+  crates/domain/         # Package telemetry-web-domain: pure web domain rules (battery view, ADR 0013; consumption view; vehicle snapshot, ADR 0020)
   crates/server/         # Package telemetry-web-server: HTTP server, problem mapping, static files, contract export (ADR 0010)
   contract/openapi.json  # Committed OpenAPI 3.1 export of the server
   packages/api-client/   # Package telemetry-web-api-client: generated client and Zod validators, handwritten facade
@@ -389,7 +389,7 @@ other rows name the slice that can measure them.
 | Resident memory | steady ≤ 128 MiB, peak ≤ 256 MiB | Not measured | Railway metrics after the release |
 | Concurrency | Argon2 ≤ 1 | Not applicable in S1 | Owned by S2 |
 | Lab experience | LCP ≤ 2.5 s, CLS ≤ 0.1 (Chromium, desktop viewport, 4× CPU slowdown); no field data | Not measured | Owned by S4 |
-| Web use of Neon | ≤ 10 CU-hours each month | Not measured: each request wakes the compute only for its read; no background polling | Neon usage after the first week of web use (ADR 0013, reassessment) |
+| Web use of Neon | ≤ 10 CU-hours each month | Not measured: each request wakes the compute only for its read; the owner's agent polls a few times a day, with no rate limit (ADR 0020) | Neon usage after the first week of web use (ADR 0013, reassessment) |
 
 ---
 
@@ -398,7 +398,7 @@ other rows name the slice that can measure them.
 - **Storage:** PostgreSQL on Neon (Free plan: 1 GB storage, 100 CU-hours each month, scale to zero after 5 minutes, 6 hours of restore history, computes up to 2 CU, 10 branches; <https://neon.com/docs/introduction/plans>). Neon suspends the compute when the CU-hours are used, and rejects writes when the storage is full. The ingest process writes a batch at the latest 15 minutes after the oldest queued record and keeps no idle connection (ADR 0001). ADR 0002 holds the tables, values, idempotency keys, roles, and size estimate; at the planning rate of the 201-field config, 1 GB fills in about 17 months (ADR 0018).
 - **Test databases:** a local or CI test server of `scripts/test-postgres.sh` for `verify` and CI; the Neon branch `test` only for `test-neon` (ADR 0017; ADR 0002, "Test databases"); never reset the branch from its parent. The connection sets the `search_path` (production: `raw`), so the storage SQL names no schema. At most 8 database tests run at the same time (`.config/nextest.toml`); a hung test stops after 4 minutes. `db/roles.sql` and the cleanup of test roles take one advisory lock (parallel privilege changes fail with SQLSTATE XX000).
 - **Queries:** every storage statement is a checked SQLx query macro, except `db/roles.sql` (run through `apply_roles`) and the SQLx migrator. A bind of a `jiff_sqlx::Timestamp` or of an array with NULL elements uses `as _`; a time column uses `AS "name: jiff_sqlx::Timestamp"`. The database tests execute every statement against the migrated schema. Dynamic SQL needs bound parameters, structural constraints, and integration tests.
-- **Web access (ADR 0013):** the web server connects as the role `telemetry_web` (`db/roles.sql`): SELECT only on the columns that the web queries read (`web_columns` of the script: no `latitude`, `longitude`, or `json_value`); no VIN, no `unprocessed_record`, no write; a new query column needs a new grant; the grants are by column, not by field, so the role can read the values of `GpsHeading`, `GpsAccuracyMeters`, `MilesToArrival`, `MinutesToArrival`, and `VehicleName` (accepted by the lead; reassess before a view or an API returns one of these fields); CONNECTION LIMIT 4, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 15 s, `default_transaction_read_only` on. Run `db/roles.sql` again after a migration that adds a table that the web reads. One connection and one `REPEATABLE READ READ ONLY` transaction for each request, no pool, at most 2 reads at a time (5 s wait, then `service_busy`), connect 15 s, the whole read 24 s. The web server never migrates; its queries are checked macros with metadata in `crates/server/.sqlx/`, and `crates/server/tests/battery_postgres.rs` compares them with the reference rules of `telemetry-web-domain` on the migrated schema as the web role. The consumption API shares the read slots and deadlines of the battery API. `crates/server/tests/battery_e3.rs` repeats experiment E3 on request.
+- **Web access (ADR 0013, ADR 0020):** the web server connects as the role `telemetry_web` (`db/roles.sql`): SELECT only on the columns that the web queries read (`web_columns` of the script: no `latitude`, `longitude`, or `is_resend`; `bool_value` and `json_value` for the snapshot); no VIN, no `unprocessed_record`, no write; a new query column needs a new grant; the grants are by column, not by field, so the role can read the values of `GpsHeading`, `GpsAccuracyMeters`, `MilesToArrival`, `MinutesToArrival`, and `VehicleName`, and of every boolean and JSON field, also `HomelinkNearby` (accepted by the lead; the owner approved the boolean and JSON columns, ADR 0020; reassess before a view or an API returns one of the five named fields or `HomelinkNearby`); CONNECTION LIMIT 4, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 15 s, `default_transaction_read_only` on. Run `db/roles.sql` again after a migration that adds a table that the web reads. One connection and one `REPEATABLE READ READ ONLY` transaction for each request, no pool, at most 2 reads at a time (5 s wait, then `service_busy`), connect 15 s, the whole read 24 s. The web server never migrates; its queries are checked macros with metadata in `crates/server/.sqlx/`, and `crates/server/tests/battery_postgres.rs` compares them with the reference rules of `telemetry-web-domain` on the migrated schema as the web role. The consumption and snapshot APIs share the read slots and deadlines of the battery API. `crates/server/tests/battery_e3.rs` repeats experiment E3 on request.
 - **Entities and retention:** `VISION.md`.
 - **Constraints and atomicity:** use the database constraints that apply (NOT NULL, CHECK, foreign, unique, exclusion), and test rejection and competing writes; read-before-write alone cannot enforce concurrent uniqueness. Use transactions for atomic operations; never publish partial success. Idempotency: ADR 0002, "Idempotency".
 - **Migrations:** numbered, reviewed SQLx migrations as a separate release step, never at process start: `ingest migrate` is the Railway pre-deploy command with the role `telemetry_migrator`, and `ingest run` only checks that its embedded migrations are applied (ADR 0002). Use expand-and-contract compatibility. A migration names no role and no schema (the default privileges of `db/roles.sql` apply). A new reason of `raw.unprocessed_record` needs a migration in the same release.
@@ -455,7 +455,8 @@ of the web server. A feature that only the web server uses is in
 | rustls, web test server | 0.23.48 | server crate, optional (feature `test-server`): `aws_lc_rs`, `std`, `tls12` | TLS 1.2 and 1.3 of `serve-test` with the explicit aws-lc-rs provider; PEM parser of `rustls-pki-types` | Apache-2.0 OR ISC OR MIT |
 | tokio-rustls, web test server | 0.26.6 | server crate, optional (feature `test-server`): none | Tokio TLS acceptor of `serve-test` | MIT OR Apache-2.0 |
 | argon2, web | 0.6.0 | server crate: `alloc`, `password-hash` | Argon2id verification of the login and the command `hash-password` (ADR 0012); `opt-level = 3` in the dev profile | MIT OR Apache-2.0 |
-| subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) | BSD-3-Clause |
+| subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) and agent token digests (ADR 0020) | BSD-3-Clause |
+| sha2, web | 0.11.3 | none | SHA-256 digest of the agent token (ADR 0020); sqlx-postgres builds the same crate for SCRAM | MIT OR Apache-2.0 |
 
 The web server adds the axum features `json` and `matched-path` and, in the
 tests, the tokio feature `test-util`, in `crates/server/Cargo.toml`.
@@ -862,6 +863,7 @@ and checks that this table holds the same values.
 | Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address; the password login protects the data (ADR 0003, ADR 0012). |
 | `WEB_PUBLIC_ORIGIN`     | `https://tesla.calmdonut.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
 | `WEB_PASSWORD_HASH`     | The Argon2id PHC string of the owner password; a secret | Variable `WEB_PASSWORD_HASH`, set by the owner | The login checks the password against it (ADR 0003, ADR 0012); the server stops at the start without a valid hash. |
+| `WEB_AGENT_TOKEN_SHA256` | Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits | Variable `WEB_AGENT_TOKEN_SHA256`, set by the owner | The guard checks the agent token against it (ADR 0020); unset turns agent access off; a malformed value stops the server at the start. |
 
 The service variable `DATABASE_URL` holds a secret: a URL of the role
 `telemetry_web`, database `neondb`, on the branch `production`. The
@@ -872,7 +874,10 @@ value. `webapp/Dockerfile` has no `ARG` line, so no secret reaches a build
 step.
 The owner makes `WEB_PASSWORD_HASH` with `telemetry-web-server
 hash-password` on the owner's computer (README, "Web password"); the hash
-never passes through an agent, a PR, or a log.
+never passes through an agent, a PR, or a log. The owner makes the agent
+token and `WEB_AGENT_TOKEN_SHA256` with `telemetry-web-server
+new-agent-token` the same way (README, "Agent token"); only the owner's
+agent gets the token.
 
 ### Lead authority (ADR 0004, ADR 0007, ADR 0018, ADR 0019)
 
@@ -912,3 +917,7 @@ decisions" and "Decisions of the pipeline change").
   blocks the vehicle while it lasts plus the dead-peer bound, below the
   vehicle buffer (ADR 0001, lead decision 6).
 - **Queue loss** at a restart during a long database outage (§9).
+- **Agent requests without a rate limit.** A leaked agent token or a fast
+  poll keeps the Neon compute awake and can use the monthly CU-hours,
+  which also stops the ingest writes. Mitigation: rotate the token
+  (ADR 0020, decision 8).

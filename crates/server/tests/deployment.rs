@@ -32,6 +32,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde_json::Value;
+use telemetry_web_server::auth::agent::{TOKEN_HASH_VARIABLE, TokenDigest};
 use telemetry_web_server::auth::origin::{ORIGIN_VARIABLE, PublicOrigin};
 use telemetry_web_server::auth::password::HASH_VARIABLE;
 use telemetry_web_server::shutdown::SHUTDOWN_DEADLINE;
@@ -76,6 +77,11 @@ mod railway {
         "Secret: a URL of the role `telemetry_web`; never in a document",
     )];
     pub const OVERLAP_SECONDS: u64 = 0;
+    /// The value cell of the optional agent token digest
+    /// (`WEB_AGENT_TOKEN_SHA256`, ADR 0020). The owner sets it; the table
+    /// never holds a digest.
+    pub const AGENT_TOKEN_VALUE: &str =
+        "Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits";
     /// Every input of the image, and nothing else: a change of the ingest
     /// sources, of the browser tests, or of the documentation does not
     /// redeploy the web service. The manifest of each member is an input,
@@ -398,6 +404,16 @@ fn the_public_origin_and_the_hash_variable_agree_with_the_code() {
     let hash = stack_row(&format!("`{HASH_VARIABLE}`"));
     assert!(hash.contains("set by the owner"), "{hash}");
     assert!(hash.contains("a secret"), "{hash}");
+    // The agent token digest is optional: unset is valid and turns agent
+    // access off.
+    assert_eq!(TOKEN_HASH_VARIABLE, "WEB_AGENT_TOKEN_SHA256");
+    assert_eq!(TokenDigest::from_variable(None), Ok(None));
+    let agent = stack_row(&format!("`{TOKEN_HASH_VARIABLE}`"));
+    assert_eq!(value_cell(&agent), railway::AGENT_TOKEN_VALUE);
+    assert_eq!(
+        where_cell(&agent),
+        format!("Variable `{TOKEN_HASH_VARIABLE}`, set by the owner")
+    );
 }
 
 /// The settings agree with the image and the code. The shutdown deadline
