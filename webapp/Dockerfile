@@ -29,9 +29,9 @@
 # installs only the SPA and the workspace packages that it depends on.
 # Vite reads the tsconfig.json of web/ and of packages/api-client/, and
 # both extend tsconfig.base.json.
-FROM node:24.22.3-trixie-slim AS web
+FROM node:24.23.0-trixie-slim AS web
 WORKDIR /build
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.26.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.base.json ./
 COPY packages packages
 COPY web web
@@ -42,7 +42,7 @@ RUN pnpm run build:web
 # rust-toolchain.toml on the Debian release of the final stage, so that the
 # binary links against the same glibc. The release build never has the
 # feature test-server, so the test-only routes are not in the binary.
-FROM rust:1.100.0-slim-trixie AS build
+FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /build
 # The same value as .cargo/config.toml: SQLx query macros read the
 # committed metadata in crates/<crate>/.sqlx/ and never connect to a

@@ -23,7 +23,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = { version = "0.4.3", default-features = false }
-jiff = { version = "1.0.3", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 prost = { version = "0.14.6", default-features = false, features = ["derive", "std"] }
 prost-types = { version = "0.14.6", default-features = false, features = ["std"] }
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }
@@ -41,7 +41,7 @@ argon2 = { version = "0.6.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 # TLS of the test server only (crates/server feature `test-server`). The
 # server crate selects the features. The release build does not build them.
-rustls = { version = "0.23.46", default-features = false }
+rustls = { version = "0.23.48", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false }
 # Build only: protobuf code generation without a protoc binary (ADR 0001).
 prost-build = { version = "0.14.6", default-features = false }

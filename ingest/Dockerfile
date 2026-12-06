@@ -23,7 +23,7 @@
 # binary links against the same glibc. The vuln task checks both parts.
 # rust-toolchain.toml is not copied: it also names rustfmt and Clippy,
 # which the build does not need and the slim image does not have.
-FROM rust:1.100.0-slim-trixie AS build
+FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /build
 # The query macros read the committed metadata in crates/ingest/.sqlx/ and
 # never connect to a database. .cargo/config.toml sets the same value.
