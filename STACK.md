@@ -120,7 +120,7 @@ class.
   for the generator in `packages/api-client`, and the generated directory
   has its own `tsconfig.generated.json` that turns off only
   `exactOptionalPropertyTypes`.
-- Node.js 24.23.0 (LTS) and pnpm 12.26.0, pinned in `mise.toml`. Node is a
+- Node.js 26.14.0 (LTS) and pnpm 12.26.0, pinned in `mise.toml`. Node is a
   build-time runtime only.
 - pnpm workspace (`pnpm-workspace.yaml`): exact versions, committed
   `pnpm-lock.yaml`, `--frozen-lockfile` installs, `minimumReleaseAge: 1440`
@@ -195,7 +195,7 @@ Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the me
 Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.3, cargo-shear 1.14.1,
 Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `rustls`, built from source, both programs `sqlx` and `cargo-sqlx`), jq
-1.8.2, crane 0.22.1, Node.js 24.23.0, and pnpm 12.26.0. `package.json` and
+1.8.2, crane 0.22.1, Node.js 26.14.0, and pnpm 12.26.0. `package.json` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
@@ -485,7 +485,7 @@ at the pin.
 | @hey-api/openapi-ts | 0.99.0 | `telemetry-web-api-client` (dev) | Generation of the SDK, types, and Zod schemas | MIT |
 | @playwright/test | 1.65.2 | root, `telemetry-web-e2e` | Browser journeys; ships Chromium build 1255 (`browsers.json` of `playwright-core`) | Apache-2.0 |
 | @axe-core/playwright | 4.14.1 | `telemetry-web-e2e` | Accessibility checks in the journeys | MPL-2.0 (test only; the image holds no file of it) |
-| @types/react, @types/react-dom, @types/node | 19.3.3, 19.3.0, 24.19.4 | dev | Types; `@types/node` follows the Node 24 runtime | MIT |
+| @types/react, @types/react-dom, @types/node | 19.3.3, 19.3.0, 26.6.11 | dev | Types; `@types/node` follows the Node 26 runtime | MIT |
 
 Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.2 for
 `@hey-api/json-schema-ref-parser@1.4.4`, which pins js-yaml 4.2.0 with
@@ -705,8 +705,8 @@ PostgreSQL image".
 | Ingest builder image | `rust:1.100.1-slim-trixie` | Rust 1.100.1 (`--profile minimal`) with gcc and libc6-dev. Only the `ingest` binary leaves the stage (§13). |
 | Railway web service | Hobby plan, project `calmdonut`, service `telemetry-web` | Builds `webapp/Dockerfile` from `main` (ADR 0010). Public address: the custom domain `tesla.calmdonut.com`; the Railway edge ends TLS with a Let's Encrypt certificate. No TCP proxy. Created by the lead before the first web release (ADR 0004, grant 2). |
 | Web base image | `debian:trixie-slim` | The same image as the ingest base; the build runs `apt-get upgrade`. The final stage installs no package. |
-| Web builder images | `node:24.23.0-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
-| Node.js | 24.23.0 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
+| Web builder images | `node:26.14.0-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
+| Node.js | 26.14.0 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
 | pnpm | 12.26.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | `zephyr.proxy.rlwy.net:57438` to container port 4443 | The vehicle's signed config names host `telemetry.calmdonut.com` and port 57438. |
