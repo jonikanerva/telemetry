@@ -441,6 +441,38 @@ mod tests {
         Config::from_vars(vars(&pairs))
     }
 
+    /// The agent token digest (ADR 0020): unset turns agent access off; a
+    /// set value must be 64 lowercase hex digits, else the server does not
+    /// start. The digest of 32 zero bytes is from
+    /// `head -c 32 /dev/zero | shasum -a 256`.
+    #[test]
+    fn the_agent_token_digest_is_optional_and_checked() {
+        const DIGEST: &str = "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925";
+        let dir = spa(INDEX);
+        assert_eq!(config(&dir, &[]).unwrap().auth.agent_token, None);
+        assert_eq!(
+            config(&dir, &[("WEB_AGENT_TOKEN_SHA256", DIGEST)])
+                .unwrap()
+                .auth
+                .agent_token,
+            Some(crate::auth::agent::digest_of_hex(&"00".repeat(32)))
+        );
+        let upper = DIGEST.to_uppercase();
+        for value in ["", &DIGEST[1..], upper.as_str(), "not a digest"] {
+            let error = config(&dir, &[("WEB_AGENT_TOKEN_SHA256", value)]).unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    ConfigError::Invalid {
+                        name: "WEB_AGENT_TOKEN_SHA256",
+                        ..
+                    }
+                ),
+                "{value:?}: {error:?}"
+            );
+        }
+    }
+
     #[test]
     fn reads_a_valid_configuration() {
         let dir = spa(INDEX);
@@ -743,6 +775,7 @@ mod tests {
             Config::from_vars(vars(&[("PORT", secret), ("WEB_STATIC_DIR", path)])).unwrap_err(),
             Config::from_vars(vars(&[("PORT", "1"), ("WEB_STATIC_DIR", secret)])).unwrap_err(),
             config(&dir, &[("RAILWAY_GIT_COMMIT_SHA", secret)]).unwrap_err(),
+            config(&dir, &[("WEB_AGENT_TOKEN_SHA256", secret)]).unwrap_err(),
         ];
         for err in errors {
             let text = format!("{err} {err:?}");

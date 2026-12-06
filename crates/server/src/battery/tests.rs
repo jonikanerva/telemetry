@@ -145,6 +145,12 @@ impl Rows {
     }
 }
 
+/// The snapshot of one vehicle without signals, for the tests of other
+/// modules (`crate::auth::tests::agent`).
+pub(crate) fn one_vehicle_snapshot(key: RangeKey) -> Snapshot {
+    Rows::one_vehicle().snapshot(key)
+}
+
 /// A source that answers each request with the snapshot of its rows, or
 /// with an error, and counts the calls.
 #[derive(Debug)]
@@ -217,6 +223,7 @@ async fn send_with(
         verifier: Arc::new(FakeVerifier::default()),
         sessions: SessionLimits::OWNER,
         throttle: ThrottleLimits::DEFAULT,
+        agent: None,
     });
     let (_, consumption, snapshot) = super::unit_test_state();
     let state = AppState::new(

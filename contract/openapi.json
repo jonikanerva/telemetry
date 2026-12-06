@@ -47,7 +47,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session and no valid agent token.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -130,7 +130,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session and no valid agent token.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -201,7 +201,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -289,7 +289,7 @@
             }
           },
           "401": {
-            "description": "The password is not correct.",
+            "description": "The password is not correct, or the request carries an agent token, which this route does not accept.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -389,6 +389,16 @@
               }
             }
           },
+          "401": {
+            "description": "The request carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The request did not come from the application origin.",
             "content": {
@@ -462,7 +472,7 @@
             }
           },
           "401": {
-            "description": "The request has no valid session.",
+            "description": "The request has no valid session and no valid agent token.",
             "content": {
               "application/problem+json": {
                 "schema": {

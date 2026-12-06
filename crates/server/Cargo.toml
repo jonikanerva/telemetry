@@ -28,6 +28,7 @@ jiff-sqlx.workspace = true
 rustls = { workspace = true, optional = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
 telemetry-web-domain = { path = "../domain", version = "0.1.0" }

@@ -899,7 +899,7 @@ export type GetBatteryErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session and no valid agent token.
      */
     401: Problem;
     /**
@@ -945,7 +945,7 @@ export type GetConsumptionErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session and no valid agent token.
      */
     401: Problem;
     /**
@@ -985,6 +985,10 @@ export type LogoutErrors = {
      * The request is not valid, or it carries more than one session cookie.
      */
     400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
     /**
      * The request did not come from the application origin.
      */
@@ -1027,7 +1031,7 @@ export type GetSessionErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
      */
     401: Problem;
     /**
@@ -1068,7 +1072,7 @@ export type LoginErrors = {
      */
     400: Problem;
     /**
-     * The password is not correct.
+     * The password is not correct, or the request carries an agent token, which this route does not accept.
      */
     401: Problem;
     /**
@@ -1121,7 +1125,7 @@ export type GetSnapshotErrors = {
      */
     400: Problem;
     /**
-     * The request has no valid session.
+     * The request has no valid session and no valid agent token.
      */
     401: Problem;
     /**

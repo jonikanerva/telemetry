@@ -7,8 +7,10 @@
 //!
 //! - 400 `invalid_request`: the request carries more than one session
 //!   cookie. Every API operation.
-//! - 401 `unauthenticated`: no valid session. Every API operation outside
-//!   [`crate::auth::PUBLIC_ROUTES`].
+//! - 401 `unauthenticated`: no valid session, or an agent request that the
+//!   agent rules refuse (`crate::auth::agent`). Every API operation: an
+//!   agent request to a route of [`crate::auth::PUBLIC_ROUTES`] also gets
+//!   401.
 //! - 403 `forbidden_origin`: the origin rule. Every API operation with a
 //!   method other than `GET` and `HEAD`.
 //!
@@ -23,13 +25,20 @@ use utoipa::openapi::response::ResponseBuilder;
 use utoipa::openapi::{OpenApi, Ref, RefOr};
 
 use super::PUBLIC_ROUTES;
+use super::agent::AGENT_ROUTES;
 use crate::problem::PROBLEM_CONTENT_TYPE;
 
 /// The text of the 400 that the guard adds.
 pub const TWO_COOKIES: &str =
     "The request is not valid, or it carries more than one session cookie.";
-/// The text of the 401 that the guard adds.
-pub const NO_SESSION: &str = "The request has no valid session.";
+/// The text of the 401 that the guard adds to a route of the agent
+/// allowlist.
+pub const NO_SESSION_OR_TOKEN: &str = "The request has no valid session and no valid agent token.";
+/// The text of the 401 that the guard adds to another private route.
+pub const NO_SESSION: &str = "The request has no valid session, or it carries an agent token, which this route does not accept.";
+/// The text of the 401 that the guard adds to a public route.
+pub const AGENT_REFUSED: &str =
+    "The request carries an agent token, which this route does not accept.";
 /// The text of the 403 that the guard adds.
 pub const WRONG_ORIGIN: &str = "The request did not come from the application origin.";
 
@@ -39,10 +48,7 @@ pub fn guard_statuses(path: &str, method: &str) -> Vec<&'static str> {
     if !path.starts_with("/api/") {
         return Vec::new();
     }
-    let mut statuses = vec!["400"];
-    if !PUBLIC_ROUTES.contains(&path) {
-        statuses.push("401");
-    }
+    let mut statuses = vec!["400", "401"];
     if method != "get" && method != "head" {
         statuses.push("403");
     }
@@ -69,7 +75,7 @@ pub fn declare_guard_responses(document: &mut OpenApi) {
             for status in guard_statuses(path, method) {
                 let text = match status {
                     "400" => TWO_COOKIES,
-                    "401" => NO_SESSION,
+                    "401" => unauthenticated_text(path),
                     _ => WRONG_ORIGIN,
                 };
                 operation
@@ -79,6 +85,17 @@ pub fn declare_guard_responses(document: &mut OpenApi) {
                     .or_insert_with(|| problem_response(text));
             }
         }
+    }
+}
+
+/// The text of the 401 of the guard for an API route.
+fn unauthenticated_text(path: &str) -> &'static str {
+    if AGENT_ROUTES.contains(&path) {
+        NO_SESSION_OR_TOKEN
+    } else if PUBLIC_ROUTES.contains(&path) {
+        AGENT_REFUSED
+    } else {
+        NO_SESSION
     }
 }
 
@@ -101,9 +118,15 @@ mod tests {
     #[test]
     fn the_statuses_follow_the_rules_of_the_guard() {
         assert_eq!(guard_statuses("/health", "get"), Vec::<&str>::new());
-        assert_eq!(guard_statuses("/api/v1/session", "get"), ["400"]);
-        assert_eq!(guard_statuses("/api/v1/session", "post"), ["400", "403"]);
-        assert_eq!(guard_statuses("/api/v1/session", "delete"), ["400", "403"]);
+        assert_eq!(guard_statuses("/api/v1/session", "get"), ["400", "401"]);
+        assert_eq!(
+            guard_statuses("/api/v1/session", "post"),
+            ["400", "401", "403"]
+        );
+        assert_eq!(
+            guard_statuses("/api/v1/session", "delete"),
+            ["400", "401", "403"]
+        );
         assert_eq!(guard_statuses("/api/v1/battery", "get"), ["400", "401"]);
         assert_eq!(
             guard_statuses("/api/v1/battery", "post"),
@@ -132,9 +155,22 @@ mod tests {
                 }
             }
         }
-        // GET, POST, and DELETE /api/v1/session today: 400 each, 403 for
-        // POST and DELETE.
-        assert!(checked >= 5, "{checked}");
+        // GET, POST, and DELETE /api/v1/session today: 400 and 401 each,
+        // 403 for POST and DELETE.
+        assert!(checked >= 8, "{checked}");
+    }
+
+    #[test]
+    fn the_401_text_names_the_agent_token_by_route() {
+        let document = crate::openapi::documented_router().into_openapi();
+        let json = serde_json::to_value(&document).unwrap();
+        let text = |path: &str, method: &str| {
+            json["paths"][path][method]["responses"]["401"]["description"].clone()
+        };
+        for path in AGENT_ROUTES {
+            assert_eq!(text(path, "get"), NO_SESSION_OR_TOKEN, "{path}");
+        }
+        assert_eq!(text("/api/v1/session", "delete"), AGENT_REFUSED);
     }
 
     #[test]

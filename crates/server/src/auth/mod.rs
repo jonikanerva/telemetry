@@ -11,9 +11,15 @@
 //! The guard ([`protect`]) runs before every handler of a documented API
 //! route (design §3):
 //!
-//! 1. A request with a method other than `GET` and `HEAD` must pass the
+//! 1. A request with an `Authorization` header is an agent request
+//!    ([`agent`], ADR 0020). Only the agent rules judge it: a valid agent
+//!    token on a `GET` route of [`agent::AGENT_ROUTES`] passes, every
+//!    other agent request gets 401 `unauthenticated`. The guard reads no
+//!    cookie and no session for it, so the token cannot open the session
+//!    routes or start a session.
+//! 2. A request with a method other than `GET` and `HEAD` must pass the
 //!    origin rule ([`origin`]), else 403 `forbidden_origin`.
-//! 2. Every API route except the routes of [`PUBLIC_ROUTES`] needs a valid
+//! 3. Every API route except the routes of [`PUBLIC_ROUTES`] needs a valid
 //!    session, else 401 `unauthenticated`. The rule is "deny unless
 //!    listed": a new route of a later slice is protected without a change
 //!    here. No handler behind the guard runs for a request without a
@@ -31,13 +37,16 @@
 //! - [`password`]: the Argon2id hash, its startup check, the verifier,
 //!   and the command `hash-password`.
 //! - [`origin`]: the public origin and the CSRF rule.
+//! - [`agent`]: the agent token, its digest, its route allowlist, and the
+//!   command `new-agent-token`.
 //! - [`clock`]: the monotonic and wall clocks of the rules.
 //!
 //! Log events (field `reason` only, from a closed set of static words; no
-//! password, hash, cookie, or token): `login_succeeded`, `login_failed`,
+//! password, hash, cookie, or token): `agent_request`, `login_succeeded`, `login_failed`,
 //! `login_throttled`, `login_rejected`, `login_failed_internal`,
 //! `session_evicted`, `logout`, and `request_refused`.
 
+pub mod agent;
 pub mod clock;
 pub mod cookie;
 pub mod origin;
@@ -91,11 +100,15 @@ pub struct Config {
     pub password_hash: StoredHash,
     /// The public origin, from `WEB_PUBLIC_ORIGIN`.
     pub origin: PublicOrigin,
+    /// The digest of the agent token, from the optional
+    /// `WEB_AGENT_TOKEN_SHA256`. `None` turns agent access off.
+    pub agent_token: Option<agent::TokenDigest>,
 }
 
 impl Config {
-    /// Reads and validates `WEB_PASSWORD_HASH` and `WEB_PUBLIC_ORIGIN`.
-    /// An error names the variable and a static reason, never the value.
+    /// Reads and validates `WEB_PASSWORD_HASH`, `WEB_PUBLIC_ORIGIN`, and
+    /// the optional `WEB_AGENT_TOKEN_SHA256`. An error names the variable
+    /// and a static reason, never the value.
     ///
     /// # Errors
     ///
@@ -103,9 +116,11 @@ impl Config {
     pub fn from_vars(vars: &Vars<'_>) -> Result<Self, ConfigError> {
         let password_hash = StoredHash::from_variable(vars.get(password::HASH_VARIABLE))?;
         let origin = PublicOrigin::from_variable(vars.get(origin::ORIGIN_VARIABLE))?;
+        let agent_token = agent::TokenDigest::from_variable(vars.get(agent::TOKEN_HASH_VARIABLE))?;
         Ok(Self {
             password_hash,
             origin,
+            agent_token,
         })
     }
 }
@@ -121,6 +136,7 @@ struct Inner {
     store: Mutex<SessionStore>,
     throttle: LoginThrottle,
     verifier: Arc<dyn Verifier>,
+    agent: Option<agent::TokenDigest>,
     #[cfg(feature = "test-server")]
     test_clock: Option<Arc<clock::ShiftableClock>>,
     /// Counts of the test server, read by `GET /test-only/auth/stats`.
@@ -133,6 +149,7 @@ impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("auth::State")
             .field("origin", &self.0.origin)
+            .field("agent", &self.0.agent)
             .finish_non_exhaustive()
     }
 }
@@ -149,6 +166,8 @@ pub struct Parts {
     pub sessions: SessionLimits,
     /// The throttle limits.
     pub throttle: ThrottleLimits,
+    /// The digest of the agent token, or `None` for no agent access.
+    pub agent: Option<agent::TokenDigest>,
 }
 
 impl State {
@@ -162,6 +181,7 @@ impl State {
             verifier: Arc::new(Argon2Verifier::new(config.password_hash.clone())),
             sessions: SessionLimits::OWNER,
             throttle: ThrottleLimits::DEFAULT,
+            agent: config.agent_token.clone(),
         })
     }
 
@@ -175,6 +195,7 @@ impl State {
             throttle: LoginThrottle::new(parts.throttle, now.mono),
             clock: parts.clock,
             verifier: parts.verifier,
+            agent: parts.agent,
             #[cfg(feature = "test-server")]
             test_clock: None,
             #[cfg(feature = "test-server")]
@@ -226,6 +247,7 @@ pub fn test_state(config: &Config) -> State {
         throttle: LoginThrottle::new(ThrottleLimits::DEFAULT, now.mono),
         clock: shared,
         verifier: Arc::new(Argon2Verifier::new(config.password_hash.clone())),
+        agent: config.agent_token.clone(),
         test_clock: Some(test_clock),
         test_stats: test_routes::Stats::default(),
     }))
@@ -283,8 +305,9 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(get_session, login, logout))
 }
 
-/// Puts the guard in front of every route of `api` (design §3): the origin
-/// rule for state-changing methods and the session rule for every route
+/// Puts the guard in front of every route of `api` (design §3): the agent
+/// rules for a request with an `Authorization` header, the origin rule
+/// for state-changing methods, and the session rule for every route
 /// outside [`PUBLIC_ROUTES`]. `crate::app` calls it with the documented
 /// routes, so the rule needs no list of protected routes.
 pub fn protect(api: axum::Router<AppState>, state: State) -> axum::Router<AppState> {
@@ -303,6 +326,28 @@ async fn guard(Extract(auth): Extract<State>, request: Request, next: Next) -> R
     };
     if !route.starts_with("/api/") {
         return next.run(request).await;
+    }
+    // An agent request is judged only by the agent rules, before the
+    // origin rule and the public routes: the token never reaches the
+    // session routes, and a cookie of the request is never read.
+    match agent::presented(request.headers()) {
+        agent::Presented::None => {}
+        agent::Presented::Malformed => {
+            info!(reason = "agent_header", "request_refused");
+            return unauthenticated();
+        }
+        agent::Presented::Token(token) => {
+            return match agent::check(auth.0.agent.as_ref(), request.method(), &route, &token) {
+                Ok(()) => {
+                    info!("agent_request");
+                    next.run(request).await
+                }
+                Err(reason) => {
+                    info!(reason, "request_refused");
+                    unauthenticated()
+                }
+            };
+        }
     }
     if origin::changes_state(request.method())
         && !origin::is_allowed(request.headers(), &auth.0.origin)
@@ -349,7 +394,7 @@ fn unauthenticated() -> Response {
     tag = "session",
     responses(
         (status = 200, description = "The request has a valid session.", body = Session),
-        (status = 401, description = "The request has no valid session.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "The request has no valid session, or it carries an agent token, which this route does not accept.", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "The request body is larger than the limit.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "An unexpected error occurred.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The request took too long.", body = Problem, content_type = "application/problem+json"),
@@ -376,7 +421,7 @@ async fn get_session(Extract(auth): Extract<State>, headers: HeaderMap) -> Respo
         (status = 200, description = "The password is correct. The response sets the session cookie.", body = Session,
             headers(("Set-Cookie" = String, description = "The session cookie."))),
         (status = 400, description = "The body is not a valid login request, or the request carries more than one session cookie.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "The password is not correct.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "The password is not correct, or the request carries an agent token, which this route does not accept.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The request did not come from the application origin.", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "The request body is larger than the limit.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "The body is not JSON.", body = Problem, content_type = "application/problem+json"),
