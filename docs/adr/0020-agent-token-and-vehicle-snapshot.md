@@ -46,7 +46,10 @@
 4. **Allowlist.** Only `GET` on `/api/v1/snapshot`, `/api/v1/battery`, and
    `/api/v1/consumption` accepts the token. The list is "deny unless
    listed": a new route does not accept the token. The token cannot start
-   a session or use the session routes. Every refusal is the 401 problem
+   a session or use the session routes. A request with the header to a
+   matched route with another method gets 405, and an unknown `/api/`
+   path gets 404, both in the normal problem format, as for a request
+   without a session. Every other refusal is the 401 problem
    `unauthenticated`. The browser login and session do not change.
 5. **Snapshot.** `GET /api/v1/snapshot` gives the newest stored row before
    the time of the read of each of 44 allowlisted fields, with its two
@@ -122,7 +125,8 @@ and the Neon CU-hours of the month.
 
 ## Cost of reversal
 
-Low. Unset `WEB_AGENT_TOKEN_SHA256` to turn agent access off at once.
+Low. Unset `WEB_AGENT_TOKEN_SHA256` and redeploy the web service to turn
+agent access off; the change applies at the next deployment.
 Removing the code is one PR. Revoking the grant is one change of
 `db/roles.sql` and a run on production.
 

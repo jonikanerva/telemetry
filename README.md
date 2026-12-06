@@ -252,10 +252,13 @@ curl -sS --fail-with-body -H "Authorization: Bearer $AGENT_TOKEN" \
 ```
 
 The battery and consumption routes need a range, for example
-`/api/v1/battery?range=24h` and `/api/v1/consumption?range=7d`. Every
+`/api/v1/battery?range=24h` and `/api/v1/consumption?range=7d`. A
 refused request gets `401` with the problem code `unauthenticated`: no
-token, a wrong or old token, a header in another form, another route, or
-a method other than `GET`. `contract/openapi.json` describes the answers.
+token, a wrong or old token, a header in another form, a route outside
+the three routes, or `HEAD`. Two cases are different, as for a request
+without a session: another method on one of the three routes gets
+`405`, and an unknown `/api/` path gets `404`, both in the problem
+format. `contract/openapi.json` describes the answers.
 
 To rotate the token, repeat the steps: the old token gets `401` after the
 deployment. Rotate it at once after a suspected leak. The server does

@@ -19,8 +19,12 @@
 //! - Only the routes of [`AGENT_ROUTES`] with the method `GET` accept the
 //!   token. The list is "deny unless listed": a new route does not accept
 //!   the token without a change here.
-//! - Every refusal is the 401 problem `unauthenticated`. The server never
-//!   reads a token from the query string.
+//! - A request with the header to a matched route with another method
+//!   gets 405, and an unknown `/api/` path gets 404, both in the normal
+//!   problem format, as for a request without a session: the router
+//!   answers before the guard (`route_layer`). Every other refusal is the
+//!   401 problem `unauthenticated`. The server never reads a token from
+//!   the query string.
 //!
 //! Neither the token nor the digest reaches a log, an error, or a `Debug`
 //! output. The command `new-agent-token` makes a token and its digest.

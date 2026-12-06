@@ -2,6 +2,9 @@
 
 - Status: Accepted.
 - Date: 28 November 2026.
+- Related: ADR 0020 extends decision 7. The role `telemetry_web` also
+  reads `bool_value` and `json_value`, and the snapshot API shares the
+  read slots and deadlines.
 - Deciders: the owner (the simplification, 28 November 2026); the lead of
   slice S3 (the rest, within ADR 0004).
 
