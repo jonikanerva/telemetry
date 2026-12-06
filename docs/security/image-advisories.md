@@ -9,7 +9,8 @@ on its date ("Ignore files and deployment facts"). The web image
 (`webapp/Dockerfile`) has the same base image and its own ignore file,
 `docs/security/osv-scanner-web-debian.toml`; the section "Web image"
 states which Debian 13 decisions apply to it and why. The web decisions for
-glibc and gcc-14 use the advisory data of 28 November 2026.
+glibc and gcc-14 use the advisory data of 28 November 2026. The Debian 13
+openssl groups use the advisory data of 6 December 2026.
 
 ## Owner summary
 
@@ -38,10 +39,10 @@ The CRITICAL gRPC advisory CVE-2026-33186 is class P: the binary has no
 gRPC server. The 61 Debian 12 advisories of the upstream image are not in
 the production image, because the Dockerfile copies only the binary.
 
-**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 4
-advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1).
-Debian published the fixes after the newest base image. The Dockerfile
-runs `apt-get upgrade`, so each Railway build installs them. 65 Debian 13 groups have no Debian fix; they
+**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 18
+advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
+openssl DSA-6682-1). Debian published the fixes after the newest base image. The Dockerfile
+runs `apt-get upgrade`, so each Railway build installs them. 53 Debian 13 groups have no Debian fix; they
 are accepted as a group with a reassessment rule. 14 of them are in
 libraries that the server process loads (glibc, libstdc++, libgcc).
 
@@ -617,10 +618,11 @@ The production image is `debian:trixie-slim` with `ca-certificates` and
 | -------------- | ------ | ------------- | -------- |
 | libzstd | DEBIAN-CVE-2026-124851, DSA-6657-1 (24 November 2026) | 1.5.7+dfsg-1+deb13u1 | `trixie-security` Packages index of 26 November 2026 lists `libzstd1` 1.5.7+dfsg-1+deb13u1. |
 | shadow | DEBIAN-CVE-2026-135901, DSA-6661-1 (25 November 2026) | 1:4.17.4-2+deb13u1 | The same index lists `passwd` and `login.defs` 1:4.17.4-2+deb13u1. |
+| openssl | DEBIAN-CVE-2026-35190, -84785, -84786, -88822, -88823, -95691, -95692, -107493, -107494, -107496, -120666, -121482, -124709, DSA-6682-1 (4 December 2026) | 3.5.10-1~deb13u1 | `trixie-security` Packages index of 6 December 2026 lists `libssl3t64`, `openssl`, and `openssl-provider-legacy` 3.5.10-1~deb13u1. The OSV `Debian:13` ranges of the 13 DEBIAN-CVE groups have the `fixed` event 3.5.10-1~deb13u1. The running services do not load the Debian OpenSSL (see below). |
 
 No newer base image contains these fixes: `trixie-slim` has the same
 digest as `trixie-20261123-slim`, and the advisories are from 24 and
-25 November. The base image lists `trixie-security` in
+25 November and 4 December. The base image lists `trixie-security` in
 `/etc/apt/sources.list.d/debian.sources`. The Dockerfile therefore runs
 `apt-get upgrade` after `apt-get update`.
 
@@ -631,13 +633,14 @@ build, but holds back every security fix until the next pin update. The
 built image is not scanned (STACK.md §13). The post-release check reads
 the build log (STACK.md §15).
 
-The scan reads the `FROM` image, not the built image, so these 4 groups
+The scan reads the `FROM` image, not the built image, so these 18 groups
 stay in the scan result. Their ignore entries have the reason "fixed in
 the build".
 
 ### No Debian fix: accepted as a group
 
-65 groups have no fix in Debian 13 in the triage snapshot. Decision:
+53 groups have no fix in Debian 13 in the triage snapshot (for openssl:
+in the advisory data of 6 December 2026). Decision:
 **accepted.** The only network input to the service is the mTLS port, and
 the running service does not execute the affected package tools.
 
@@ -678,7 +681,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (46 groups). Besides its shell builtins, the entrypoint runs
+packages (34 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -689,7 +692,7 @@ named above. The `chmod` and `install` steps run at build time.
 | bzip2 | DEBIAN-CVE-2026-42250 (4.8) |
 | dpkg | DEBIAN-CVE-2026-91094 (5.5) |
 | ncurses | DEBIAN-CVE-2025-6141 (4.8), DEBIAN-CVE-2025-69720 (7.8) |
-| openssl | DEBIAN-CVE-2026-35190 (5.3), -84785 (not rated), -84786 (7.5), -88822 (6.5), -88823 (7.5), -95690 (5.3), -95691 (8.1), -95692 (7.5), -107493 (7.7), -107494 (7.5), -107496 (7.5), -121481 (5.9), -121482 (7.5), -124709 (7.5) |
+| openssl | DEBIAN-CVE-2026-95690 (5.3), -121481 (5.9) |
 | pam | DEBIAN-CVE-2025-8941 (7.8), DEBIAN-CVE-2026-54411 (6.9) |
 | perl | DEBIAN-CVE-2026-9538 (7.5), -15534 (5.7), -40558 (not rated), -82560 (7.5) |
 | shadow | DEBIAN-CVE-2024-56433 (3.6) |
@@ -775,9 +778,9 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
-| Fixed in the build (4) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
+| Fixed in the build (18) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (46) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (34) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (7) | Accepted, not affected | The server loads glibc, but no input reaches the faulty function (W4, W5; table below). |
 
@@ -833,7 +836,7 @@ Limits of the glibc decisions:
 - The 7 glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 69
+`osv-scanner-web-debian.toml` holds one entry for each of these 71
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -847,9 +850,9 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 33 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 69 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 71 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 69 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 71 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
   2027-01-25. The 14 glibc and gcc-14 entries rest on W3 and W5.
 - The `vuln` task selects the file from the Dockerfile and the image

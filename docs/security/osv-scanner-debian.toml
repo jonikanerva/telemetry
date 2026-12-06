@@ -147,27 +147,27 @@ reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-35190"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-84785"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-84786"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-88822"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-88823"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-95690"
@@ -177,27 +177,32 @@ reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-95691"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-95692"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-107493"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-107494"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-107496"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-120666"
+effectiveUntil = 2027-01-25
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-121481"
@@ -207,13 +212,17 @@ reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-121482"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-124709"
 effectiveUntil = 2027-01-25
-reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
+[[IgnoredVulns]]
+id = "DSA-6682-1"
+effectiveUntil = 2027-01-25
+reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
 # --- pam ---
 [[IgnoredVulns]]
