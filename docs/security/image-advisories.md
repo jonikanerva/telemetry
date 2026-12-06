@@ -58,14 +58,7 @@ the static C libraries (see "Static C libraries"); 157 distinct IDs.
 
 **Decisions for the owner.**
 
-1. Delete the draft `docs/security/upstream-report-draft.md`, or keep
-   it. The draft describes v0.10.1. Release v0.10.2 updates the Go
-   modules that it names, so the draft is obsolete. Do not paste
-   the upstream issue URL of the draft or an issue reference into a
-   commit message, an issue, a pull request, or a comment of this
-   repository: GitHub turns it into a visible event on the upstream
-   issue.
-2. Accept the residual risk: the internet-facing binary carries Go
+1. Accept the residual risk: the internet-facing binary carries Go
    modules and static C libraries with known advisories. The protection depends on mTLS, on
    the dispatcher configuration, and on the loopback listeners. A holder
    of a valid Tesla vehicle certificate passes mTLS. A check fails when
