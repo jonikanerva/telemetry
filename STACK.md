@@ -720,7 +720,7 @@ PostgreSQL image".
 | Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-aged-bar-bgrle4tp`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
 | PostgreSQL test database | Neon branch `test` of `telemetry`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
-| CI mise | 2026.12.3 | `version` input of the mise action; the same as on the development machine. |
+| CI mise | 2026.12.4 | `version` input of the mise action; the same as on the development machine. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
 | CI action: mise | `jdx/mise-action` v5.5.0, commit `7e2b3c3d1450331892809a84e22e30e3f52c1e92` | Full commit SHA. |
 | Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
