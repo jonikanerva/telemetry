@@ -17,6 +17,11 @@
 //!   coordinates; the SQL of the server does not read them at all.
 //! - A text keeps at most [`MAX_TEXT_BYTES`] bytes, cut at a character
 //!   boundary, with a mark of the cut. The size of a snapshot stays bounded.
+//!
+//! The snapshot also holds the summaries of the last drive and the last
+//! charge session ([`summary`]).
+
+pub mod summary;
 
 use jiff::Timestamp;
 
@@ -264,6 +269,8 @@ pub struct View {
     pub freshness: Option<Freshness>,
     /// The reading of each field of [`SnapshotField::ALL`], in its order.
     pub readings: Vec<(SnapshotField, Option<Reading>)>,
+    /// The summaries of the last drive and the last charge session.
+    pub summaries: summary::Summaries,
 }
 
 impl View {
@@ -282,16 +289,19 @@ impl View {
 /// `rows` can hold any rows: the rule takes, for each field of the
 /// allowlist, the row with the newest `created_at` before `now` (the bound
 /// of the battery tiles, ADR 0013). The SQL of the server selects the same
-/// row. Rows of other fields are ignored.
+/// row. Rows of other fields are ignored. `history` gives the summaries
+/// ([`summary::derive_summaries`]).
 ///
 /// # Errors
 ///
-/// Returns [`ContractViolation::SecondVehicle`] for more than one vehicle.
+/// Returns [`ContractViolation::SecondVehicle`] for more than one vehicle,
+/// and the errors of `derive_gaps` for the loss rows of `history`.
 pub fn derive_view(
     now: Timestamp,
     vehicles: VehicleCount,
     connectivity: Option<ConnectivityRow>,
     rows: &[StoredRow],
+    history: &summary::History,
 ) -> Result<View, ContractViolation> {
     let readings: Vec<(SnapshotField, Option<Reading>)> = match vehicles {
         VehicleCount::Many => return Err(ContractViolation::SecondVehicle),
@@ -304,9 +314,14 @@ pub fn derive_view(
             .map(|field| (field, newest(rows, field, now).map(reading)))
             .collect(),
     };
-    let connection = match vehicles {
-        VehicleCount::One(_) => connection(connectivity),
-        VehicleCount::None | VehicleCount::Many => Connection::None,
+    let (connection, summaries) = match vehicles {
+        VehicleCount::One(_) => (
+            connection(connectivity),
+            summary::derive_summaries(history)?,
+        ),
+        VehicleCount::None | VehicleCount::Many => {
+            (Connection::None, summary::Summaries::default())
+        }
     };
     let last_received_at = readings
         .iter()
@@ -318,6 +333,7 @@ pub fn derive_view(
         last_received_at,
         freshness: last_received_at.map(|at| freshness(now, at, connection)),
         readings,
+        summaries,
     })
 }
 

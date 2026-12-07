@@ -8,6 +8,15 @@ import * as z from 'zod';
 export const zChangeUnknownReason = z.enum(['no_latest', 'no_baseline']);
 
 /**
+ * Whether a charge session has ended.
+ */
+export const zChargeSessionState = z.enum([
+    'ended',
+    'in_progress',
+    'end_unknown'
+]);
+
+/**
  * The totals of the ended drives of the range. `distance`,
  * `energy_used`, and `consumption` cover the same drives: those with a
  * consumption value.
@@ -35,6 +44,11 @@ export const zCountUnit = z.enum(['records', 'messages']);
  * Miles.
  */
 export const zDistanceUnit = z.enum(['mi']);
+
+/**
+ * Whether a drive has ended.
+ */
+export const zDriveState = z.enum(['ended', 'in_progress']);
 
 /**
  * Kilowatt-hours.
@@ -183,6 +197,42 @@ export const zGap = z.object({
 export const zGaps = z.object({
     items: z.array(zGap),
     truncated: z.boolean()
+});
+
+/**
+ * The last charge session: a group of charging intervals. The next
+ * interval joins the group when the pause between the two is at most 1
+ * hour and no drive and no `Disconnected` state lies between them. An
+ * ended session grows when a charge starts again within 1 hour of its
+ * end. Times are on the vehicle clock.
+ */
+export const zLastCharge = z.object({
+    data_loss: z.boolean(),
+    duration_seconds: z.int().gte(0).lte(4294967295).nullable(),
+    end: zInstant.nullable(),
+    energy_added_kwh: z.number().nullable(),
+    soc_end_percent: z.number().nullable(),
+    soc_start_percent: z.number().nullable(),
+    start: zInstant,
+    state: zChargeSessionState
+});
+
+/**
+ * The last drive. Times are on the vehicle clock.
+ */
+export const zLastDrive = z.object({
+    consumption_wh_per_km: z.number().nullable(),
+    data_loss: z.boolean(),
+    distance_km: z.number().nullable(),
+    duration_seconds: z.int().gte(0).lte(4294967295).nullable(),
+    end: zInstant.nullable(),
+    energy_used_kwh: z.number().nullable(),
+    mean_outside_temp_celsius: z.number().nullable(),
+    mean_speed_kmh: z.number().nullable(),
+    soc_end_percent: z.number().nullable(),
+    soc_start_percent: z.number().nullable(),
+    start: zInstant,
+    state: zDriveState
 });
 
 /**
@@ -557,6 +607,8 @@ export const zVehicle = z.object({
  */
 export const zVehicleSnapshot = z.object({
     generated_at: zInstant,
+    last_charge: zLastCharge.nullable(),
+    last_drive: zLastDrive.nullable(),
     signals: zSnapshotSignals,
     vehicle: zVehicle
 });

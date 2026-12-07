@@ -2,7 +2,8 @@
 //!
 //! `GET /api/v1/snapshot` returns the newest stored value of each field of
 //! the allowlist of `telemetry_web_domain::snapshot`, each with its times,
-//! and the connection and freshness of the vehicle ([`dto::VehicleSnapshot`]).
+//! the connection and freshness of the vehicle, and the summaries of the
+//! last drive and the last charge session ([`dto::VehicleSnapshot`]).
 //! The route is behind the guard of `crate::auth`: a session cookie or the
 //! agent token opens it.
 //!
@@ -25,6 +26,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use jiff::Timestamp;
 use telemetry_web_domain::battery::{ConnectivityRow, VehicleCount};
+use telemetry_web_domain::snapshot::summary::History;
 use telemetry_web_domain::snapshot::{StoredRow, derive_view};
 use tracing::warn;
 use utoipa_axum::router::OpenApiRouter;
@@ -47,6 +49,8 @@ pub struct Rows {
     pub connectivity: Option<ConnectivityRow>,
     /// The newest row of each allowlisted field before `now`.
     pub signals: Vec<StoredRow>,
+    /// The rows of the summaries.
+    pub history: History,
 }
 
 /// A boxed future of a source.
@@ -112,7 +116,13 @@ pub async fn get_snapshot(Extract(state): Extract<State>, headers: HeaderMap) ->
             return problem(error).into_response();
         }
     };
-    let view = match derive_view(rows.now, rows.vehicles, rows.connectivity, &rows.signals) {
+    let view = match derive_view(
+        rows.now,
+        rows.vehicles,
+        rows.connectivity,
+        &rows.signals,
+        &rows.history,
+    ) {
         Ok(view) => view,
         Err(violation) => {
             warn!(error = %violation, "snapshot_contract_violation");

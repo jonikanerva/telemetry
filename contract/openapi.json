@@ -847,6 +847,15 @@
           "no_baseline"
         ]
       },
+      "ChargeSessionState": {
+        "type": "string",
+        "description": "Whether a charge session has ended.",
+        "enum": [
+          "ended",
+          "in_progress",
+          "end_unknown"
+        ]
+      },
       "Connection": {
         "oneOf": [
           {
@@ -1188,6 +1197,14 @@
           }
         }
       },
+      "DriveState": {
+        "type": "string",
+        "description": "Whether a drive has ended.",
+        "enum": [
+          "ended",
+          "in_progress"
+        ]
+      },
       "EnergyUnit": {
         "type": "string",
         "description": "Kilowatt-hours.",
@@ -1339,6 +1356,188 @@
         "description": "An instant on the wire: RFC 3339 UTC with `Z`, microsecond precision.\n\nThe value holds no sub-microsecond part, so the text form always has\n0 to 6 fractional digits.",
         "example": "2026-11-27T08:15:30.123456Z",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+      },
+      "LastCharge": {
+        "type": "object",
+        "description": "The last charge session: a group of charging intervals. The next\ninterval joins the group when the pause between the two is at most 1\nhour and no drive and no `Disconnected` state lies between them. An\nended session grows when a charge starts again within 1 hour of its\nend. Times are on the vehicle clock.",
+        "required": [
+          "start",
+          "state",
+          "end",
+          "duration_seconds",
+          "energy_added_kwh",
+          "soc_start_percent",
+          "soc_end_percent",
+          "data_loss"
+        ],
+        "properties": {
+          "data_loss": {
+            "type": "boolean",
+            "description": "True when a recorded loss of the ingest service meets the time span\nof the session: the values can be wrong."
+          },
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The duration in seconds, pauses included.",
+            "maximum": 4294967295,
+            "minimum": 0
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "The end of the last charging interval of the session."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "energy_added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The energy added in kWh: the end minus the start\n`EnergyRemaining`. Negative when the battery lost energy."
+          },
+          "soc_end_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The charge level (`Soc`) at the end, percent of the usable pack."
+          },
+          "soc_start_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The charge level (`Soc`) at the start, percent of the usable pack."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "The first `Charging` state of the session."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChargeSessionState",
+            "description": "`ended`, `in_progress`, or `end_unknown`. Only an ended session\nhas `end` and the end values."
+          }
+        }
+      },
+      "LastDrive": {
+        "type": "object",
+        "description": "The last drive. Times are on the vehicle clock.",
+        "required": [
+          "start",
+          "state",
+          "end",
+          "duration_seconds",
+          "distance_km",
+          "energy_used_kwh",
+          "consumption_wh_per_km",
+          "soc_start_percent",
+          "soc_end_percent",
+          "mean_outside_temp_celsius",
+          "mean_speed_kmh",
+          "data_loss"
+        ],
+        "properties": {
+          "consumption_wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The consumption in Wh/km; only for a distance of at least 1 km."
+          },
+          "data_loss": {
+            "type": "boolean",
+            "description": "True when a recorded loss of the ingest service meets the time span\nof the drive: the values can be wrong."
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The distance in km: the last minus the first Odometer, which the\nvehicle sends in miles."
+          },
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The duration in seconds.",
+            "maximum": 4294967295,
+            "minimum": 0
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "The P that ends the drive, or null while it is in progress."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The energy used in kWh: the first minus the last\n`EnergyRemaining`. Negative when the battery gained energy."
+          },
+          "mean_outside_temp_celsius": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The mean of the `OutsideTemp` samples in the drive, °C (assumed:\nTesla states no unit)."
+          },
+          "mean_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The distance divided by the duration, km/h."
+          },
+          "soc_end_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The charge level (`Soc`) at the end, percent of the usable pack:\nthe newest sample after the start and at or before the end."
+          },
+          "soc_start_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The charge level (`Soc`) at the start, percent of the usable pack:\nthe newest sample at or before the start, at most 1 hour before it."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "The first R, N, or D."
+          },
+          "state": {
+            "$ref": "#/components/schemas/DriveState",
+            "description": "`ended` or `in_progress`. A drive in progress has only `start` and\n`soc_start_percent`."
+          }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -2512,12 +2711,36 @@
         "required": [
           "generated_at",
           "vehicle",
-          "signals"
+          "signals",
+          "last_drive",
+          "last_charge"
         ],
         "properties": {
           "generated_at": {
             "$ref": "#/components/schemas/Instant",
             "description": "The time of the response (server clock)."
+          },
+          "last_charge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastCharge",
+                "description": "The last charge session that starts in the 720 hours before\n`generated_at`, or null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_drive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastDrive",
+                "description": "The last drive that starts in the 720 hours before `generated_at`,\nor null without one. A drive is from the first R, N, or D after a\nP to the next P."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "signals": {
             "$ref": "#/components/schemas/SnapshotSignals",

@@ -190,6 +190,11 @@ export type CapacityTile = {
 export type ChangeUnknownReason = 'no_latest' | 'no_baseline';
 
 /**
+ * Whether a charge session has ended.
+ */
+export type ChargeSessionState = 'ended' | 'in_progress' | 'end_unknown';
+
+/**
  * The newest stored connectivity event of the vehicle, as it is.
  *
  * The stored data cannot tell a sleeping car from a car without network:
@@ -386,6 +391,11 @@ export type Drive = {
 };
 
 /**
+ * Whether a drive has ended.
+ */
+export type DriveState = 'ended' | 'in_progress';
+
+/**
  * Kilowatt-hours.
  */
 export type EnergyUnit = 'kWh';
@@ -496,6 +506,106 @@ export type HealthStatus = 'ok';
  * 0 to 6 fractional digits.
  */
 export type Instant = string;
+
+/**
+ * The last charge session: a group of charging intervals. The next
+ * interval joins the group when the pause between the two is at most 1
+ * hour and no drive and no `Disconnected` state lies between them. An
+ * ended session grows when a charge starts again within 1 hour of its
+ * end. Times are on the vehicle clock.
+ */
+export type LastCharge = {
+    /**
+     * True when a recorded loss of the ingest service meets the time span
+     * of the session: the values can be wrong.
+     */
+    data_loss: boolean;
+    /**
+     * The duration in seconds, pauses included.
+     */
+    duration_seconds: number | null;
+    end: Instant | null;
+    /**
+     * The energy added in kWh: the end minus the start
+     * `EnergyRemaining`. Negative when the battery lost energy.
+     */
+    energy_added_kwh: number | null;
+    /**
+     * The charge level (`Soc`) at the end, percent of the usable pack.
+     */
+    soc_end_percent: number | null;
+    /**
+     * The charge level (`Soc`) at the start, percent of the usable pack.
+     */
+    soc_start_percent: number | null;
+    /**
+     * The first `Charging` state of the session.
+     */
+    start: Instant;
+    /**
+     * `ended`, `in_progress`, or `end_unknown`. Only an ended session
+     * has `end` and the end values.
+     */
+    state: ChargeSessionState;
+};
+
+/**
+ * The last drive. Times are on the vehicle clock.
+ */
+export type LastDrive = {
+    /**
+     * The consumption in Wh/km; only for a distance of at least 1 km.
+     */
+    consumption_wh_per_km: number | null;
+    /**
+     * True when a recorded loss of the ingest service meets the time span
+     * of the drive: the values can be wrong.
+     */
+    data_loss: boolean;
+    /**
+     * The distance in km: the last minus the first Odometer, which the
+     * vehicle sends in miles.
+     */
+    distance_km: number | null;
+    /**
+     * The duration in seconds.
+     */
+    duration_seconds: number | null;
+    end: Instant | null;
+    /**
+     * The energy used in kWh: the first minus the last
+     * `EnergyRemaining`. Negative when the battery gained energy.
+     */
+    energy_used_kwh: number | null;
+    /**
+     * The mean of the `OutsideTemp` samples in the drive, °C (assumed:
+     * Tesla states no unit).
+     */
+    mean_outside_temp_celsius: number | null;
+    /**
+     * The distance divided by the duration, km/h.
+     */
+    mean_speed_kmh: number | null;
+    /**
+     * The charge level (`Soc`) at the end, percent of the usable pack:
+     * the newest sample after the start and at or before the end.
+     */
+    soc_end_percent: number | null;
+    /**
+     * The charge level (`Soc`) at the start, percent of the usable pack:
+     * the newest sample at or before the start, at most 1 hour before it.
+     */
+    soc_start_percent: number | null;
+    /**
+     * The first R, N, or D.
+     */
+    start: Instant;
+    /**
+     * `ended` or `in_progress`. A drive in progress has only `start` and
+     * `soc_start_percent`.
+     */
+    state: DriveState;
+};
 
 /**
  * The body of `POST /api/v1/session`.
@@ -871,6 +981,8 @@ export type VehicleSnapshot = {
      * The time of the response (server clock).
      */
     generated_at: Instant;
+    last_charge: LastCharge | null;
+    last_drive: LastDrive | null;
     /**
      * The newest stored value of each field.
      */
