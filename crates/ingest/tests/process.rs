@@ -407,6 +407,35 @@ fn run_and_stop_with(signal: &str) {
     ] {
         assert!(!messages.contains(&message), "{messages:?}");
     }
+    check_shutdown_times(&process, &messages, step_4);
+    // The lost events: `started` and `stopped`.
+    assert_eq!(process.with_message("flush_incomplete")[0]["events"], 2);
+    assert_eq!(process.with_message("flush_incomplete")[0]["records"], 0);
+    assert!(
+        in_order(&messages, &["shutdown_started", "health_server_stopped"]),
+        "{messages:?}"
+    );
+    assert_eq!(
+        messages[messages.len() - 2..],
+        ["shutdown_complete", "run_failed"]
+    );
+    assert_eq!(
+        process.with_message("run_failed")[0]["error"],
+        "the final flush did not store everything"
+    );
+    let shutdown = process.with_message("shutdown_started");
+    assert_eq!(shutdown[0]["reason"], format!("SIG{signal}"));
+    let kinds: Vec<&str> = process
+        .with_message("ingest_event")
+        .iter()
+        .map(|event| event["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["started", "stopped"]);
+}
+
+/// Checks the times of the shutdown of [`run_and_stop_with`]. `step_4` is
+/// the message of step 4.
+fn check_shutdown_times(process: &Process, messages: &[&str], step_4: &str) {
     // No client stalls and the SUB socket never connected, so steps 1 to 3
     // wait for no bound (each bound is 1 s or more). Step 4 can wait for
     // the kill wait, and the short flush (500 ms) for its bound. The times
@@ -439,29 +468,6 @@ fn run_and_stop_with(signal: &str) {
     assert!(step_4_result < STEP_4_RESULT, "{step_4_result:?}");
     let total = time(after_start("shutdown_complete")).duration_since(time(start));
     assert!(total < jiff::SignedDuration::from_secs(2), "{total:?}");
-    // The lost events: `started` and `stopped`.
-    assert_eq!(process.with_message("flush_incomplete")[0]["events"], 2);
-    assert_eq!(process.with_message("flush_incomplete")[0]["records"], 0);
-    assert!(
-        in_order(&messages, &["shutdown_started", "health_server_stopped"]),
-        "{messages:?}"
-    );
-    assert_eq!(
-        messages[messages.len() - 2..],
-        ["shutdown_complete", "run_failed"]
-    );
-    assert_eq!(
-        process.with_message("run_failed")[0]["error"],
-        "the final flush did not store everything"
-    );
-    let shutdown = process.with_message("shutdown_started");
-    assert_eq!(shutdown[0]["reason"], format!("SIG{signal}"));
-    let kinds: Vec<&str> = process
-        .with_message("ingest_event")
-        .iter()
-        .map(|event| event["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, ["started", "stopped"]);
 }
 
 #[test]
