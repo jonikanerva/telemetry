@@ -479,8 +479,8 @@ at the pin.
 | vite | 8.4.1 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
 | @vitejs/plugin-react | 6.3.1 | `telemetry-web-spa` (dev) | React transform | MIT |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
-| @tanstack/react-router | 1.170.46 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
-| @tanstack/react-query | 5.108.4 | `telemetry-web-spa` | Server state and cache | MIT |
+| @tanstack/react-router | 1.171.0 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
+| @tanstack/react-query | 5.108.5 | `telemetry-web-spa` | Server state and cache | MIT |
 | zod | 4.6.7 | `telemetry-web-api-client` | Executed validation of responses and problem bodies | MIT |
 | @hey-api/openapi-ts | 0.99.0 | `telemetry-web-api-client` (dev) | Generation of the SDK, types, and Zod schemas | MIT |
 | @playwright/test | 1.65.2 | root, `telemetry-web-e2e` | Browser journeys; ships Chromium build 1255 (`browsers.json` of `playwright-core`) | Apache-2.0 |
@@ -710,7 +710,7 @@ PostgreSQL image".
 | pnpm | 12.26.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | `zephyr.proxy.rlwy.net:57438` to container port 4443 | The vehicle's signed config names host `telemetry.calmdonut.com` and port 57438. |
-| Railway container | Kernel `6.12.12+bpo-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
+| Railway container | Kernel `6.18.15+deb13-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
 | DNS | Cloudflare, `telemetry` CNAME, DNS only | A proxied record breaks the vehicle mTLS connection. |
 | DNS of the web service | Cloudflare, `tesla` CNAME to the Railway target and the Railway verification record, DNS only | A proxied record lets Cloudflare read the battery data and the session cookie (`VISION.md`, forbidden data flows). |
 | Ingest TLS certificate | Cloudflare Origin CA, ECC, valid until 22 November 2041 | Variables `TLS_CERT` and `TLS_KEY`. The Origin CA ECC root expires 15 August 2029. |

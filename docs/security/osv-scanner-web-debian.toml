@@ -349,6 +349,16 @@ id = "DEBIAN-CVE-2026-119591"
 effectiveUntil = 2027-01-25
 reason = "Web image, group on disk only: accepted, not affected. No fix in Debian 13 on 2026-11-26. The server does not execute or load this package (W2, W3). See docs/security/image-advisories.md#web-image"
 
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145576"
+effectiveUntil = 2027-01-25
+reason = "Web image, group on disk only: accepted, not affected. No fix in Debian 13 on 2026-12-07. The server does not execute or load this package (W2, W3). See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145577"
+effectiveUntil = 2027-01-25
+reason = "Web image, group on disk only: accepted, not affected. No fix in Debian 13 on 2026-12-07. The server does not execute or load this package (W2, W3). See docs/security/image-advisories.md#web-image"
+
 
 # --- systemd ---
 [[IgnoredVulns]]
