@@ -102,7 +102,7 @@ pub const fn gear(raw: &RawValue<'_>) -> Option<Gear> {
     }
 }
 
-/// The value fields of a drive.
+/// The value fields of a drive and of a charge session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueField {
     /// `Odometer`, number 5, miles.
@@ -111,11 +111,22 @@ pub enum ValueField {
     EnergyRemaining,
     /// `OutsideTemp`, number 86, °C (assumed).
     OutsideTemp,
+    /// `Soc`, number 8, percent of the usable pack: the charge level of
+    /// the battery view. The consumption view does not read it.
+    Soc,
 }
 
 impl ValueField {
     /// Every value field.
-    pub const ALL: [Self; 3] = [Self::Odometer, Self::EnergyRemaining, Self::OutsideTemp];
+    pub const ALL: [Self; 4] = [
+        Self::Odometer,
+        Self::EnergyRemaining,
+        Self::OutsideTemp,
+        Self::Soc,
+    ];
+
+    /// The value fields of the consumption view.
+    pub const DRIVE: [Self; 3] = [Self::Odometer, Self::EnergyRemaining, Self::OutsideTemp];
 
     /// The number of the field in `vehicle_data.proto`.
     #[must_use]
@@ -124,6 +135,7 @@ impl ValueField {
             Self::Odometer => 5,
             Self::EnergyRemaining => 158,
             Self::OutsideTemp => 86,
+            Self::Soc => 8,
         }
     }
 
@@ -424,21 +436,31 @@ pub fn meets_loss(period: Period, to: Timestamp, gaps: &[Gap]) -> bool {
 }
 
 /// The samples of each value field, sorted by time, for lookups by binary
-/// search.
-struct Samples {
-    by_field: [Vec<(Timestamp, f64)>; 3],
+/// search. The drive rule and the charge session rule
+/// (`crate::charge`) share it.
+#[derive(Debug, Clone, Default)]
+pub struct Samples {
+    by_field: [Vec<(Timestamp, f64)>; 4],
+}
+
+const fn index(field: ValueField) -> usize {
+    match field {
+        ValueField::Odometer => 0,
+        ValueField::EnergyRemaining => 1,
+        ValueField::OutsideTemp => 2,
+        ValueField::Soc => 3,
+    }
 }
 
 impl Samples {
-    fn new(samples: &[DriveSample]) -> Self {
-        let mut by_field: [Vec<(Timestamp, f64)>; 3] = Default::default();
+    /// The index of `samples`.
+    #[must_use]
+    pub fn new(samples: &[DriveSample]) -> Self {
+        let mut by_field: [Vec<(Timestamp, f64)>; 4] = Default::default();
         for sample in samples {
-            let index = match sample.field {
-                ValueField::Odometer => 0,
-                ValueField::EnergyRemaining => 1,
-                ValueField::OutsideTemp => 2,
-            };
-            by_field[index].push((sample.at, sample.value));
+            if let Some(values) = by_field.get_mut(index(sample.field)) {
+                values.push((sample.at, sample.value));
+            }
         }
         for values in &mut by_field {
             values.sort_by_key(|(at, _)| *at);
@@ -446,12 +468,8 @@ impl Samples {
         Self { by_field }
     }
 
-    const fn of(&self, field: ValueField) -> &[(Timestamp, f64)] {
-        match field {
-            ValueField::Odometer => self.by_field[0].as_slice(),
-            ValueField::EnergyRemaining => self.by_field[1].as_slice(),
-            ValueField::OutsideTemp => self.by_field[2].as_slice(),
-        }
+    fn of(&self, field: ValueField) -> &[(Timestamp, f64)] {
+        self.by_field.get(index(field)).map_or(&[], Vec::as_slice)
     }
 
     /// The samples of `field` in `[from, to]`.
@@ -462,8 +480,15 @@ impl Samples {
         values.get(low..high).unwrap_or(&[])
     }
 
-    /// The start and end values of `field` (the rule of the module).
-    fn change(&self, field: ValueField, start: Timestamp, end: Timestamp) -> Option<(f64, f64)> {
+    /// The start and end values of `field` for a period from `start` to
+    /// `end` (the rule of the module).
+    #[must_use]
+    pub fn change(
+        &self,
+        field: ValueField,
+        start: Timestamp,
+        end: Timestamp,
+    ) -> Option<(f64, f64)> {
         let from = lookback_start(start);
         let last = self.between(field, from, end).last()?;
         if let Some(first) = self.between(field, from, start).last() {
@@ -475,8 +500,31 @@ impl Samples {
         (first.0 != last.0).then_some((first.1, last.1))
     }
 
+    /// The value of `field` at `start`: the newest sample at or before
+    /// `start`, at most [`LOOKBACK`] before it. No sample inside the
+    /// period can replace it, because the period has no end yet.
+    #[must_use]
+    pub fn start_value(&self, field: ValueField, start: Timestamp) -> Option<f64> {
+        self.between(field, lookback_start(start), start)
+            .last()
+            .map(|(_, value)| *value)
+    }
+
+    /// The value of `field` at `end`: the newest sample after `start` and
+    /// at or before `end`. A sample at or before `start` is never an end
+    /// value, so a period without a sample inside it has no end value.
+    #[must_use]
+    pub fn end_value(&self, field: ValueField, start: Timestamp, end: Timestamp) -> Option<f64> {
+        self.between(field, start, end)
+            .iter()
+            .rev()
+            .find(|(at, _)| *at > start)
+            .map(|(_, value)| *value)
+    }
+
     /// The values of one drive.
-    fn drive(&self, period: Period) -> Drive {
+    #[must_use]
+    pub fn drive(&self, period: Period) -> Drive {
         let Some(end) = period.end else {
             return Drive {
                 start: period.start,

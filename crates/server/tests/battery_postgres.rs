@@ -1626,7 +1626,14 @@ async fn the_snapshot_read_gives_the_newest_row_of_each_allowlisted_field() {
             Some(65)
         );
 
-        let view = derive_view(rows.now, rows.vehicles, rows.connectivity, &rows.signals).unwrap();
+        let view = derive_view(
+            rows.now,
+            rows.vehicles,
+            rows.connectivity,
+            &rows.signals,
+            &rows.history,
+        )
+        .unwrap();
         let value = |field: F| view.reading(field).map(|reading| reading.value.clone());
         let version = view.reading(F::Version).unwrap();
         assert_eq!(version.created_at, at("2026-11-27T11:00:00Z"));
@@ -1739,4 +1746,230 @@ async fn an_unreachable_database_gives_no_empty_snapshot() {
     let source = PostgresSource::with_clock(options, Arc::new(|| at(NOW)));
     let error = source.snapshot_rows(None).await.unwrap_err();
     assert!(matches!(error, SourceError::Unavailable(_)), "{error:?}");
+}
+
+/// The history of the summaries through the reference rules: every row of
+/// `rows`, as the fake source of the test server gives it. The rules read
+/// only the rows of the windows that the SQL selects.
+fn reference_history(
+    rows: &Rows,
+    window: Window,
+) -> telemetry_web_domain::snapshot::summary::History {
+    use telemetry_web_domain::charge::{
+        DETAILED_CHARGE_STATE_FIELD, MAX_CHARGE_ROWS, charge_input, charge_state,
+    };
+    use telemetry_web_domain::consumption::{
+        GEAR_FIELD, MAX_GEAR_ROWS, SampleInput, ValueField, gear, gear_input, sample,
+    };
+    fn split<T: Copy>(
+        rows: &Rows,
+        window: Window,
+        field: i32,
+        reading: impl Fn(&RawValue<'_>) -> Option<T>,
+    ) -> (Option<T>, Vec<(Timestamp, T)>) {
+        let mut all: Vec<_> = rows
+            .signals
+            .iter()
+            .filter(|s| s.field == field && s.created_at < window.to())
+            .filter_map(|s| reading(&s.raw().value).map(|r| (s.created_at, r)))
+            .collect();
+        all.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let before = all
+            .iter()
+            .find(|(at, _)| *at < window.from())
+            .map(|(_, r)| *r);
+        (
+            before,
+            all.into_iter()
+                .filter(|(at, _)| window.contains(*at))
+                .collect(),
+        )
+    }
+    let (before, newest_first) = split(rows, window, GEAR_FIELD, gear);
+    let gears = gear_input(before, newest_first, MAX_GEAR_ROWS);
+    let (before, newest_first) = split(rows, window, DETAILED_CHARGE_STATE_FIELD, charge_state);
+    let charges = charge_input(before, newest_first, MAX_CHARGE_ROWS);
+    let samples = SampleInput {
+        samples: rows
+            .signals
+            .iter()
+            .filter_map(|s| {
+                sample(
+                    ValueField::from_number(s.field)?,
+                    s.created_at,
+                    &s.raw().value,
+                )
+            })
+            .collect(),
+        cut_at: None,
+    };
+    telemetry_web_domain::snapshot::summary::History {
+        window,
+        gears,
+        charges,
+        drive_samples: samples.clone(),
+        charge_samples: samples,
+        events: select_events(&window, &rows.events),
+    }
+}
+
+/// Charge state, Gear, and value rows of the summary tests. The range of
+/// the summaries is the 720 hours before NOW: from 2026-10-28T12:00Z.
+fn summary_rows() -> Rows {
+    let signals = vec![
+        // Before the range: Disconnected, so nothing is open at its start.
+        row(179, "2026-10-28T11:00:00Z", 32, 1.0),
+        // Session 1 in the range.
+        row(179, "2026-11-20T22:00:00Z", 32, 4.0),
+        row(179, "2026-11-20T23:00:00Z", 32, 5.0),
+        // A drive divides the sessions.
+        row(10, "2026-11-25T08:00:00Z", 9, 5.0),
+        row(10, "2026-11-25T08:30:00Z", 9, 2.0),
+        row(5, "2026-11-25T07:59:00Z", 5, 1000.0),
+        row(5, "2026-11-25T08:30:00Z", 5, 1012.5),
+        row(158, "2026-11-25T07:59:00Z", 5, 60.0),
+        row(158, "2026-11-25T08:30:00Z", 5, 57.0),
+        row(8, "2026-11-25T07:59:00Z", 5, 80.0),
+        row(8, "2026-11-25T08:29:00Z", 5, 76.0),
+        row(86, "2026-11-25T08:10:00Z", 5, -2.0),
+        // Session 2: Starting, Charging, Stopped, Charging, Complete.
+        row(179, "2026-11-26T21:59:30Z", 32, 3.0),
+        row(179, "2026-11-26T22:00:00Z", 32, 4.0),
+        // No reading: Unknown, the invalid marker, and the other enum.
+        row(179, "2026-11-26T22:30:00Z", 32, 0.0),
+        row(179, "2026-11-26T22:31:00Z", 10, 0.0),
+        row(179, "2026-11-26T22:32:00Z", 8, 6.0),
+        row(179, "2026-11-26T23:00:00Z", 32, 6.0),
+        row(179, "2026-11-27T01:00:00Z", 32, 4.0),
+        row(179, "2026-11-27T02:00:00Z", 32, 5.0),
+        // The values of session 2: the newest at or before the start, the
+        // newest at the end; one after the end and one before the
+        // lookback do not count. A text row is a usable value.
+        row(8, "2026-11-26T20:59:59Z", 5, 10.0),
+        row(8, "2026-11-26T21:58:00Z", 5, 50.0),
+        row(158, "2026-11-26T21:58:00Z", 1, 37.5),
+        row(8, "2026-11-27T01:59:00Z", 5, 80.0),
+        row(158, "2026-11-27T02:00:00Z", 5, 60.0),
+        row(158, "2026-11-27T02:00:00.000001Z", 5, 99.0),
+    ];
+    Rows {
+        vehicles: 1,
+        signals,
+        ..Rows::default()
+    }
+}
+
+/// The SQL of the summaries selects, as the web role, the rows of the
+/// reference rules of `telemetry_web_domain::snapshot::summary`, and the
+/// summaries have the hand-written values.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_snapshot_summaries_equal_the_reference_rules() {
+    use telemetry_web_domain::charge::SessionEnd;
+    use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, derive_summaries};
+    with_rows(
+        &summary_rows(),
+        async move |mut conn: PgConnection, rows: Rows| {
+            let read = read_rows(&mut conn, at(NOW)).await.unwrap();
+            let window = Window::ending_at(HISTORY_RANGE, at(NOW)).unwrap();
+            assert_eq!(read.history.window, window);
+            assert_eq!(read.history.gears, reference_history(&rows, window).gears);
+            assert_eq!(
+                read.history.charges,
+                reference_history(&rows, window).charges
+            );
+            // Only the rows of the two windows: the drive window holds 7 value
+            // rows, the session window 4.
+            assert_eq!(read.history.drive_samples.samples.len(), 7);
+            assert_eq!(read.history.charge_samples.samples.len(), 4);
+            let summaries = derive_summaries(&read.history).unwrap();
+            assert_eq!(
+                summaries,
+                derive_summaries(&reference_history(&rows, window)).unwrap()
+            );
+            let drive = summaries.last_drive.unwrap();
+            assert_eq!(drive.drive.start, at("2026-11-25T08:00:00Z"));
+            assert_eq!(drive.drive.distance_mi, Some(12.5));
+            assert_eq!(drive.drive.energy_kwh, Some(3.0));
+            assert_eq!(drive.drive.mean_outside_temp_c, Some(-2.0));
+            assert_eq!((drive.soc_start, drive.soc_end), (Some(80.0), Some(76.0)));
+            let charge = summaries.last_charge.unwrap();
+            assert_eq!(charge.start, at("2026-11-26T22:00:00Z"));
+            assert_eq!(charge.end, SessionEnd::Ended(at("2026-11-27T02:00:00Z")));
+            assert_eq!((charge.soc_start, charge.soc_end), (Some(50.0), Some(80.0)));
+            assert_eq!(charge.energy_added_kwh, Some(22.5));
+            assert!(!charge.data_loss);
+        },
+    )
+    .await;
+}
+
+/// A session in progress reads only its start window, and a recorded loss
+/// inside it marks it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_charge_in_progress_reads_its_start_values_and_marks_a_loss() {
+    use telemetry_web_domain::charge::SessionEnd;
+    use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, derive_summaries};
+    let mut rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-11-27T10:00:00Z", 32, 4.0),
+            row(8, "2026-11-27T09:59:00Z", 5, 40.0),
+            row(158, "2026-11-27T09:59:00Z", 5, 30.0),
+            row(8, "2026-11-27T11:00:00Z", 5, 60.0),
+        ],
+        ..Rows::default()
+    };
+    rows.events.push(EventRow {
+        run_id: R1,
+        occurred_at: at("2026-11-27T10:40:00Z"),
+        kind: EventKind::RecordsDropped,
+        reason: Some("queue_full".to_owned()),
+        dropped_count: Some(3),
+        first_received_at: Some(at("2026-11-27T10:30:00Z")),
+        last_received_at: Some(at("2026-11-27T10:31:00Z")),
+    });
+    with_rows(&rows, async move |mut conn: PgConnection, rows: Rows| {
+        let read = read_rows(&mut conn, at(NOW)).await.unwrap();
+        let window = Window::ending_at(HISTORY_RANGE, at(NOW)).unwrap();
+        assert_eq!(read.history.charge_samples.samples.len(), 2);
+        let summaries = derive_summaries(&read.history).unwrap();
+        assert_eq!(
+            summaries,
+            derive_summaries(&reference_history(&rows, window)).unwrap()
+        );
+        assert_eq!(summaries.last_drive, None);
+        let charge = summaries.last_charge.unwrap();
+        assert_eq!(charge.end, SessionEnd::InProgress);
+        assert_eq!((charge.soc_start, charge.soc_end), (Some(40.0), None));
+        assert_eq!(charge.energy_added_kwh, None);
+        assert!(charge.data_loss);
+    })
+    .await;
+}
+
+/// Without rows of the summaries, the read gives an empty history; a
+/// connection open at the range start leaves out its session.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_history_rows_give_no_summary() {
+    use telemetry_web_domain::snapshot::summary::{Summaries, derive_summaries};
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-10-28T11:00:00Z", 32, 5.0),
+            row(179, "2026-11-26T22:00:00Z", 32, 4.0),
+            row(179, "2026-11-26T23:00:00Z", 32, 5.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let read = read_rows(&mut conn, at(NOW)).await.unwrap();
+        assert_eq!(read.history.charges.readings.len(), 2);
+        assert_eq!(
+            derive_summaries(&read.history).unwrap(),
+            Summaries::default()
+        );
+        assert_eq!(read.history.charge_samples.samples.len(), 0);
+        assert_eq!(read.history.drive_samples.samples.len(), 0);
+    })
+    .await;
 }

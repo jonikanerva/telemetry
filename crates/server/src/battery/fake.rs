@@ -16,7 +16,8 @@
 //! - `signals`: `vehicle_id`, `field` (8 `Soc`, 158 `EnergyRemaining`,
 //!   263 `NominalFullPackEnergyKwh`, 86 `OutsideTemp`; the consumption
 //!   view also reads 10 `Gear` and 5 `Odometer`, and the snapshot the
-//!   fields of its allowlist; other fields are ignored), `created_at`,
+//!   fields of its allowlist and, for its summaries, also 179
+//!   `DetailedChargeState`; other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
@@ -178,10 +179,10 @@ impl ConsumptionSource for FakeSource {
 impl SnapshotSource for FakeSource {
     fn snapshot_rows<'a>(&'a self, scenario: Option<&'a str>) -> RowsFuture<'a> {
         Box::pin(async move {
-            // The range key does not matter: the snapshot reads the rows
-            // before `now` of the scenario.
+            // The range of the summaries; the signals are the rows before
+            // `now` of the scenario.
             let request = SourceRequest {
-                key: telemetry_web_domain::battery::RangeKey::Day,
+                key: telemetry_web_domain::snapshot::summary::HISTORY_RANGE,
                 scenario: scenario.map(str::to_owned),
             };
             let scenario = self.scenario(&request).await?;
@@ -470,25 +471,20 @@ fn consumption_snapshot(
             .iter()
             .filter(move |signal| signal.vehicle_id == vehicle_id)
     };
-    let mut readings: Vec<_> = of_vehicle()
-        .filter(|signal| signal.field == GEAR_FIELD && signal.created_at.timestamp() < window.to())
-        .filter_map(|signal| gear(&raw(signal)).map(|g| (signal.created_at.timestamp(), g)))
-        .collect();
-    readings.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    let before = readings
-        .iter()
-        .find(|(at, _)| *at < window.from())
-        .map(|(_, g)| *g);
-    let mut in_range: Vec<_> = readings
-        .into_iter()
-        .filter(|(at, _)| window.contains(*at))
-        .collect();
-    in_range.truncate(MAX_GEAR_ROWS + 1);
+    let (before, in_range) = readings(
+        scenario,
+        vehicle_id,
+        &window,
+        GEAR_FIELD,
+        gear,
+        MAX_GEAR_ROWS,
+    );
     let gears = gear_input(before, in_range, MAX_GEAR_ROWS);
     let windows = sample_windows(&periods(&gears));
     let mut rows: Vec<_> = of_vehicle()
         .filter_map(|signal| {
-            let field = ValueField::from_number(signal.field)?;
+            let field = ValueField::from_number(signal.field)
+                .filter(|field| ValueField::DRIVE.contains(field))?;
             let at = signal.created_at.timestamp();
             windows
                 .iter()
@@ -509,6 +505,101 @@ fn consumption_snapshot(
     })
 }
 
+/// The newest reading before a window and the readings of the window.
+type ReadingsOf<T> = (Option<T>, Vec<(jiff::Timestamp, T)>);
+
+/// The readings of `field` before the window end, through the rule
+/// `reading`: the newest reading before the window, and the readings of
+/// the window, newest first, at most `max + 1`, as the SQL selects them.
+fn readings<T: Copy>(
+    scenario: &Scenario,
+    vehicle_id: i16,
+    window: &Window,
+    field: i32,
+    reading: impl Fn(&RawValue<'_>) -> Option<T>,
+    max: usize,
+) -> ReadingsOf<T> {
+    let mut all: Vec<_> = scenario
+        .signals
+        .iter()
+        .filter(|signal| {
+            signal.vehicle_id == vehicle_id
+                && signal.field == field
+                && signal.created_at.timestamp() < window.to()
+        })
+        .filter_map(|signal| reading(&raw(signal)).map(|r| (signal.created_at.timestamp(), r)))
+        .collect();
+    all.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let before = all
+        .iter()
+        .find(|(at, _)| *at < window.from())
+        .map(|(_, r)| *r);
+    let mut in_range: Vec<_> = all
+        .into_iter()
+        .filter(|(at, _)| window.contains(*at))
+        .collect();
+    in_range.truncate(max + 1);
+    (before, in_range)
+}
+
+/// The rows of the summaries of a scenario, through the rules of
+/// `telemetry_web_domain::snapshot::summary`. The value rows are every
+/// usable row of the value fields: the rules read only the rows of the
+/// windows that the SQL selects.
+fn history(
+    scenario: &Scenario,
+    vehicle_id: i16,
+    window: Window,
+    events: telemetry_web_domain::battery::EventSnapshot,
+) -> telemetry_web_domain::snapshot::summary::History {
+    use telemetry_web_domain::charge::{
+        DETAILED_CHARGE_STATE_FIELD, MAX_CHARGE_ROWS, charge_input, charge_state,
+    };
+    use telemetry_web_domain::consumption::{
+        DriveSample, GEAR_FIELD, MAX_GEAR_ROWS, SampleInput, ValueField, gear, gear_input, sample,
+    };
+    let (before, in_range) = readings(
+        scenario,
+        vehicle_id,
+        &window,
+        GEAR_FIELD,
+        gear,
+        MAX_GEAR_ROWS,
+    );
+    let gears = gear_input(before, in_range, MAX_GEAR_ROWS);
+    let (before, in_range) = readings(
+        scenario,
+        vehicle_id,
+        &window,
+        DETAILED_CHARGE_STATE_FIELD,
+        charge_state,
+        MAX_CHARGE_ROWS,
+    );
+    let charges = charge_input(before, in_range, MAX_CHARGE_ROWS);
+    let samples: Vec<DriveSample> = scenario
+        .signals
+        .iter()
+        .filter(|signal| signal.vehicle_id == vehicle_id)
+        .filter_map(|signal| {
+            let field = ValueField::from_number(signal.field)?;
+            let at = signal.created_at.timestamp();
+            sample(field, at, &raw(signal))
+        })
+        .collect();
+    let input = SampleInput {
+        samples,
+        cut_at: None,
+    };
+    telemetry_web_domain::snapshot::summary::History {
+        window,
+        gears,
+        charges,
+        drive_samples: input.clone(),
+        charge_samples: input,
+        events,
+    }
+}
+
 /// The snapshot rows of a scenario: every signal of the vehicle. The
 /// rules of `telemetry_web_domain::snapshot` choose the newest row of each
 /// field before `now`, as the SQL of `crate::snapshot::postgres` does.
@@ -516,9 +607,18 @@ fn snapshot_rows(
     scenario: &Scenario,
     request: &SourceRequest,
 ) -> Result<crate::snapshot::Rows, &'static str> {
-    // The vehicles and the connectivity row: the battery snapshot of the
-    // scenario, which also checks the rows.
+    // The vehicles, the connectivity row, and the losses of the range of
+    // the summaries: the battery snapshot of the scenario, which also
+    // checks the rows.
     let battery = snapshot(scenario, request)?;
+    let history = match battery.vehicles {
+        VehicleCount::One(vehicle_id) => {
+            history(scenario, vehicle_id, battery.window, battery.events.clone())
+        }
+        VehicleCount::None | VehicleCount::Many => {
+            telemetry_web_domain::snapshot::summary::History::empty(battery.window)
+        }
+    };
     let signals = match battery.vehicles {
         VehicleCount::One(vehicle_id) => scenario
             .signals
@@ -543,6 +643,7 @@ fn snapshot_rows(
         vehicles: battery.vehicles,
         connectivity: battery.connectivity,
         signals,
+        history,
     })
 }
 

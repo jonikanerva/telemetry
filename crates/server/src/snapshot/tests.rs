@@ -14,7 +14,12 @@ use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
 use axum::http::{Request, StatusCode};
 use jiff::Timestamp;
 use serde_json::{Value, json};
-use telemetry_web_domain::battery::{ConnectivityRow, VehicleCount};
+use telemetry_web_domain::battery::{ConnectivityRow, VehicleCount, Window};
+use telemetry_web_domain::charge::{ChargeBefore, ChargeInput, ChargeState};
+use telemetry_web_domain::consumption::{
+    Before, DriveSample, Gear, GearInput, SampleInput, ValueField,
+};
+use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, History};
 use telemetry_web_domain::snapshot::{JsonScalar, SnapshotField, StoredRow};
 use tower::ServiceExt;
 
@@ -192,6 +197,66 @@ pub(crate) fn full_rows() -> Vec<StoredRow> {
     rows
 }
 
+/// A history without rows: no summary.
+pub(crate) fn no_history() -> History {
+    History::empty(Window::ending_at(HISTORY_RANGE, at(NOW)).unwrap())
+}
+
+fn sample(field: ValueField, time: &str, value: f64) -> DriveSample {
+    DriveSample {
+        field,
+        at: at(time),
+        value,
+    }
+}
+
+/// A history with an ended drive (12.5 miles, 3 kWh) and a charge
+/// session with an interruption: Charging 01:00 to 02:00, Stopped, then
+/// Charging 03:00 to 04:00.
+fn full_history() -> History {
+    let samples = |rows: Vec<DriveSample>| SampleInput {
+        samples: rows,
+        cut_at: None,
+    };
+    History {
+        gears: GearInput {
+            before: Before::Reading(Gear::Park),
+            readings: vec![
+                (at("2026-12-05T17:00:00Z"), Gear::Moving),
+                (at("2026-12-05T17:30:00Z"), Gear::Park),
+            ],
+            truncated: false,
+        },
+        charges: ChargeInput {
+            before: ChargeBefore::Reading(ChargeState::Disconnected),
+            readings: vec![
+                (at("2026-12-06T00:59:30Z"), ChargeState::Starting),
+                (at("2026-12-06T01:00:00Z"), ChargeState::Charging),
+                (at("2026-12-06T02:00:00Z"), ChargeState::Stopped),
+                (at("2026-12-06T03:00:00Z"), ChargeState::Charging),
+                (at("2026-12-06T04:00:00Z"), ChargeState::Complete),
+            ],
+            truncated: false,
+        },
+        drive_samples: samples(vec![
+            sample(ValueField::Odometer, "2026-12-05T16:59:00Z", 1000.0),
+            sample(ValueField::Odometer, "2026-12-05T17:30:00Z", 1012.5),
+            sample(ValueField::EnergyRemaining, "2026-12-05T16:59:00Z", 60.0),
+            sample(ValueField::EnergyRemaining, "2026-12-05T17:30:00Z", 57.0),
+            sample(ValueField::OutsideTemp, "2026-12-05T17:10:00Z", -4.5),
+            sample(ValueField::Soc, "2026-12-05T16:59:00Z", 80.0),
+            sample(ValueField::Soc, "2026-12-05T17:30:00Z", 76.0),
+        ]),
+        charge_samples: samples(vec![
+            sample(ValueField::Soc, "2026-12-06T00:58:00Z", 50.0),
+            sample(ValueField::EnergyRemaining, "2026-12-06T00:58:00Z", 37.5),
+            sample(ValueField::Soc, "2026-12-06T03:59:00Z", 80.0),
+            sample(ValueField::EnergyRemaining, "2026-12-06T03:59:30Z", 60.0),
+        ]),
+        ..no_history()
+    }
+}
+
 pub(crate) fn one_vehicle(signals: Vec<StoredRow>) -> Rows {
     Rows {
         now: at(NOW),
@@ -202,6 +267,7 @@ pub(crate) fn one_vehicle(signals: Vec<StoredRow>) -> Rows {
             status: 1,
         }),
         signals,
+        history: no_history(),
     }
 }
 
@@ -291,7 +357,11 @@ async fn snapshot(rows: Rows) -> Value {
 
 #[tokio::test]
 async fn a_full_snapshot_has_every_field_with_its_times_and_stays_below_10_kb() {
-    let answer = get_with_session(Fixed::new(vec![Ok(one_vehicle(full_rows()))])).await;
+    let rows = Rows {
+        history: full_history(),
+        ..one_vehicle(full_rows())
+    };
+    let answer = get_with_session(Fixed::new(vec![Ok(rows)])).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     eprintln!("full snapshot: {} bytes", answer.bytes);
     assert!(answer.bytes < 10 * 1024, "{} bytes", answer.bytes);
@@ -424,7 +494,13 @@ async fn the_snapshot_holds_no_coordinates() {
         stored(SnapshotField::LocatedAtHome, "2026-12-06T11:00:00Z", 7),
         boolean(SnapshotField::LocatedAtWork, false),
     ];
-    let body = snapshot(one_vehicle(rows)).await;
+    let body = snapshot(Rows {
+        history: full_history(),
+        ..one_vehicle(rows)
+    })
+    .await;
+    assert!(body["last_drive"].is_object());
+    assert!(body["last_charge"].is_object());
     assert_eq!(
         body["signals"]["LocatedAtHome"]["value"],
         json!({"kind": "not_shown", "reason": "location"})
@@ -491,8 +567,11 @@ async fn no_vehicle_is_a_snapshot_of_nulls() {
         vehicles: VehicleCount::None,
         connectivity: None,
         signals: Vec::new(),
+        history: full_history(),
     })
     .await;
+    assert_eq!(body["last_drive"], Value::Null);
+    assert_eq!(body["last_charge"], Value::Null);
     assert_eq!(
         body["vehicle"],
         json!({"connection": {"state": "none"}, "last_received_at": null, "freshness": null})
@@ -552,4 +631,74 @@ async fn a_request_without_a_session_gets_401_and_never_reads() {
     assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
     assert_eq!(answer.body["code"], "unauthenticated");
     assert_eq!(source.calls.load(Ordering::SeqCst), 0);
+}
+
+/// The summaries: the last drive in km with the `Soc` at both ends, and
+/// the last charge session over its interruption, from the first Charging
+/// to the end of the last interval.
+#[tokio::test]
+async fn the_summaries_of_the_last_drive_and_the_last_charge() {
+    let body = snapshot(Rows {
+        history: full_history(),
+        ..one_vehicle(Vec::new())
+    })
+    .await;
+    let drive = &body["last_drive"];
+    assert_eq!(drive["start"], "2026-12-05T17:00:00Z");
+    assert_eq!(drive["state"], "ended");
+    assert_eq!(drive["end"], "2026-12-05T17:30:00Z");
+    assert_eq!(drive["duration_seconds"], 1800);
+    let km = drive["distance_km"].as_f64().unwrap();
+    assert!((km - 20.1168).abs() < 1e-9, "{km}");
+    assert_eq!(drive["energy_used_kwh"], 3.0);
+    let wh_per_km = drive["consumption_wh_per_km"].as_f64().unwrap();
+    assert!((wh_per_km - 3000.0 / 20.1168).abs() < 1e-9, "{wh_per_km}");
+    assert_eq!(drive["soc_start_percent"], 80.0);
+    assert_eq!(drive["soc_end_percent"], 76.0);
+    assert_eq!(drive["mean_outside_temp_celsius"], -4.5);
+    assert_eq!(drive["data_loss"], false);
+    assert_eq!(
+        body["last_charge"],
+        json!({
+            "start": "2026-12-06T01:00:00Z",
+            "state": "ended",
+            "end": "2026-12-06T04:00:00Z",
+            "duration_seconds": 10800,
+            "energy_added_kwh": 22.5,
+            "soc_start_percent": 50.0,
+            "soc_end_percent": 80.0,
+            "data_loss": false,
+        })
+    );
+}
+
+/// A session in progress has its start values only; a missing summary is
+/// null, never a summary of zeros.
+#[tokio::test]
+async fn a_charge_in_progress_has_no_end_values_and_no_history_is_null() {
+    let mut history = full_history();
+    history.charges.readings.truncate(4);
+    history.gears.readings.clear();
+    let body = snapshot(Rows {
+        history,
+        ..one_vehicle(Vec::new())
+    })
+    .await;
+    assert_eq!(body["last_drive"], Value::Null);
+    assert_eq!(
+        body["last_charge"],
+        json!({
+            "start": "2026-12-06T01:00:00Z",
+            "state": "in_progress",
+            "end": null,
+            "duration_seconds": null,
+            "energy_added_kwh": null,
+            "soc_start_percent": 50.0,
+            "soc_end_percent": null,
+            "data_loss": false,
+        })
+    );
+    let empty = snapshot(one_vehicle(Vec::new())).await;
+    assert_eq!(empty["last_drive"], Value::Null);
+    assert_eq!(empty["last_charge"], Value::Null);
 }

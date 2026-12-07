@@ -16,10 +16,18 @@
 //! The type of a value comes from the stored row, so `value.kind` tells
 //! the form. Compatibility: within `/api/v1` a change only adds object
 //! keys; a new `kind` or `reason` is a contract change.
+//!
+//! `last_drive` and `last_charge` summarize the last drive and the last
+//! charge session of the 720 hours before `generated_at`, on the vehicle
+//! clock. Each value has its unit in its key. A null value is unknown,
+//! never 0.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use telemetry_web_domain::charge::{ChargeSummary, SessionEnd};
+use telemetry_web_domain::consumption::MILE_IN_KM;
+use telemetry_web_domain::snapshot::summary::DriveSummary;
 use telemetry_web_domain::snapshot::{
     MAX_SAFE_INT, MAX_TEXT_BYTES, NotShownReason as DomainReason, Reading, SnapshotField,
     Value as DomainValue, View,
@@ -39,6 +47,101 @@ pub struct VehicleSnapshot {
     pub vehicle: Vehicle,
     /// The newest stored value of each field.
     pub signals: Box<SnapshotSignals>,
+    /// The last drive that starts in the 720 hours before `generated_at`,
+    /// or null without one. A drive is from the first R, N, or D after a
+    /// P to the next P.
+    #[schema(required = true)]
+    pub last_drive: Option<LastDrive>,
+    /// The last charge session that starts in the 720 hours before
+    /// `generated_at`, or null without one.
+    #[schema(required = true)]
+    pub last_charge: Option<LastCharge>,
+}
+
+/// Whether a drive or a charge session has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PeriodState {
+    /// The period has ended; `end` holds its end.
+    Ended,
+    /// The period has no end yet; only the start values exist.
+    InProgress,
+    /// A charge session ended, but a lost reading hides its end: a drive
+    /// started while the car still reported charging.
+    EndUnknown,
+}
+
+/// The last drive. Times are on the vehicle clock.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ToSchema)]
+pub struct LastDrive {
+    /// The first R, N, or D.
+    pub start: Instant,
+    /// `ended` or `in_progress`. A drive in progress has only `start`.
+    pub state: PeriodState,
+    /// The P that ends the drive, or null while it is in progress.
+    #[schema(required = true)]
+    pub end: Option<Instant>,
+    /// The duration in seconds.
+    #[schema(required = true, minimum = 0, maximum = 4_294_967_295_u64)]
+    pub duration_seconds: Option<u32>,
+    /// The distance in km: the last minus the first Odometer, which the
+    /// vehicle sends in miles.
+    #[schema(required = true)]
+    pub distance_km: Option<f64>,
+    /// The energy used in kWh: the first minus the last
+    /// `EnergyRemaining`. Negative when the battery gained energy.
+    #[schema(required = true)]
+    pub energy_used_kwh: Option<f64>,
+    /// The consumption in Wh/km; only for a distance of at least 1 km.
+    #[schema(required = true)]
+    pub consumption_wh_per_km: Option<f64>,
+    /// The charge level (`Soc`) at the start, percent of the usable pack.
+    #[schema(required = true)]
+    pub soc_start_percent: Option<f64>,
+    /// The charge level (`Soc`) at the end, percent of the usable pack.
+    #[schema(required = true)]
+    pub soc_end_percent: Option<f64>,
+    /// The mean of the `OutsideTemp` samples in the drive, °C (assumed:
+    /// Tesla states no unit).
+    #[schema(required = true)]
+    pub mean_outside_temp_celsius: Option<f64>,
+    /// The distance divided by the duration, km/h.
+    #[schema(required = true)]
+    pub mean_speed_kmh: Option<f64>,
+    /// True when a recorded loss of the ingest service meets the time span
+    /// of the drive: the values can be wrong.
+    pub data_loss: bool,
+}
+
+/// The last charge session: the charging intervals of one plug-in
+/// connection. A drive or a `Disconnected` state ends the connection.
+/// Times are on the vehicle clock.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ToSchema)]
+pub struct LastCharge {
+    /// The first `Charging` state of the session.
+    pub start: Instant,
+    /// `ended`, `in_progress`, or `end_unknown`. Only an ended session
+    /// has `end` and the end values.
+    pub state: PeriodState,
+    /// The end of the last charging interval of the session.
+    #[schema(required = true)]
+    pub end: Option<Instant>,
+    /// The duration in seconds, pauses included.
+    #[schema(required = true, minimum = 0, maximum = 4_294_967_295_u64)]
+    pub duration_seconds: Option<u32>,
+    /// The energy added in kWh: the end minus the start
+    /// `EnergyRemaining`. Negative when the battery lost energy.
+    #[schema(required = true)]
+    pub energy_added_kwh: Option<f64>,
+    /// The charge level (`Soc`) at the start, percent of the usable pack.
+    #[schema(required = true)]
+    pub soc_start_percent: Option<f64>,
+    /// The charge level (`Soc`) at the end, percent of the usable pack.
+    #[schema(required = true)]
+    pub soc_end_percent: Option<f64>,
+    /// True when a recorded loss of the ingest service meets the time span
+    /// of the session: the values can be wrong.
+    pub data_loss: bool,
 }
 
 /// The connection and the freshness of the data (ADR 0013, decisions 2
@@ -297,6 +400,69 @@ pub fn snapshot(view: &View) -> Result<VehicleSnapshot, MapError> {
             freshness: view.freshness.map(freshness),
         },
         signals: Box::new(SnapshotSignals::from_view(view)?),
+        last_drive: view
+            .summaries
+            .last_drive
+            .as_ref()
+            .map(last_drive)
+            .transpose()?,
+        last_charge: view
+            .summaries
+            .last_charge
+            .as_ref()
+            .map(last_charge)
+            .transpose()?,
+    })
+}
+
+fn seconds(duration: Option<jiff::SignedDuration>) -> Result<Option<u32>, MapError> {
+    duration
+        .map(|d| u32::try_from(d.as_secs()).map_err(|_| MapError))
+        .transpose()
+}
+
+/// A finite number, or `None` for a value that JSON cannot hold.
+fn finite(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite())
+}
+
+fn last_drive(summary: &DriveSummary) -> Result<LastDrive, MapError> {
+    let drive = &summary.drive;
+    Ok(LastDrive {
+        start: instant(drive.start)?,
+        state: if drive.end.is_some() {
+            PeriodState::Ended
+        } else {
+            PeriodState::InProgress
+        },
+        end: drive.end.map(instant).transpose()?,
+        duration_seconds: seconds(drive.duration)?,
+        distance_km: finite(drive.distance_mi.map(|mi| mi * MILE_IN_KM)),
+        energy_used_kwh: finite(drive.energy_kwh),
+        consumption_wh_per_km: finite(drive.wh_per_km),
+        soc_start_percent: finite(summary.soc_start),
+        soc_end_percent: finite(summary.soc_end),
+        mean_outside_temp_celsius: finite(drive.mean_outside_temp_c),
+        mean_speed_kmh: finite(drive.mean_speed_kmh),
+        data_loss: drive.data_loss,
+    })
+}
+
+fn last_charge(summary: &ChargeSummary) -> Result<LastCharge, MapError> {
+    let (state, end) = match summary.end {
+        SessionEnd::Ended(end) => (PeriodState::Ended, Some(instant(end)?)),
+        SessionEnd::InProgress => (PeriodState::InProgress, None),
+        SessionEnd::Unknown => (PeriodState::EndUnknown, None),
+    };
+    Ok(LastCharge {
+        start: instant(summary.start)?,
+        state,
+        end,
+        duration_seconds: seconds(summary.duration)?,
+        energy_added_kwh: finite(summary.energy_added_kwh),
+        soc_start_percent: finite(summary.soc_start),
+        soc_end_percent: finite(summary.soc_end),
+        data_loss: summary.data_loss,
     })
 }
 

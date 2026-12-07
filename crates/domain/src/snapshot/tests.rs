@@ -59,8 +59,24 @@ fn json_row(field: SnapshotField, value_type: i16, object: &[(&str, JsonScalar)]
     }
 }
 
+/// A history without rows: the summaries are absent.
+fn history() -> summary::History {
+    summary::History::empty(
+        crate::battery::Window::ending_at(summary::HISTORY_RANGE, at(NOW)).unwrap(),
+    )
+}
+
+fn derive(
+    now: Timestamp,
+    vehicles: VehicleCount,
+    connectivity: Option<ConnectivityRow>,
+    rows: &[StoredRow],
+) -> Result<View, ContractViolation> {
+    derive_view(now, vehicles, connectivity, rows, &history())
+}
+
 fn view(rows: &[StoredRow]) -> View {
-    derive_view(at(NOW), VehicleCount::One(1), None, rows).unwrap()
+    derive(at(NOW), VehicleCount::One(1), None, rows).unwrap()
 }
 
 /// Each allowlisted field is a field of the vendored proto with the same
@@ -559,7 +575,7 @@ fn the_connection_and_the_freshness_follow_the_battery_rules() {
         float(SnapshotField::Soc, "2026-12-06T11:40:00Z", 80.0),
         float(SnapshotField::Odometer, "2026-12-06T08:00:00Z", 1.0),
     ];
-    let fresh = derive_view(at(NOW), VehicleCount::One(1), Some(connected), &rows).unwrap();
+    let fresh = derive(at(NOW), VehicleCount::One(1), Some(connected), &rows).unwrap();
     assert_eq!(
         fresh.connection,
         Connection::Connected {
@@ -569,11 +585,11 @@ fn the_connection_and_the_freshness_follow_the_battery_rules() {
     assert_eq!(fresh.last_received_at, Some(at("2026-12-06T11:40:05Z")));
     assert_eq!(fresh.freshness, Some(Freshness::Current));
     let old = [float(SnapshotField::Soc, "2026-12-06T11:00:00Z", 80.0)];
-    let overdue = derive_view(at(NOW), VehicleCount::One(1), Some(connected), &old).unwrap();
+    let overdue = derive(at(NOW), VehicleCount::One(1), Some(connected), &old).unwrap();
     assert_eq!(overdue.freshness, Some(Freshness::Overdue));
-    let asleep = derive_view(at(NOW), VehicleCount::One(1), Some(disconnected), &old).unwrap();
+    let asleep = derive(at(NOW), VehicleCount::One(1), Some(disconnected), &old).unwrap();
     assert_eq!(asleep.freshness, Some(Freshness::NotExpected));
-    let unknown = derive_view(at(NOW), VehicleCount::One(1), None, &old).unwrap();
+    let unknown = derive(at(NOW), VehicleCount::One(1), None, &old).unwrap();
     assert_eq!(unknown.connection, Connection::None);
     assert_eq!(unknown.freshness, Some(Freshness::NotExpected));
 }
@@ -581,11 +597,11 @@ fn the_connection_and_the_freshness_follow_the_battery_rules() {
 #[test]
 fn no_vehicle_is_an_empty_snapshot_and_two_vehicles_break_the_contract() {
     let rows = [float(SnapshotField::Soc, "2026-12-06T11:00:00Z", 80.0)];
-    let empty = derive_view(at(NOW), VehicleCount::None, None, &rows).unwrap();
+    let empty = derive(at(NOW), VehicleCount::None, None, &rows).unwrap();
     assert!(empty.readings.iter().all(|(_, reading)| reading.is_none()));
     assert_eq!(empty.connection, Connection::None);
     assert_eq!(
-        derive_view(at(NOW), VehicleCount::Many, None, &rows),
+        derive(at(NOW), VehicleCount::Many, None, &rows),
         Err(ContractViolation::SecondVehicle)
     );
 }

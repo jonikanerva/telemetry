@@ -99,7 +99,15 @@ pub async fn read_consumption_with(
     let (tiles, _series) = read_tiles(&mut tx, vehicle_id, window).await?;
     let events = read_events(&mut tx, window).await?;
     let gears = read_gears(&mut tx, vehicle_id, window).await?;
-    let samples = read_samples(&mut tx, vehicle_id, &gears, max_samples).await?;
+    let windows = sample_windows(&periods(&gears));
+    let samples = read_samples(
+        &mut tx,
+        vehicle_id,
+        &windows,
+        &ValueField::DRIVE,
+        max_samples,
+    )
+    .await?;
     commit(tx).await?;
     Ok(Snapshot {
         window,
@@ -112,8 +120,9 @@ pub async fn read_consumption_with(
     })
 }
 
-/// The Gear readings of the range and the newest reading before it.
-async fn read_gears(
+/// The Gear readings of the range and the newest reading before it. The
+/// vehicle snapshot reads its last drive with the same statement.
+pub(crate) async fn read_gears(
     conn: &mut PgConnection,
     vehicle_id: i16,
     window: Window,
@@ -173,20 +182,23 @@ async fn read_gears(
     Ok(gear_input(before, newest_first, MAX_GEAR_ROWS))
 }
 
-/// The value rows inside the ended drives.
-async fn read_samples(
+/// The rows of `fields` inside `windows`, ends included, newest first, at
+/// most `max_samples`. The windows must share no instant
+/// (`sample_windows`). The vehicle snapshot reads the values of its last
+/// drive and its last charge session with the same statement.
+pub(crate) async fn read_samples(
     conn: &mut PgConnection,
     vehicle_id: i16,
-    gears: &GearInput,
+    windows: &[(jiff::Timestamp, jiff::Timestamp)],
+    fields: &[ValueField],
     max_samples: usize,
 ) -> Result<SampleInput, SourceError> {
-    let windows = sample_windows(&periods(gears));
     if windows.is_empty() {
         return Ok(SampleInput::default());
     }
     let starts: Vec<jiff_sqlx::Timestamp> = windows.iter().map(|(s, _)| s.to_sqlx()).collect();
     let ends: Vec<jiff_sqlx::Timestamp> = windows.iter().map(|(_, e)| e.to_sqlx()).collect();
-    let fields: Vec<i32> = ValueField::ALL.iter().map(|f| f.number()).collect();
+    let fields: Vec<i32> = fields.iter().map(|f| f.number()).collect();
     // The windows share no instant (`sample_windows`), so each row comes
     // once and the limit counts distinct rows.
     let rows = sqlx::query!(
@@ -211,7 +223,9 @@ async fn read_samples(
     .map_err(|error| statement(&error))?;
     let mut newest_first = Vec::with_capacity(rows.len());
     for row in &rows {
-        let Some(field) = ValueField::from_number(row.field) else {
+        let Some(field) =
+            ValueField::from_number(row.field).filter(|f| fields.contains(&f.number()))
+        else {
             return Err(SourceError::Internal("unexpected_field"));
         };
         let at = row.at.to_jiff();

@@ -203,6 +203,49 @@ export const zNotShownReason = z.enum([
 ]);
 
 /**
+ * Whether a drive or a charge session has ended.
+ */
+export const zPeriodState = z.enum([
+    'ended',
+    'in_progress',
+    'end_unknown'
+]);
+
+/**
+ * The last charge session: the charging intervals of one plug-in
+ * connection. A drive or a `Disconnected` state ends the connection.
+ * Times are on the vehicle clock.
+ */
+export const zLastCharge = z.object({
+    data_loss: z.boolean(),
+    duration_seconds: z.int().gte(0).lte(4294967295).nullable(),
+    end: zInstant.nullable(),
+    energy_added_kwh: z.number().nullable(),
+    soc_end_percent: z.number().nullable(),
+    soc_start_percent: z.number().nullable(),
+    start: zInstant,
+    state: zPeriodState
+});
+
+/**
+ * The last drive. Times are on the vehicle clock.
+ */
+export const zLastDrive = z.object({
+    consumption_wh_per_km: z.number().nullable(),
+    data_loss: z.boolean(),
+    distance_km: z.number().nullable(),
+    duration_seconds: z.int().gte(0).lte(4294967295).nullable(),
+    end: zInstant.nullable(),
+    energy_used_kwh: z.number().nullable(),
+    mean_outside_temp_celsius: z.number().nullable(),
+    mean_speed_kmh: z.number().nullable(),
+    soc_end_percent: z.number().nullable(),
+    soc_start_percent: z.number().nullable(),
+    start: zInstant,
+    state: zPeriodState
+});
+
+/**
  * One bucket of usable samples.
  */
 export const zPoint = z.object({
@@ -557,6 +600,8 @@ export const zVehicle = z.object({
  */
 export const zVehicleSnapshot = z.object({
     generated_at: zInstant,
+    last_charge: zLastCharge.nullable(),
+    last_drive: zLastDrive.nullable(),
     signals: zSnapshotSignals,
     vehicle: zVehicle
 });
