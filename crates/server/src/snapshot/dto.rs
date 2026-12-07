@@ -536,3 +536,27 @@ fn value(value: &DomainValue) -> Result<SignalValue, MapError> {
         },
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_charge_end_has_no_end_on_the_wire() {
+        let start: jiff::Timestamp = "2026-12-06T22:00:00Z".parse().unwrap();
+        let drive_start: jiff::Timestamp = "2026-12-06T23:00:00Z".parse().unwrap();
+        let charge = last_charge(&ChargeSummary {
+            start,
+            end: SessionEnd::Unknown(drive_start),
+            duration: None,
+            soc_start: Some(40.0),
+            soc_end: None,
+            energy_added_kwh: None,
+            data_loss: false,
+        })
+        .unwrap();
+        assert_eq!(charge.state, ChargeSessionState::EndUnknown);
+        assert_eq!(charge.end, None);
+        assert_eq!(charge.duration_seconds, None);
+    }
+}

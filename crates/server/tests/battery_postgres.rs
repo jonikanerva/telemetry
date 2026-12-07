@@ -2100,11 +2100,11 @@ async fn a_drive_before_the_range_start_divides_a_charge_at_the_range_start() {
     .await;
 }
 
-/// The loss read checks the span of the summary itself: a loss inside the
-/// session marks it after 500 older losses, and the same loss after its
-/// end does not.
+/// The loss read checks the span of each summary itself: after 500 older
+/// losses, a loss inside the session or inside the drive marks only that
+/// summary, ends included, and a loss outside both marks neither.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_loss_inside_the_session_marks_it_after_500_older_losses() {
+async fn a_loss_inside_a_summary_marks_it_after_500_older_losses() {
     use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, derive_summaries};
     let loss = |run_id: u128, first: &str, last: &str| EventRow {
         run_id,
@@ -2118,9 +2118,29 @@ async fn a_loss_inside_the_session_marks_it_after_500_older_losses() {
     let older: Vec<EventRow> = (0..500_u128)
         .map(|run| loss(run + 1, "2026-11-01T10:00:00Z", "2026-11-01T10:01:00Z"))
         .collect();
+    // The session is 22:00 to 23:00, the drive 08:00 to 08:30 of the next
+    // day. The expected marks are (drive, session).
     for (last, marked) in [
-        (("2026-11-26T22:10:00Z", "2026-11-26T22:11:00Z"), true),
-        (("2026-11-26T23:00:01Z", "2026-11-26T23:01:00Z"), false),
+        (
+            ("2026-11-26T22:10:00Z", "2026-11-26T22:11:00Z"),
+            (false, true),
+        ),
+        (
+            ("2026-11-26T23:00:01Z", "2026-11-26T23:01:00Z"),
+            (false, false),
+        ),
+        (
+            ("2026-11-27T08:10:00Z", "2026-11-27T08:11:00Z"),
+            (true, false),
+        ),
+        (
+            ("2026-11-27T07:59:00Z", "2026-11-27T08:00:00Z"),
+            (true, false),
+        ),
+        (
+            ("2026-11-27T07:59:00Z", "2026-11-27T07:59:59.999999Z"),
+            (false, false),
+        ),
     ] {
         let mut events = older.clone();
         events.push(loss(R1, last.0, last.1));
@@ -2129,6 +2149,8 @@ async fn a_loss_inside_the_session_marks_it_after_500_older_losses() {
             signals: vec![
                 row(179, "2026-11-26T22:00:00Z", 32, 4.0),
                 row(179, "2026-11-26T23:00:00Z", 32, 5.0),
+                row(10, "2026-11-27T08:00:00Z", 9, 5.0),
+                row(10, "2026-11-27T08:30:00Z", 9, 2.0),
             ],
             events,
             ..Rows::default()
@@ -2141,7 +2163,14 @@ async fn a_loss_inside_the_session_marks_it_after_500_older_losses() {
                 summaries,
                 derive_summaries(&reference_history(&rows, window)).unwrap()
             );
-            assert_eq!(summaries.last_charge.unwrap().data_loss, marked);
+            assert_eq!(
+                (
+                    summaries.last_drive.unwrap().drive.data_loss,
+                    summaries.last_charge.unwrap().data_loss
+                ),
+                marked,
+                "{last:?}"
+            );
         })
         .await;
     }
