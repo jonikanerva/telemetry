@@ -299,11 +299,11 @@ fn process_exists(pid: u64) -> bool {
         .success()
 }
 
-/// Starts `ingest run` with the fake child in `mode` (`run` or `stay`) and
-/// waits until the child runs. Returns the process, the health port, the
-/// gate port, and the child process ID.
-fn start_with_running_child(mode: &str) -> (Process, u16, u16, u64) {
-    let mut process = Process::spawn(&["run"], &run_vars(mode));
+/// Starts `ingest run` with the fake child in mode `run` and waits until
+/// the child runs. Returns the process, the health port, the gate port, and
+/// the child process ID.
+fn start_with_running_child() -> (Process, u16, u16, u64) {
+    let mut process = Process::spawn(&["run"], &run_vars("run"));
     let health_port = process.read_port("listening");
     let gate_port = process.read_port("gate_listening");
     let started = process.read_until(|event| event["message"] == "child_started");
@@ -325,82 +325,27 @@ fn log_time(event: &Value) -> jiff::Timestamp {
         .unwrap()
 }
 
-/// The fake child in mode `stay`. Drop kills the child when it still runs,
-/// so that a failed test does not leave it for 60 s.
+/// The longest time from the final shortfall read (the last message of
+/// step 3) to the result of the SIGKILL (the message of step 4). Step 4
+/// logs its result at most `child::LIMITS.kill_wait` (500 ms) after the
+/// stop request. A step 4 that waits for its full bound (1 s) before the
+/// stop request takes more than 1 s.
+const STEP_4_RESULT: jiff::SignedDuration = jiff::SignedDuration::from_millis(750);
+
+/// ADR 0001 gives step 4 a bound for the SIGKILL, not a confirmed exit.
+/// Step 4 sends SIGKILL and waits at most `child::LIMITS.kill_wait`
+/// (500 ms) for the exit. On a test machine with a high load, the operating
+/// system can need more than 500 ms to end the child and report the exit;
+/// step 4 then logs `child_kill_unconfirmed`. So both messages are valid
+/// for step 4.
 ///
-/// Drop reads the command line of the process ID with `ps` first. A process
-/// ID that the system gave to another process is never killed. When `ps`
-/// cannot run, the child ends by itself (`tests/fixtures/fake-fleet-telemetry`).
-struct StayingChild(u64);
-
-impl Drop for StayingChild {
-    fn drop(&mut self) {
-        let pid = self.0.to_string();
-        let Ok(output) = Command::new("ps")
-            .args(["-o", "command=", "-p", &pid])
-            .stderr(Stdio::null())
-            .output()
-        else {
-            return;
-        };
-        if String::from_utf8_lossy(&output.stdout).contains("/fake-config/stay") {
-            Command::new("kill").args(["-KILL", &pid]).status().ok();
-        }
-    }
-}
-
-/// The longest wait for the end of the killed child after the exit of
-/// `ingest`. A process that ends by SIGKILL can need seconds on a loaded
-/// test machine. The fake child in mode `stay` ends by itself only after
-/// about 60 s, so a child that `ingest` did not kill fails the test.
-const CHILD_GONE: Duration = Duration::from_secs(20);
-
-/// True when the process `pid` ends within `bound`. A zombie process still
-/// counts as a process: after the exit of `ingest`, the init process of the
-/// system collects it.
-fn ends_within(pid: u64, bound: Duration) -> bool {
-    let started = Instant::now();
-    while process_exists(pid) {
-        if started.elapsed() >= bound {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    true
-}
-
-/// Step 4 sends SIGKILL to the child and waits at most
-/// `child::LIMITS.kill_wait` (500 ms) for its exit. ADR 0001 gives step 4 a
-/// bound for the SIGKILL, not a confirmed exit. On a test machine with a
-/// high load, the operating system can need more than 500 ms to end the
-/// child and report the exit; step 4 then logs `child_kill_unconfirmed`.
-/// So both messages are valid for step 4. The end of the child, which does
-/// not end with its parent, shows that `ingest` sent the signal.
+/// On a confirmed exit, `exit_signal` 9 shows the SIGKILL. After
+/// `child_kill_unconfirmed`, this test cannot show the SIGKILL: the fake
+/// child also ends when its parent ends. The unit test
+/// `child::tests::the_stop_kills_a_running_child_without_an_exit_event`
+/// checks signal 9 on a confirmed exit.
 fn run_and_stop_with(signal: &str) {
-    let (process, pid, _child) = stop_running_child_with(signal);
-    let killed = process.with_message("child_killed");
-    let step_4 = if killed.is_empty() {
-        "child_kill_unconfirmed"
-    } else {
-        "child_killed"
-    };
-    check_shutdown(&process, signal, step_4);
-    if let Some(killed) = killed.first() {
-        assert_eq!(killed["exit_signal"], 9, "{killed}");
-    }
-    assert!(
-        ends_within(pid, CHILD_GONE),
-        "the child still runs {CHILD_GONE:?} after the exit of ingest: {:?}",
-        process.messages()
-    );
-}
-
-/// Starts `ingest run` with the fake child in mode `stay`, checks the
-/// closed gate, sends `signal`, and waits for the exit. Returns the stopped
-/// process, the child process ID, and the guard of the child.
-fn stop_running_child_with(signal: &str) -> (Process, u64, StayingChild) {
-    let (mut process, health_port, gate_port, pid) = start_with_running_child("stay");
-    let child = StayingChild(pid);
+    let (mut process, health_port, gate_port, pid) = start_with_running_child();
 
     // The SUB socket never connects: the gate stays closed, so
     // `/health` answers 503 and the gate closes each connection at once.
@@ -420,13 +365,18 @@ fn stop_running_child_with(signal: &str) -> (Process, u64, StayingChild) {
         "{:?}",
         process.events
     );
-    (process, pid, child)
-}
-
-/// Checks the shutdown of [`stop_running_child_with`]. `step_4` is the
-/// message that ends the stop of the child.
-fn check_shutdown(process: &Process, signal: &str, step_4: &str) {
     let messages = process.messages();
+    let killed = process.with_message("child_killed");
+    let step_4 = if killed.is_empty() {
+        "child_kill_unconfirmed"
+    } else {
+        "child_killed"
+    };
+    if let Some(killed) = killed.first() {
+        assert_eq!(killed["exit_signal"], 9, "{killed}");
+        // `ingest` collected the exit, so the process ID is free.
+        assert!(!process_exists(pid), "the child still runs");
+    }
     // A debug build warns about the test overrides before it starts.
     assert_eq!(
         messages[..3],
@@ -458,28 +408,36 @@ fn check_shutdown(process: &Process, signal: &str, step_4: &str) {
         assert!(!messages.contains(&message), "{messages:?}");
     }
     // No client stalls and the SUB socket never connected, so steps 1 to 3
-    // wait for no bound (each bound is 1 s or more), and only step 4 and
-    // the short flush (500 ms) can wait for a bound. The times come from
-    // the log of the process (`log_time`).
+    // wait for no bound (each bound is 1 s or more). Step 4 can wait for
+    // the kill wait, and the short flush (500 ms) for its bound. The times
+    // come from the log of the process (`log_time`).
+    let time = |index: usize| log_time(&process.events[index]);
     let start = messages
         .iter()
         .position(|message| *message == "shutdown_started")
         .unwrap();
     let after_start = |message: &str| {
-        let index = start
+        start
             + messages[start..]
                 .iter()
                 .position(|item| *item == message)
-                .unwrap();
-        log_time(&process.events[index])
+                .unwrap()
     };
-    let started = log_time(&process.events[start]);
-    let steps_1_to_3 = after_start("shortfall_read_failed").duration_since(started);
+    let killing = after_start(step_4);
+    // The final read is the last read before step 4. A periodic read can
+    // also fail after `shutdown_started`.
+    let final_read = messages[..killing]
+        .iter()
+        .rposition(|message| *message == "shortfall_read_failed")
+        .unwrap();
+    let steps_1_to_3 = time(final_read).duration_since(time(start));
     assert!(
         steps_1_to_3 < jiff::SignedDuration::from_millis(500),
         "{steps_1_to_3:?}"
     );
-    let total = after_start("shutdown_complete").duration_since(started);
+    let step_4_result = time(killing).duration_since(time(final_read));
+    assert!(step_4_result < STEP_4_RESULT, "{step_4_result:?}");
+    let total = time(after_start("shutdown_complete")).duration_since(time(start));
     assert!(total < jiff::SignedDuration::from_secs(2), "{total:?}");
     // The lost events: `started` and `stopped`.
     assert_eq!(process.with_message("flush_incomplete")[0]["events"], 2);
@@ -518,7 +476,7 @@ fn run_stops_on_sigint_in_the_order_of_adr_0001() {
 
 #[test]
 fn run_stops_at_the_deadline_when_a_health_client_stalls() {
-    let (mut process, health_port, _, pid) = start_with_running_child("run");
+    let (mut process, health_port, _, pid) = start_with_running_child();
 
     // The client sends only a part of a request head and then waits.
     let mut client = TcpStream::connect(("127.0.0.1", health_port)).unwrap();
