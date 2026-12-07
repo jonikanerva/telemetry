@@ -190,6 +190,11 @@ export type CapacityTile = {
 export type ChangeUnknownReason = 'no_latest' | 'no_baseline';
 
 /**
+ * Whether a charge session has ended.
+ */
+export type ChargeSessionState = 'ended' | 'in_progress' | 'end_unknown';
+
+/**
  * The newest stored connectivity event of the vehicle, as it is.
  *
  * The stored data cannot tell a sleeping car from a car without network:
@@ -386,6 +391,11 @@ export type Drive = {
 };
 
 /**
+ * Whether a drive has ended.
+ */
+export type DriveState = 'ended' | 'in_progress';
+
+/**
  * Kilowatt-hours.
  */
 export type EnergyUnit = 'kWh';
@@ -536,7 +546,7 @@ export type LastCharge = {
      * `ended`, `in_progress`, or `end_unknown`. Only an ended session
      * has `end` and the end values.
      */
-    state: PeriodState;
+    state: ChargeSessionState;
 };
 
 /**
@@ -577,11 +587,13 @@ export type LastDrive = {
      */
     mean_speed_kmh: number | null;
     /**
-     * The charge level (`Soc`) at the end, percent of the usable pack.
+     * The charge level (`Soc`) at the end, percent of the usable pack:
+     * the newest sample after the start and at or before the end.
      */
     soc_end_percent: number | null;
     /**
-     * The charge level (`Soc`) at the start, percent of the usable pack.
+     * The charge level (`Soc`) at the start, percent of the usable pack:
+     * the newest sample at or before the start, at most 1 hour before it.
      */
     soc_start_percent: number | null;
     /**
@@ -589,9 +601,10 @@ export type LastDrive = {
      */
     start: Instant;
     /**
-     * `ended` or `in_progress`. A drive in progress has only `start`.
+     * `ended` or `in_progress`. A drive in progress has only `start` and
+     * `soc_start_percent`.
      */
-    state: PeriodState;
+    state: DriveState;
 };
 
 /**
@@ -608,11 +621,6 @@ export type LoginRequest = {
  * Why a stored value is not shown.
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
-
-/**
- * Whether a drive or a charge session has ended.
- */
-export type PeriodState = 'ended' | 'in_progress' | 'end_unknown';
 
 /**
  * One bucket of usable samples.

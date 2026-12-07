@@ -98,7 +98,7 @@ pub async fn read_consumption_with(
     };
     let (tiles, _series) = read_tiles(&mut tx, vehicle_id, window).await?;
     let events = read_events(&mut tx, window).await?;
-    let gears = read_gears(&mut tx, vehicle_id, window).await?;
+    let gears = read_gears(&mut tx, vehicle_id, window.from(), window.to()).await?;
     let windows = sample_windows(&periods(&gears));
     let samples = read_samples(
         &mut tx,
@@ -120,12 +120,15 @@ pub async fn read_consumption_with(
     })
 }
 
-/// The Gear readings of the range and the newest reading before it. The
-/// vehicle snapshot reads its last drive with the same statement.
+/// The Gear readings from `from` to `to` and the newest reading before
+/// `from`. The vehicle snapshot reads its drives with the same statement,
+/// from an earlier `from` when a charge state reading needs it
+/// (`charge::gear_from`).
 pub(crate) async fn read_gears(
     conn: &mut PgConnection,
     vehicle_id: i16,
-    window: Window,
+    from: jiff::Timestamp,
+    to: jiff::Timestamp,
 ) -> Result<GearInput, SourceError> {
     // The SQL filter equals `consumption::gear`: ShiftState P, R, N, D.
     let rows = sqlx::query!(
@@ -151,8 +154,8 @@ pub(crate) async fn read_gears(
         "#,
         vehicle_id,
         GEAR_FIELD,
-        window.from().to_sqlx() as _,
-        window.to().to_sqlx() as _,
+        from.to_sqlx() as _,
+        to.to_sqlx() as _,
         limit(MAX_GEAR_ROWS),
     )
     .fetch_all(&mut *conn)

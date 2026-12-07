@@ -10,18 +10,29 @@
 //! 2. the newest row before the time of the read of each allowlisted
 //!    field: one lookup on the primary key `(vehicle_id, field,
 //!    created_at)` for each field;
-//! 3. the Gear readings of the 720 hours before the time of the read (the
-//!    statement of the consumption read);
-//! 4. the `DetailedChargeState` readings of the same range, newest first,
-//!    at most `MAX_CHARGE_ROWS + 1`, and the newest reading before it;
-//! 5. the loss rows of the range (the statement of the battery read);
-//! 6. the value rows of the last drive and of the last charge session
-//!    (the statement of the consumption read), only when the summary
-//!    exists.
+//! 3. the `DetailedChargeState` readings of the 720 hours before the time
+//!    of the read, newest first, at most `MAX_CHARGE_ROWS + 1`, and the
+//!    newest reading before them;
+//! 4. the Gear readings from `charge::gear_from` (the range start, or the
+//!    newest charge state reading before the range) to the time of the
+//!    read, at most `MAX_GEAR_ROWS + 1` (the statement of the consumption
+//!    read);
+//! 5. the value rows of the last drive (`summary::drive_window`), only
+//!    when a drive exists;
+//! 6. the value rows of the last charge session (`charge::sample_window`),
+//!    only when a session exists (5 and 6: the statement of the
+//!    consumption read);
+//! 7. for each span of `summary::loss_spans`, the first loss row of
+//!    `raw.ingest_event` that meets the span, only when a summary exists.
 //!
-//! Each statement scans one field of one vehicle on the primary key, in
-//! the range or in the window of one drive or session, so it stays well
-//! inside the statement deadline.
+//! So the read runs at most 7 statements. Statements 3 and 4 scan one
+//! field of one vehicle on the primary key `(vehicle_id, field,
+//! created_at)`, bounded by the row limit. Statement 2 makes one lookup
+//! on the same key for each field of the allowlist. Statements 5 and 6
+//! read the value fields of one vehicle in one window of one drive or
+//! session. Statement 7 reads the loss rows of `raw.ingest_event`, a few
+//! operational rows each day. So each statement stays well inside the
+//! statement deadline.
 //!
 //! The columns are the columns that `db/roles.sql` grants to the web
 //! role. The SQL reads no `latitude`, `longitude`, or `is_resend`. It reads
@@ -32,22 +43,24 @@
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use sqlx::{Connection, PgConnection};
-use telemetry_web_domain::battery::{RawValue, VehicleCount, Window};
+use telemetry_web_domain::battery::{
+    EventKind, EventRow, EventSnapshot, Limited, RawValue, VehicleCount, Window,
+};
 use telemetry_web_domain::charge::{
     ChargeInput, DETAILED_CHARGE_STATE_FIELD, MAX_CHARGE_ROWS, charge_input, charge_state,
-    sample_window,
+    gear_from, sample_window,
 };
-use telemetry_web_domain::consumption::{
-    MAX_DRIVE_SAMPLES, SampleInput, ValueField, lookback_start,
+use telemetry_web_domain::consumption::{MAX_DRIVE_SAMPLES, SampleInput, ValueField};
+use telemetry_web_domain::snapshot::summary::{
+    HISTORY_RANGE, History, drive_window, last_drive, last_session, loss_spans,
 };
-use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, History, last_drive, last_session};
 use telemetry_web_domain::snapshot::{
     JsonScalar, MAX_JSON_KEY_BYTES, MAX_JSON_KEYS, SnapshotField, StoredRow,
 };
 
 use super::{Rows, RowsFuture, SnapshotSource};
 use crate::battery::postgres::{
-    PostgresSource, READ_TRANSACTION, close, commit, read_events, read_header, statement,
+    PostgresSource, READ_TRANSACTION, close, commit, read_header, statement,
 };
 use crate::battery::source::SourceError;
 use crate::consumption::postgres::{read_gears, read_samples};
@@ -111,27 +124,26 @@ async fn read_history(
     vehicle_id: i16,
     window: Window,
 ) -> Result<History, SourceError> {
-    let gears = read_gears(conn, vehicle_id, window).await?;
     let charges = read_charges(conn, vehicle_id, window).await?;
-    let events = read_events(conn, window).await?;
-    let drive_samples = match last_drive(&gears) {
-        Some(period) => match period.end {
-            Some(end) => {
-                let windows = [(lookback_start(period.start), end)];
-                read_samples(
-                    conn,
-                    vehicle_id,
-                    &windows,
-                    &ValueField::ALL,
-                    MAX_DRIVE_SAMPLES,
-                )
-                .await?
-            }
-            None => SampleInput::default(),
-        },
+    let gear_start = gear_from(charges.before, window.from());
+    let gears = read_gears(conn, vehicle_id, gear_start, window.to()).await?;
+    let drive = last_drive(&gears, window.from());
+    let session = last_session(&charges, &gears);
+    let drive_samples = match drive {
+        Some(period) => {
+            let windows = [drive_window(period)];
+            read_samples(
+                conn,
+                vehicle_id,
+                &windows,
+                &ValueField::ALL,
+                MAX_DRIVE_SAMPLES,
+            )
+            .await?
+        }
         None => SampleInput::default(),
     };
-    let charge_samples = match last_session(&charges, &gears) {
+    let charge_samples = match session {
         Some(session) => {
             let windows = [sample_window(session)];
             read_samples(
@@ -145,6 +157,7 @@ async fn read_history(
         }
         None => SampleInput::default(),
     };
+    let events = read_losses(conn, &loss_spans(drive, session, window.to())).await?;
     Ok(History {
         window,
         gears,
@@ -217,6 +230,70 @@ async fn read_charges(
     // UNION ALL keeps no order between its parts; each part is ordered.
     newest_first.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     Ok(charge_input(before, newest_first, MAX_CHARGE_ROWS))
+}
+
+/// For each span, ends included, the first loss row that meets it: the
+/// loss rows of the battery read (`records_dropped` with the reason
+/// `queue_full` or `database_refused`, and `zmq_shortfall`) whose receive
+/// interval meets the span, as `consumption::meets_loss` decides.
+async fn read_losses(
+    conn: &mut PgConnection,
+    spans: &[(Timestamp, Timestamp)],
+) -> Result<EventSnapshot, SourceError> {
+    if spans.is_empty() {
+        return Ok(EventSnapshot::default());
+    }
+    let starts: Vec<jiff_sqlx::Timestamp> = spans.iter().map(|(s, _)| s.to_sqlx()).collect();
+    let ends: Vec<jiff_sqlx::Timestamp> = spans.iter().map(|(_, e)| e.to_sqlx()).collect();
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            e.run_id AS "run_id!",
+            e.occurred_at AS "occurred_at!: jiff_sqlx::Timestamp",
+            e.kind AS "kind!",
+            e.reason,
+            e.dropped_count,
+            e.first_received_at AS "first_received_at: jiff_sqlx::Timestamp",
+            e.last_received_at AS "last_received_at: jiff_sqlx::Timestamp"
+        FROM unnest($1::timestamptz[], $2::timestamptz[]) AS d (start_at, end_at)
+        JOIN LATERAL (
+            SELECT run_id, occurred_at, kind, reason, dropped_count,
+                   first_received_at, last_received_at
+            FROM ingest_event
+            WHERE (kind = 'zmq_shortfall'
+                   OR (kind = 'records_dropped' AND reason IN ('queue_full', 'database_refused')))
+              AND first_received_at <= d.end_at AND last_received_at >= d.start_at
+            ORDER BY first_received_at, last_received_at, occurred_at, run_id, kind
+            LIMIT 1
+        ) AS e ON true
+        "#,
+        starts as _,
+        ends as _,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|error| statement(&error))?;
+    let losses = rows
+        .into_iter()
+        .map(|row| {
+            Ok(EventRow {
+                run_id: row.run_id.as_u128(),
+                occurred_at: row.occurred_at.to_jiff(),
+                kind: EventKind::parse(&row.kind).map_err(SourceError::Contract)?,
+                reason: row.reason,
+                dropped_count: row.dropped_count,
+                first_received_at: row.first_received_at.map(jiff_sqlx::Timestamp::to_jiff),
+                last_received_at: row.last_received_at.map(jiff_sqlx::Timestamp::to_jiff),
+            })
+        })
+        .collect::<Result<Vec<_>, SourceError>>()?;
+    Ok(EventSnapshot {
+        losses: Limited {
+            items: losses,
+            truncated: false,
+        },
+        restarts: Limited::default(),
+    })
 }
 
 /// The newest row of each allowlisted field before `now`.

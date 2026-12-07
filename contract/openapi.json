@@ -847,6 +847,15 @@
           "no_baseline"
         ]
       },
+      "ChargeSessionState": {
+        "type": "string",
+        "description": "Whether a charge session has ended.",
+        "enum": [
+          "ended",
+          "in_progress",
+          "end_unknown"
+        ]
+      },
       "Connection": {
         "oneOf": [
           {
@@ -1188,6 +1197,14 @@
           }
         }
       },
+      "DriveState": {
+        "type": "string",
+        "description": "Whether a drive has ended.",
+        "enum": [
+          "ended",
+          "in_progress"
+        ]
+      },
       "EnergyUnit": {
         "type": "string",
         "description": "Kilowatt-hours.",
@@ -1408,7 +1425,7 @@
             "description": "The first `Charging` state of the session."
           },
           "state": {
-            "$ref": "#/components/schemas/PeriodState",
+            "$ref": "#/components/schemas/ChargeSessionState",
             "description": "`ended`, `in_progress`, or `end_unknown`. Only an ended session\nhas `end` and the end values."
           }
         }
@@ -1502,7 +1519,7 @@
               "null"
             ],
             "format": "double",
-            "description": "The charge level (`Soc`) at the end, percent of the usable pack."
+            "description": "The charge level (`Soc`) at the end, percent of the usable pack:\nthe newest sample after the start and at or before the end."
           },
           "soc_start_percent": {
             "type": [
@@ -1510,15 +1527,15 @@
               "null"
             ],
             "format": "double",
-            "description": "The charge level (`Soc`) at the start, percent of the usable pack."
+            "description": "The charge level (`Soc`) at the start, percent of the usable pack:\nthe newest sample at or before the start, at most 1 hour before it."
           },
           "start": {
             "$ref": "#/components/schemas/Instant",
             "description": "The first R, N, or D."
           },
           "state": {
-            "$ref": "#/components/schemas/PeriodState",
-            "description": "`ended` or `in_progress`. A drive in progress has only `start`."
+            "$ref": "#/components/schemas/DriveState",
+            "description": "`ended` or `in_progress`. A drive in progress has only `start` and\n`soc_start_percent`."
           }
         }
       },
@@ -1546,15 +1563,6 @@
           "integer_out_of_range",
           "location",
           "unexpected_form"
-        ]
-      },
-      "PeriodState": {
-        "type": "string",
-        "description": "Whether a drive or a charge session has ended.",
-        "enum": [
-          "ended",
-          "in_progress",
-          "end_unknown"
         ]
       },
       "Point": {

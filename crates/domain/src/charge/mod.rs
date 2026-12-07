@@ -25,13 +25,24 @@
 //!   end of the session is unknown, never a guessed time.
 //! - **Range start.** Only sessions that start inside the range count.
 //!   A session of an unknown start can be open at the range start: when
-//!   the newest reading before the range is Charging, when the row limit
-//!   cut the read, or when that reading is another state that is not
-//!   Disconnected. In the last case, the last interval before the range
-//!   ended at or before that reading, so the time of that reading is the
-//!   latest possible end of the pause. The intervals of the open session
-//!   are left out until a Disconnected, a drive start, or a pause longer
-//!   than [`MAX_PAUSE`] (counted from that latest possible end) ends it.
+//!   the newest reading before the range is Charging, or when that
+//!   reading is another state that is not Disconnected. In the last case,
+//!   the last interval before the range ended at or before that reading,
+//!   so the time of that reading is the latest possible end of the pause.
+//!   The intervals of the open session are left out until a Disconnected,
+//!   a drive start, or a pause longer than [`MAX_PAUSE`] (counted from
+//!   that latest possible end) ends it. A drive between that reading and
+//!   the range start also ends it, so the Gear input starts at that
+//!   reading when the reading can matter ([`gear_from`]).
+//! - **Row limits.** A row limit cuts the oldest readings of an input.
+//!   The history is then complete only after the cut point: the oldest
+//!   kept charge state reading, or the oldest kept Gear reading (a drive
+//!   start at or before it is not known). The later cut point takes the
+//!   place of the range start: the newest charge state reading at or
+//!   before it gives the open session of an unknown start, and the rule
+//!   ignores the readings and drive starts at or before it. So a cut
+//!   never gives another start or joins two sessions; a session that
+//!   can have started at or before the cut point is left out.
 //! - **Values.** The charge level is `Soc`, the field of the battery view
 //!   (rule 3). The energy added is the end minus the start
 //!   `EnergyRemaining` (rule 4): neither charging-energy counter is proven
@@ -41,6 +52,10 @@
 //!   before the end. Without a start or an end value, the value is
 //!   unknown, never 0. A negative energy stays negative. A session without
 //!   an end has only start values.
+//! - **Losses.** A session gets `data_loss` when a recorded loss meets
+//!   its span, ends included. The span ends at the end of the session, at
+//!   the drive start for an unknown end (the latest possible end), and at
+//!   the end of the range for a session in progress.
 
 use jiff::{SignedDuration, Timestamp};
 
@@ -120,6 +135,37 @@ pub struct ChargeInput {
     pub truncated: bool,
 }
 
+impl ChargeInput {
+    /// The oldest kept reading when the limit cut the read: the history
+    /// before it is not known.
+    #[must_use]
+    pub fn cut_at(&self) -> Option<Timestamp> {
+        if self.truncated {
+            self.readings.first().map(|(at, _)| *at)
+        } else {
+            None
+        }
+    }
+}
+
+/// The start of the Gear input of the session rule for a range that
+/// starts at `from`: the time of the newest reading before the range when
+/// a drive between it and `from` can end an open session (it is Charging,
+/// or another state than Disconnected at most [`MAX_PAUSE`] before
+/// `from`), else `from`.
+#[must_use]
+pub fn gear_from(before: ChargeBefore, from: Timestamp) -> Timestamp {
+    match before {
+        ChargeBefore::Reading(at, ChargeState::Charging) => at.min(from),
+        ChargeBefore::Reading(at, state)
+            if state != ChargeState::Disconnected && from.duration_since(at) <= MAX_PAUSE =>
+        {
+            at.min(from)
+        }
+        ChargeBefore::Reading(..) | ChargeBefore::Nothing | ChargeBefore::Cut => from,
+    }
+}
+
 /// Applies the row limit `max` to the readings of the range, as
 /// `consumption::gear_input` does for the Gear readings.
 #[must_use]
@@ -149,8 +195,10 @@ pub enum SessionEnd {
     Ended(Timestamp),
     /// The last interval has no end yet.
     InProgress,
-    /// A drive started while an interval had no end: a reading is lost.
-    Unknown,
+    /// A drive started at this time while an interval had no end: a
+    /// reading is lost. The time is the latest possible end; the summary
+    /// shows the end as unknown, never as this time.
+    Unknown(Timestamp),
 }
 
 /// The time of one charge session.
@@ -184,30 +232,56 @@ enum Open {
 type OpenSession = (Option<Timestamp>, Open);
 
 /// The session of a closed open session, or `None` when its start is
-/// not in the range.
-fn close(open: OpenSession, drive_start: bool) -> Option<Session> {
+/// not in the range. `drive_start` is the drive start that closes it.
+fn close(open: OpenSession, drive_start: Option<Timestamp>) -> Option<Session> {
     let (start, state) = open;
-    let end = match state {
-        Open::Charging if drive_start => SessionEnd::Unknown,
-        Open::Charging => SessionEnd::InProgress,
-        Open::Paused(end) => SessionEnd::Ended(end),
+    let end = match (state, drive_start) {
+        (Open::Charging, Some(at)) => SessionEnd::Unknown(at),
+        (Open::Charging, None) => SessionEnd::InProgress,
+        (Open::Paused(end), _) => SessionEnd::Ended(end),
     };
     start.map(|start| Session { start, end })
 }
 
 /// The sessions of the readings, oldest first (the rule of the module).
-/// `drive_starts` are the starts of the drives of the range.
+/// `drive_starts` are the starts of the drives of the Gear input;
+/// `gear_cut` is the oldest kept Gear reading when the row limit cut the
+/// Gear read.
 #[must_use]
-pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session> {
-    let mut events: Vec<(Timestamp, Event)> = input
-        .readings
+pub fn sessions(
+    input: &ChargeInput,
+    drive_starts: &[Timestamp],
+    gear_cut: Option<Timestamp>,
+) -> Vec<Session> {
+    // The later cut point takes the place of the range start (the rule of
+    // the module, "Row limits").
+    let known_after = input.cut_at().into_iter().chain(gear_cut).max();
+    let (before, readings) = match known_after {
+        None => (input.before, input.readings.as_slice()),
+        Some(cut) => {
+            let split = input.readings.partition_point(|(at, _)| *at <= cut);
+            let before = split
+                .checked_sub(1)
+                .and_then(|newest| input.readings.get(newest))
+                .map_or(input.before, |(at, state)| {
+                    ChargeBefore::Reading(*at, *state)
+                });
+            (before, input.readings.get(split..).unwrap_or(&[]))
+        }
+    };
+    let mut events: Vec<(Timestamp, Event)> = readings
         .iter()
         .map(|(at, state)| (*at, Event::State(*state)))
-        .chain(drive_starts.iter().map(|at| (*at, Event::DriveStart)))
+        .chain(
+            drive_starts
+                .iter()
+                .filter(|at| known_after.is_none_or(|cut| **at > cut))
+                .map(|at| (*at, Event::DriveStart)),
+        )
         .collect();
     // A stable sort keeps a reading before a drive start at one instant.
     events.sort_by_key(|(at, _)| *at);
-    let mut open: Option<OpenSession> = match input.before {
+    let mut open: Option<OpenSession> = match before {
         ChargeBefore::Nothing | ChargeBefore::Reading(_, ChargeState::Disconnected) => None,
         ChargeBefore::Reading(_, ChargeState::Charging) | ChargeBefore::Cut => {
             Some((None, Open::Charging))
@@ -218,7 +292,7 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
     for (at, event) in events {
         match event {
             Event::DriveStart => {
-                sessions.extend(open.take().and_then(|open| close(open, true)));
+                sessions.extend(open.take().and_then(|open| close(open, Some(at))));
             }
             Event::State(ChargeState::Charging) => {
                 open = match open {
@@ -228,7 +302,7 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
                         Some((start, Open::Charging))
                     }
                     Some(paused) => {
-                        sessions.extend(close(paused, false));
+                        sessions.extend(close(paused, None));
                         Some((Some(at), Open::Charging))
                     }
                 };
@@ -238,12 +312,12 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
                     open = Some((start, Open::Paused(at)));
                 }
                 if state == ChargeState::Disconnected {
-                    sessions.extend(open.take().and_then(|open| close(open, false)));
+                    sessions.extend(open.take().and_then(|open| close(open, None)));
                 }
             }
         }
     }
-    sessions.extend(open.and_then(|open| close(open, false)));
+    sessions.extend(open.and_then(|open| close(open, None)));
     sessions
 }
 
@@ -254,9 +328,21 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
 pub fn sample_window(session: Session) -> (Timestamp, Timestamp) {
     let to = match session.end {
         SessionEnd::Ended(end) => end,
-        SessionEnd::InProgress | SessionEnd::Unknown => session.start,
+        SessionEnd::InProgress | SessionEnd::Unknown(_) => session.start,
     };
     (lookback_start(session.start), to)
+}
+
+/// The span of a session for the loss check, ends included: to its end,
+/// to the drive start for an unknown end (the latest possible end), or
+/// to `to`, the end of the range, while it is in progress.
+#[must_use]
+pub const fn loss_span(session: Session, to: Timestamp) -> (Timestamp, Timestamp) {
+    let end = match session.end {
+        SessionEnd::Ended(end) | SessionEnd::Unknown(end) => end,
+        SessionEnd::InProgress => to,
+    };
+    (session.start, end)
 }
 
 /// The summary of one session.
@@ -275,32 +361,32 @@ pub struct ChargeSummary {
     /// The end minus the start `EnergyRemaining`, kWh; only for an ended
     /// session.
     pub energy_added_kwh: Option<f64>,
-    /// True when a recorded loss meets the span of the session, ends
-    /// included. A session without an end spans to `to`.
+    /// True when a recorded loss meets the span of the session
+    /// ([`loss_span`]).
     pub data_loss: bool,
 }
 
 /// The summary of `session` from the samples of its window
-/// ([`sample_window`]). `to` is the end of the range; `gaps` are the
-/// recorded losses of the range.
+/// ([`sample_window`]). `to` is the end of the range; `gaps` hold every
+/// recorded loss that meets the span of the session ([`loss_span`]).
 #[must_use]
 pub fn summary(session: Session, samples: &Samples, to: Timestamp, gaps: &[Gap]) -> ChargeSummary {
     let start = |field| samples.start_value(field, session.start);
-    let (end, duration, soc_end, energy) = match session.end {
+    let (duration, soc_end, energy) = match session.end {
         SessionEnd::Ended(end) => {
             let last = |field| samples.end_value(field, session.start, end);
             let energy = start(ValueField::EnergyRemaining)
                 .zip(last(ValueField::EnergyRemaining))
                 .map(|(first, last)| last - first);
             (
-                Some(end),
                 Some(end.duration_since(session.start)),
                 last(ValueField::Soc),
                 energy,
             )
         }
-        SessionEnd::InProgress | SessionEnd::Unknown => (None, None, None, None),
+        SessionEnd::InProgress | SessionEnd::Unknown(_) => (None, None, None),
     };
+    let (_, span_end) = loss_span(session, to);
     ChargeSummary {
         start: session.start,
         end: session.end,
@@ -311,7 +397,7 @@ pub fn summary(session: Session, samples: &Samples, to: Timestamp, gaps: &[Gap])
         data_loss: meets_loss(
             Period {
                 start: session.start,
-                end,
+                end: Some(span_end),
             },
             to,
             gaps,

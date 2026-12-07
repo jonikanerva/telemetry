@@ -8,6 +8,15 @@ import * as z from 'zod';
 export const zChangeUnknownReason = z.enum(['no_latest', 'no_baseline']);
 
 /**
+ * Whether a charge session has ended.
+ */
+export const zChargeSessionState = z.enum([
+    'ended',
+    'in_progress',
+    'end_unknown'
+]);
+
+/**
  * The totals of the ended drives of the range. `distance`,
  * `energy_used`, and `consumption` cover the same drives: those with a
  * consumption value.
@@ -35,6 +44,11 @@ export const zCountUnit = z.enum(['records', 'messages']);
  * Miles.
  */
 export const zDistanceUnit = z.enum(['mi']);
+
+/**
+ * Whether a drive has ended.
+ */
+export const zDriveState = z.enum(['ended', 'in_progress']);
 
 /**
  * Kilowatt-hours.
@@ -186,32 +200,6 @@ export const zGaps = z.object({
 });
 
 /**
- * The body of `POST /api/v1/session`.
- */
-export const zLoginRequest = z.object({
-    password: z.string().min(1).max(1024)
-});
-
-/**
- * Why a stored value is not shown.
- */
-export const zNotShownReason = z.enum([
-    'not_finite',
-    'integer_out_of_range',
-    'location',
-    'unexpected_form'
-]);
-
-/**
- * Whether a drive or a charge session has ended.
- */
-export const zPeriodState = z.enum([
-    'ended',
-    'in_progress',
-    'end_unknown'
-]);
-
-/**
  * The last charge session: a group of charging intervals. The next
  * interval joins the group when the pause between the two is at most 1
  * hour and no drive and no `Disconnected` state lies between them. An
@@ -226,7 +214,7 @@ export const zLastCharge = z.object({
     soc_end_percent: z.number().nullable(),
     soc_start_percent: z.number().nullable(),
     start: zInstant,
-    state: zPeriodState
+    state: zChargeSessionState
 });
 
 /**
@@ -244,8 +232,25 @@ export const zLastDrive = z.object({
     soc_end_percent: z.number().nullable(),
     soc_start_percent: z.number().nullable(),
     start: zInstant,
-    state: zPeriodState
+    state: zDriveState
 });
+
+/**
+ * The body of `POST /api/v1/session`.
+ */
+export const zLoginRequest = z.object({
+    password: z.string().min(1).max(1024)
+});
+
+/**
+ * Why a stored value is not shown.
+ */
+export const zNotShownReason = z.enum([
+    'not_finite',
+    'integer_out_of_range',
+    'location',
+    'unexpected_form'
+]);
 
 /**
  * One bucket of usable samples.

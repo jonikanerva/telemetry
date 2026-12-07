@@ -5,25 +5,35 @@
 //!   the time of the snapshot. A drive or a session that starts earlier is
 //!   not in the snapshot. The bound keeps each statement of the read
 //!   small: at most about 50 Gear rows and a few charge state rows each
-//!   day.
-//! - **Drive.** The last drive of `consumption::periods` in the range,
-//!   with the values of `consumption::Samples::drive` and the `Soc` at
-//!   its start and end by the same rule. An ongoing drive has no values.
-//! - **Charge.** The last session of `charge::sessions` in the range,
-//!   with the values of `charge::summary`. The pause bound of 1 hour
+//!   day. The Gear input can start earlier, at the newest charge state
+//!   reading before the range (`charge::gear_from`).
+//! - **Drive.** The last drive of `consumption::periods` that starts in
+//!   the range, with the values of `consumption::Samples::drive`. The
+//!   `Soc` at the start and at the end are two independent boundary
+//!   values, by the rule of the charge values: the newest sample at or
+//!   before the start, at most `consumption::LOOKBACK` before it, and the
+//!   newest sample after the start and at or before the end. An ongoing
+//!   drive has only the `Soc` at the start.
+//! - **Charge.** The last session of `charge::sessions`, with the values
+//!   of `charge::summary`. The pause bound of 1 hour
 //!   (`charge::MAX_PAUSE`) divides the sessions.
-//! - **Losses.** A summary whose span meets a recorded loss of the range
-//!   gets `data_loss`, as a drive of the consumption view does.
+//! - **Losses.** A summary whose own span meets a recorded loss gets
+//!   `data_loss`, as a drive of the consumption view does. The span of a
+//!   drive ends at its end, or at the end of the range while it is
+//!   ongoing; the span of a session is `charge::loss_span`.
 //! - **Limits.** When a row limit cut the value rows of a summary, its
-//!   values are unknown.
+//!   values are unknown. A cut of the charge state or the Gear rows
+//!   leaves out a session that can have started before the cut point
+//!   (`charge::sessions`, "Row limits"). When the Gear cut leaves out a
+//!   drive, `last_drive` is the last drive after the cut, or null.
 
 use jiff::Timestamp;
 
-use crate::battery::gaps::{EventSnapshot, Gap, derive_gaps};
+use crate::battery::gaps::{EventRow, EventSnapshot, Gap, Limited, derive_gaps};
 use crate::battery::{ContractViolation, RangeKey, Window};
-use crate::charge::{ChargeInput, ChargeSummary, Session, sessions, summary};
+use crate::charge::{ChargeInput, ChargeSummary, Session, loss_span, sessions, summary};
 use crate::consumption::{
-    Drive, GearInput, Period, SampleInput, Samples, ValueField, meets_loss, periods,
+    Drive, GearInput, Period, SampleInput, Samples, ValueField, lookback_start, meets_loss, periods,
 };
 
 /// The range of the summaries.
@@ -35,17 +45,20 @@ pub const HISTORY_RANGE: RangeKey = RangeKey::Month;
 pub struct History {
     /// [`HISTORY_RANGE`], ending at the time of the snapshot.
     pub window: Window,
-    /// The Gear input of the range (`consumption::gear_input`).
+    /// The Gear input (`consumption::gear_input`) from
+    /// `charge::gear_from(charges.before, window.from())` to the end of
+    /// the range.
     pub gears: GearInput,
     /// The charge state input of the range (`charge::charge_input`).
     pub charges: ChargeInput,
-    /// The value rows of the window of the last drive: from
-    /// `consumption::LOOKBACK` before its start to its end.
+    /// The value rows of the window of the last drive ([`drive_window`]).
     pub drive_samples: SampleInput,
     /// The value rows of the window of the last session
     /// (`charge::sample_window`).
     pub charge_samples: SampleInput,
-    /// The loss rows of the range.
+    /// The loss rows: for each span of [`loss_spans`], at least one row
+    /// that meets the span when such a row exists. Rows that meet no span
+    /// change nothing.
     pub events: EventSnapshot,
 }
 
@@ -64,17 +77,67 @@ impl History {
     }
 }
 
-/// The last drive of the Gear input.
+/// The last drive of the Gear input that starts at or after `from`, the
+/// start of the range.
 #[must_use]
-pub fn last_drive(gears: &GearInput) -> Option<Period> {
-    periods(gears).last().copied()
+pub fn last_drive(gears: &GearInput, from: Timestamp) -> Option<Period> {
+    periods(gears)
+        .into_iter()
+        .rev()
+        .find(|period| period.start >= from)
 }
 
 /// The last session of the charge state input.
 #[must_use]
 pub fn last_session(charges: &ChargeInput, gears: &GearInput) -> Option<Session> {
     let drive_starts: Vec<Timestamp> = periods(gears).iter().map(|p| p.start).collect();
-    sessions(charges, &drive_starts).last().copied()
+    let gear_cut = if gears.truncated {
+        gears.readings.first().map(|(at, _)| *at)
+    } else {
+        None
+    };
+    sessions(charges, &drive_starts, gear_cut).last().copied()
+}
+
+/// The time window of the value rows of a drive, ends included: from
+/// `consumption::LOOKBACK` before its start to its end, or to its start
+/// while it is ongoing.
+#[must_use]
+pub fn drive_window(period: Period) -> (Timestamp, Timestamp) {
+    (
+        lookback_start(period.start),
+        period.end.unwrap_or(period.start),
+    )
+}
+
+/// The spans of the loss check, ends included: the span of the last drive
+/// (to its end, or to `to` while it is ongoing) and the span of the last
+/// session (`charge::loss_span`).
+#[must_use]
+pub fn loss_spans(
+    drive: Option<Period>,
+    session: Option<Session>,
+    to: Timestamp,
+) -> Vec<(Timestamp, Timestamp)> {
+    drive
+        .map(|period| (period.start, period.end.unwrap_or(to)))
+        .into_iter()
+        .chain(session.map(|session| loss_span(session, to)))
+        .collect()
+}
+
+/// Every loss row of `all`, uncut: the reference of the loss read of the
+/// summaries, which selects for each span of [`loss_spans`] the first
+/// loss row that meets it.
+#[must_use]
+pub fn select_losses(all: &[EventRow]) -> EventSnapshot {
+    EventSnapshot {
+        losses: Limited {
+            items: all.iter().filter(|row| row.is_loss()).cloned().collect(),
+            truncated: false,
+        },
+        restarts: Limited::default(),
+    }
 }
 
 /// The summary of the last drive.
@@ -82,7 +145,7 @@ pub fn last_session(charges: &ChargeInput, gears: &GearInput) -> Option<Session>
 pub struct DriveSummary {
     /// The values of the consumption rule, with `data_loss`.
     pub drive: Drive,
-    /// `Soc` at the start, percent; only for an ended drive.
+    /// `Soc` at the start, percent.
     pub soc_start: Option<f64>,
     /// `Soc` at the end, percent; only for an ended drive.
     pub soc_end: Option<f64>,
@@ -114,17 +177,16 @@ fn samples(input: &SampleInput) -> Samples {
 pub fn derive_summaries(history: &History) -> Result<Summaries, ContractViolation> {
     let gaps: Vec<Gap> = derive_gaps(&history.events.losses)?.items;
     let to = history.window.to();
-    let last_drive = last_drive(&history.gears).map(|period| {
+    let last_drive = last_drive(&history.gears, history.window.from()).map(|period| {
         let samples = samples(&history.drive_samples);
         let mut drive = samples.drive(period);
         drive.data_loss = meets_loss(period, to, &gaps);
-        let soc = period
-            .end
-            .and_then(|end| samples.change(ValueField::Soc, period.start, end));
         DriveSummary {
             drive,
-            soc_start: soc.map(|(first, _)| first),
-            soc_end: soc.map(|(_, last)| last),
+            soc_start: samples.start_value(ValueField::Soc, period.start),
+            soc_end: period
+                .end
+                .and_then(|end| samples.end_value(ValueField::Soc, period.start, end)),
         }
     });
     let last_charge = last_session(&history.charges, &history.gears)

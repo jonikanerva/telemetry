@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            e.run_id AS \"run_id!\",\n            e.occurred_at AS \"occurred_at!: jiff_sqlx::Timestamp\",\n            e.kind AS \"kind!\",\n            e.reason,\n            e.dropped_count,\n            e.first_received_at AS \"first_received_at: jiff_sqlx::Timestamp\",\n            e.last_received_at AS \"last_received_at: jiff_sqlx::Timestamp\"\n        FROM unnest($1::timestamptz[], $2::timestamptz[]) AS d (start_at, end_at)\n        JOIN LATERAL (\n            SELECT run_id, occurred_at, kind, reason, dropped_count,\n                   first_received_at, last_received_at\n            FROM ingest_event\n            WHERE (kind = 'zmq_shortfall'\n                   OR (kind = 'records_dropped' AND reason IN ('queue_full', 'database_refused')))\n              AND first_received_at <= d.end_at AND last_received_at >= d.start_at\n            ORDER BY first_received_at, last_received_at, occurred_at, run_id, kind\n            LIMIT 1\n        ) AS e ON true\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "dropped_count",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "dropped_count"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "first_received_at: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "first_received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_received_at: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_event",
+            "name": "last_received_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "36a37232d64fd2363f40fb1901209350f54bf720111c79573f815d221c736d4b"
+}

@@ -58,15 +58,25 @@ pub struct VehicleSnapshot {
     pub last_charge: Option<LastCharge>,
 }
 
-/// Whether a drive or a charge session has ended.
+/// Whether a drive has ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum PeriodState {
-    /// The period has ended; `end` holds its end.
+pub enum DriveState {
+    /// The drive has ended; `end` holds its end.
     Ended,
-    /// The period has no end yet; only the start values exist.
+    /// The drive has no end yet; only the start values exist.
     InProgress,
-    /// A charge session ended, but a lost reading hides its end: a drive
+}
+
+/// Whether a charge session has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChargeSessionState {
+    /// The session has ended; `end` holds its end.
+    Ended,
+    /// The session has no end yet; only the start values exist.
+    InProgress,
+    /// The session ended, but a lost reading hides its end: a drive
     /// started while the car still reported charging.
     EndUnknown,
 }
@@ -76,8 +86,9 @@ pub enum PeriodState {
 pub struct LastDrive {
     /// The first R, N, or D.
     pub start: Instant,
-    /// `ended` or `in_progress`. A drive in progress has only `start`.
-    pub state: PeriodState,
+    /// `ended` or `in_progress`. A drive in progress has only `start` and
+    /// `soc_start_percent`.
+    pub state: DriveState,
     /// The P that ends the drive, or null while it is in progress.
     #[schema(required = true)]
     pub end: Option<Instant>,
@@ -95,10 +106,12 @@ pub struct LastDrive {
     /// The consumption in Wh/km; only for a distance of at least 1 km.
     #[schema(required = true)]
     pub consumption_wh_per_km: Option<f64>,
-    /// The charge level (`Soc`) at the start, percent of the usable pack.
+    /// The charge level (`Soc`) at the start, percent of the usable pack:
+    /// the newest sample at or before the start, at most 1 hour before it.
     #[schema(required = true)]
     pub soc_start_percent: Option<f64>,
-    /// The charge level (`Soc`) at the end, percent of the usable pack.
+    /// The charge level (`Soc`) at the end, percent of the usable pack:
+    /// the newest sample after the start and at or before the end.
     #[schema(required = true)]
     pub soc_end_percent: Option<f64>,
     /// The mean of the `OutsideTemp` samples in the drive, °C (assumed:
@@ -124,7 +137,7 @@ pub struct LastCharge {
     pub start: Instant,
     /// `ended`, `in_progress`, or `end_unknown`. Only an ended session
     /// has `end` and the end values.
-    pub state: PeriodState,
+    pub state: ChargeSessionState,
     /// The end of the last charging interval of the session.
     #[schema(required = true)]
     pub end: Option<Instant>,
@@ -433,9 +446,9 @@ fn last_drive(summary: &DriveSummary) -> Result<LastDrive, MapError> {
     Ok(LastDrive {
         start: instant(drive.start)?,
         state: if drive.end.is_some() {
-            PeriodState::Ended
+            DriveState::Ended
         } else {
-            PeriodState::InProgress
+            DriveState::InProgress
         },
         end: drive.end.map(instant).transpose()?,
         duration_seconds: seconds(drive.duration)?,
@@ -452,9 +465,10 @@ fn last_drive(summary: &DriveSummary) -> Result<LastDrive, MapError> {
 
 fn last_charge(summary: &ChargeSummary) -> Result<LastCharge, MapError> {
     let (state, end) = match summary.end {
-        SessionEnd::Ended(end) => (PeriodState::Ended, Some(instant(end)?)),
-        SessionEnd::InProgress => (PeriodState::InProgress, None),
-        SessionEnd::Unknown => (PeriodState::EndUnknown, None),
+        SessionEnd::Ended(end) => (ChargeSessionState::Ended, Some(instant(end)?)),
+        SessionEnd::InProgress => (ChargeSessionState::InProgress, None),
+        // The drive start is only the latest possible end: no end.
+        SessionEnd::Unknown(_) => (ChargeSessionState::EndUnknown, None),
     };
     Ok(LastCharge {
         start: instant(summary.start)?,
