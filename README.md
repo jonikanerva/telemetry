@@ -94,7 +94,7 @@ vehicle ──TCP──▶ gate (ingest, port 4443) ──▶ fleet-telemetry (1
 | `config/telemetry_config.json` | Telemetry config for the vehicle: host, port, CA, and signals  |
 | `crates/ingest/`               | Rust ingest process                                            |
 | `crates/ingest/.sqlx/`         | Query metadata of the SQLx macros of `ingest`                  |
-| `crates/domain/`               | Package `telemetry-web-domain`: web domain rules of the battery and consumption views and the vehicle snapshot |
+| `crates/domain/`               | Package `telemetry-web-domain`: web domain rules of the battery and consumption views, the charge sessions, and the vehicle snapshot |
 | `crates/server/`               | Package `telemetry-web-server`: HTTP server, problem mapping, static files, contract export (ADR 0010) |
 | `contract/openapi.json`        | Committed OpenAPI 3.1 export of the server                     |
 | `packages/api-client/`         | Generated client and Zod schemas (`src/generated/`, never edited) and the facade |
@@ -250,6 +250,12 @@ URL:
 curl -sS --fail-with-body -H "Authorization: Bearer $AGENT_TOKEN" \
   https://tesla.calmdonut.com/api/v1/snapshot
 ```
+
+The snapshot holds the newest value of each snapshot field and the
+summaries `last_drive` and `last_charge`: the last drive and the last
+charge session that start in the 720 hours before the answer. A summary
+is `null` when no drive or session starts in that range. Distances are
+in km, energy in kWh, and the charge level in percent.
 
 The battery and consumption routes need a range, for example
 `/api/v1/battery?range=24h` and `/api/v1/consumption?range=7d`. A

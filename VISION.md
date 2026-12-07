@@ -139,7 +139,7 @@ Tesla overage.
 | Login sessions of the web application | Keep the owner signed in after a login | Session cookie in the owner's browser; where the server keeps session data is a technical choice of the first web PR | Session expiry or logout |
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
-| Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN | Not controlled by the product (xAI) |
+| Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN, but they hold the drive times and the charge times | Not controlled by the product (xAI) |
 | What a development task shows a coding agent: code, logs, and query results, also location, VIN, and signal values when the task needs them | The owner's coding agents build, check, and operate the product | The model provider of the agent: OpenAI, Anthropic, Google, or xAI with Cursor and SpaceX (one company, as the owner states) | Not controlled by the product (the provider) |
 
 - Forbidden data flows: location, VIN, or signal data to any party other
@@ -149,7 +149,8 @@ Tesla overage.
   and no VIN. Allowed flow: the vehicle snapshot, battery, and consumption
   answers go to the owner's agent at xAI through the agent token. They
   hold no coordinates and no VIN; the `LocatedAtHome`, `LocatedAtWork`,
-  and `LocatedAtFavorite` flags and the drive times are in them.
+  and `LocatedAtFavorite` flags, the drive times, and the charge times
+  are in them.
   Allowed flow: what a development task shows a coding agent goes to the
   model provider of that agent (Coding agents). For Grok and Cursor, the
   provider is xAI with Cursor and SpaceX. This flow can hold location,
