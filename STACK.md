@@ -892,7 +892,8 @@ agent gets the token.
   (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
   lead decision 2).
 - The lead may give a task to a coding agent of OpenAI, Anthropic, Google,
-  or xAI, with the same access as Claude Code (ADR 0021).
+  or xAI (also through Cursor), with the same access as Claude Code
+  (ADR 0021).
 
 ### Operating values
 
