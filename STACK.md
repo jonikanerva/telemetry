@@ -879,7 +879,7 @@ token and `WEB_AGENT_TOKEN_SHA256` with `telemetry-web-server
 new-agent-token` the same way (README, "Agent token"); only the owner's
 agent gets the token.
 
-### Lead authority (ADR 0004, ADR 0007, ADR 0018, ADR 0019)
+### Lead authority (ADR 0004, ADR 0018, ADR 0019, ADR 0021)
 
 - The lead may change and send the vehicle telemetry config when the
   estimated Tesla usage of the config stays below 8 USD each month in the
@@ -891,8 +891,8 @@ agent gets the token.
   (`weathered-feather-52305657`, ADR 0019) as isolated test databases, and an application role with limited privileges
   (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
   lead decision 2).
-- The lead may ask Codex for a read-only second review of a single
-  security-critical PR (ADR 0007).
+- The lead may give a task to a coding agent of OpenAI, Anthropic, Google,
+  or xAI, with the same access as Claude Code (ADR 0021).
 
 ### Operating values
 
