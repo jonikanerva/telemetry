@@ -42,17 +42,17 @@ production image, because the Dockerfile copies only the binary.
 **What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 18
 advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
 openssl DSA-6682-1). Debian published the fixes after the newest base image. The Dockerfile
-runs `apt-get upgrade`, so each Railway build installs them. 53 Debian 13 groups have no Debian fix; they
+runs `apt-get upgrade`, so each Railway build installs them. 55 Debian 13 groups have no Debian fix; they
 are accepted as a group with a reassessment rule. 14 of them are in
 libraries that the server process loads (glibc, libstdc++, libgcc).
 
 **Known exploited.** No compared CVE is in the CISA Known Exploited
 Vulnerabilities catalog (version 2026.12.04, 1814 entries; 0 matches).
-Compared on 6 December 2026: the CVE IDs of the image scans of
-`tesla/fleet-telemetry:v0.10.2` (60) and `debian:trixie-slim` (94)
+Compared on 7 December 2026: the CVE IDs of the image scans of
+`tesla/fleet-telemetry:v0.10.2` (60) and `debian:trixie-slim` (96)
 without ignore files, the CVE IDs of the entries of the three ignore
-files with the OSV aliases (72), and the 49 CVE IDs that OSV lists for
-the static C libraries (see "Static C libraries"); 157 distinct IDs.
+files with the OSV aliases (74), and the 49 CVE IDs that OSV lists for
+the static C libraries (see "Static C libraries"); 159 distinct IDs.
 
 **Needs action.** None.
 
@@ -85,7 +85,7 @@ Counts of the scan without ignore files:
   binary package, and the table counts a group once for each file: gcc-12
   appears four times. The Debian 12 rows contain 62 distinct IDs. More
   Debian 12 rows have the urgency "unimportant" and are hidden.
-- `debian:trixie-slim`: the table shows 81 advisories. These are 71
+- `debian:trixie-slim`: the table shows 83 advisories. These are 73
   distinct groups; the table counts the 5 util-linux groups three times,
   once for each util-linux version string. 28 more groups have the Debian
   urgency "unimportant". osv-scanner hides them, and they do not fail the
@@ -559,8 +559,8 @@ the build".
 
 ### No Debian fix: accepted as a group
 
-53 groups have no fix in Debian 13 in the triage snapshot (for openssl:
-in the advisory data of 6 December 2026). Decision:
+55 groups have no fix in Debian 13 in the triage snapshot (for openssl:
+in the advisory data of 6 December 2026; for sqlite3: of 7 December 2026). Decision:
 **accepted.** The only network input to the service is the mTLS port, and
 the running service does not execute the affected package tools.
 
@@ -601,7 +601,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (34 groups). Besides its shell builtins, the entrypoint runs
+packages (36 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -616,7 +616,7 @@ named above. The `chmod` and `install` steps run at build time.
 | pam | DEBIAN-CVE-2025-8941 (7.8), DEBIAN-CVE-2026-54411 (6.9) |
 | perl | DEBIAN-CVE-2026-9538 (7.5), -15534 (5.7), -40558 (not rated), -82560 (7.5) |
 | shadow | DEBIAN-CVE-2024-56433 (3.6) |
-| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8) |
+| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (3.3), -145577 (2.5) |
 | systemd | DEBIAN-CVE-2026-15059 (5.5), -16742 (6.7) |
 | tar | DEBIAN-CVE-2026-5704 (5.5), -18477 (4.4), -18508 (4.4) |
 
@@ -700,7 +700,7 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 | ------ | -------------------------- | ------ |
 | Fixed in the build (18) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (34) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (36) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (7) | Accepted, not affected | The server loads glibc, but no input reaches the faulty function (W4, W5; table below). |
 
@@ -756,7 +756,7 @@ Limits of the glibc decisions:
 - The 7 glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 71
+`osv-scanner-web-debian.toml` holds one entry for each of these 73
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -770,9 +770,9 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 6 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 71 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 73 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 71 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 73 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
   2027-01-25. The 14 glibc and gcc-14 entries rest on W3 and W5.
 - The `vuln` task selects the file from the Dockerfile and the image
@@ -821,9 +821,9 @@ required check and does not join `verify`. Evidence:
 
 - New gating advisories arrive often. The OSV publication date is a proxy
   for the day on which a finding first appears in the scan. Publication
-  dates of the 71 gating Debian 13 groups: 2 in December 2026 (until the
-  4th), 27 in November, 16 in October. They arrived on 11 different days
-  between 30 October and 4 December, and 8 of them after the base image of
+  dates of the 73 gating Debian 13 groups: 4 in December 2026 (until the
+  5th), 27 in November, 16 in October. They arrived on 12 different days
+  between 30 October and 5 December, and 10 of them after the base image of
   23 November. For the
   Go groups: 8 in October 2026.
 - In `verify`, each new advisory would fail the check for every open
@@ -858,13 +858,13 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 6 December 2026:
+1. `mise run vuln` (needs the network). Expected on 7 December 2026:
    exit 0; "Filtered 8 vulnerabilities" for the upstream image and
-   "Filtered 163 vulnerabilities" for each of the two Debian scans
+   "Filtered 165 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 6 December 2026: 77 and 81 in the summary lines.
+   writes. Expected on 7 December 2026: 77 and 83 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
@@ -872,8 +872,8 @@ days (ADR 0005).
    collect the CVE IDs and the `upstream` CVE IDs of the osv-scanner JSON
    output and of the OSV records of the ignore entries, add the CVE IDs
    of the OSV commit queries for the static C libraries (49 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog (157 distinct
-   IDs on 6 December 2026).
+   intersect with `.vulnerabilities[].cveID` of the catalog (159 distinct
+   IDs on 7 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for

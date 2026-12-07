@@ -341,6 +341,16 @@ id = "DEBIAN-CVE-2026-119591"
 effectiveUntil = 2027-01-25
 reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
 
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145576"
+effectiveUntil = 2027-01-25
+reason = "Accepted: no fix in Debian 13 on 2026-12-07. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145577"
+effectiveUntil = 2027-01-25
+reason = "Accepted: no fix in Debian 13 on 2026-12-07. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+
 
 # --- systemd ---
 [[IgnoredVulns]]
