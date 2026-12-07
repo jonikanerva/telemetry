@@ -209,7 +209,7 @@ async fn read_charges(
             return Err(SourceError::Internal("unexpected_charge_state"));
         };
         if row.before {
-            before = Some(state);
+            before = Some((row.at.to_jiff(), state));
         } else {
             newest_first.push((row.at.to_jiff(), state));
         }

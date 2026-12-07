@@ -212,7 +212,7 @@ fn sample(field: ValueField, time: &str, value: f64) -> DriveSample {
 
 /// A history with an ended drive (12.5 miles, 3 kWh) and a charge
 /// session with an interruption: Charging 01:00 to 02:00, Stopped, then
-/// Charging 03:00 to 04:00.
+/// Charging 02:30 to 04:00. The pause of 30 minutes joins the intervals.
 fn full_history() -> History {
     let samples = |rows: Vec<DriveSample>| SampleInput {
         samples: rows,
@@ -228,12 +228,12 @@ fn full_history() -> History {
             truncated: false,
         },
         charges: ChargeInput {
-            before: ChargeBefore::Reading(ChargeState::Disconnected),
+            before: ChargeBefore::Reading(at("2026-11-07T11:00:00Z"), ChargeState::Disconnected),
             readings: vec![
                 (at("2026-12-06T00:59:30Z"), ChargeState::Starting),
                 (at("2026-12-06T01:00:00Z"), ChargeState::Charging),
                 (at("2026-12-06T02:00:00Z"), ChargeState::Stopped),
-                (at("2026-12-06T03:00:00Z"), ChargeState::Charging),
+                (at("2026-12-06T02:30:00Z"), ChargeState::Charging),
                 (at("2026-12-06T04:00:00Z"), ChargeState::Complete),
             ],
             truncated: false,

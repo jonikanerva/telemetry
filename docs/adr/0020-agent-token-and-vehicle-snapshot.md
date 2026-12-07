@@ -95,8 +95,12 @@
    - The drive is the last drive of the consumption rule, with its
      values, and the charge level at its start and end by the same rule.
    - Owner rules (7 December 2026): (1) a charge starts at the first
-     `Charging` state, not at `Starting`; (2) the interruptions inside one
-     plug-in connection belong to one charge session; (3) the charge
+     `Charging` state, not at `Starting`; (2) `Charging` intervals belong
+     to one charge session only when the pause between them (the end of
+     one `Charging` interval to the start of the next) is at most 1 hour,
+     and no `Disconnected` state and no drive start lies between them; a
+     pause longer than 1 hour starts a new session, also while the cable
+     stays connected; (3) the charge
      level comes from the signal of the battery view (`Soc`); (4) the
      energy added is the charging-energy counter if it resets for each
      session, else the change of `EnergyRemaining`; (5) the distance is in
@@ -107,15 +111,29 @@
      Charging. Four closed `Charging` intervals exist, all AC. No
      `Disconnected` value exists yet. `ACChargingEnergyIn` does not reset
      at each interval, and `DCChargingEnergyIn` has no reliable reset.
+     The car stays on the charger for weeks with a 50 % limit and tops up
+     for a few minutes every few days (owner fact). The four stored
+     intervals are four such top-ups, days apart.
    - Lead decision for rule 4: no counter is proven to reset, so the
      energy added is the end minus the start `EnergyRemaining`. A missing
      boundary value gives an unknown energy, never 0.
-   - Lead decision for rule 2: one session is the set of `Charging`
-     intervals of one plug-in connection. A `Disconnected` state or the
-     start of a drive ends the connection: the car cannot drive while it
-     is plugged in. A session whose last interval has no end is in
-     progress and has only start values. A drive start while an interval
-     has no end gives an unknown end, never a guessed time.
+   - Rules of the lead for rule 2: a pause of exactly 1 hour joins the
+     intervals. The drive start is the drive rule of the consumption
+     view: the car cannot drive while it is plugged in. The session
+     starts at its first `Charging` and ends at the end of its last
+     interval. A session whose last interval has no end is in progress
+     and has only start values. An ended session grows when a `Charging`
+     comes within 1 hour of its end. A drive start while an interval has
+     no end gives an unknown end (`end_unknown`), never a guessed time;
+     this is the only case of `end_unknown`.
+   - Range start: a session that can have started before the range is
+     left out. This is the case when the newest reading before the range
+     is `Charging`, when the row limit cut the read, or when that reading
+     is another state than `Disconnected` and the first `Charging` of the
+     range comes at most 1 hour after it. The time of that reading is the
+     latest possible end of the last interval before the range. The left
+     out session ends at a `Disconnected` state, a drive start, or a
+     pause longer than 1 hour.
    - A place of a charge is not in the summary. The snapshot already
      holds the `LocatedAt*` flags of the newest rows.
 
@@ -153,6 +171,12 @@ and the Neon CU-hours of the month.
   Owner rule 4 prefers a counter that resets for each session. The stored
   data shows no such reset, so the counter would add the energy of
   earlier sessions.
+- **One session for each plug-in connection (decision 9, rule 2).** A
+  `Disconnected` state or a drive start would end the session. The car
+  stays connected for weeks and tops up every few days, so one session
+  would span weeks, and the change of `EnergyRemaining` over the whole
+  stay would hide most of the energy of the top-ups. The owner chose the
+  pause bound of 1 hour.
 - **No range bound for the summaries (decision 9).** A drive or a session
   of any age would be found, but the Gear and charge state reads would
   grow with the history.
@@ -165,9 +189,13 @@ and the Neon CU-hours of the month.
   answers until the owner rotates the token. The answers hold no
   coordinates; the `LocatedAt*` flags, the drive times, and the charge
   times still tell where and when the owner is.
-- A summary older than 720 hours is null. A charge session of a plug-in
-  connection that is open at the range start is left out until a
-  `Disconnected` state or a drive start.
+- A summary older than 720 hours is null. A charge session that can
+  have started before the range is left out (decision 9, range start).
+  A charge in progress is hidden only when its session started before
+  the range or within 1 hour after the newest reading before the range.
+  A top-up session starts a few minutes before it ends, so this needs a
+  session of about 720 hours, a lost end reading, or a charge at the
+  range start.
 - A merge that changes `db/**` also releases ingest (its watch path).
   `db/roles.sql` must run on production before the web release, else the
   snapshot read fails with a privilege error (500).
@@ -188,6 +216,6 @@ Removing the code is one PR. Revoking the grant is one change of
   agent: a new owner decision.
 - Decision 9, rule 4: enough stored sessions, AC and DC, to prove that a
   charging-energy counter resets for each session.
-- Decision 9, rule 2: the first stored `Disconnected` value, or a
-  plug-in field (latch, cable type, charge port door) that changes with
-  each connection.
+- Decision 9, rule 2: a charge session with a pause longer than 1 hour
+  that the owner sees as one charge, or top-ups that come less than 1
+  hour apart.

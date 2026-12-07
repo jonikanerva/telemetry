@@ -479,7 +479,7 @@ fn consumption_snapshot(
         gear,
         MAX_GEAR_ROWS,
     );
-    let gears = gear_input(before, in_range, MAX_GEAR_ROWS);
+    let gears = gear_input(before.map(|(_, r)| r), in_range, MAX_GEAR_ROWS);
     let windows = sample_windows(&periods(&gears));
     let mut rows: Vec<_> = of_vehicle()
         .filter_map(|signal| {
@@ -505,8 +505,9 @@ fn consumption_snapshot(
     })
 }
 
-/// The newest reading before a window and the readings of the window.
-type ReadingsOf<T> = (Option<T>, Vec<(jiff::Timestamp, T)>);
+/// The newest reading before a window with its time, and the readings of
+/// the window.
+type ReadingsOf<T> = (Option<(jiff::Timestamp, T)>, Vec<(jiff::Timestamp, T)>);
 
 /// The readings of `field` before the window end, through the rule
 /// `reading`: the newest reading before the window, and the readings of
@@ -530,10 +531,7 @@ fn readings<T: Copy>(
         .filter_map(|signal| reading(&raw(signal)).map(|r| (signal.created_at.timestamp(), r)))
         .collect();
     all.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    let before = all
-        .iter()
-        .find(|(at, _)| *at < window.from())
-        .map(|(_, r)| *r);
+    let before = all.iter().find(|(at, _)| *at < window.from()).copied();
     let mut in_range: Vec<_> = all
         .into_iter()
         .filter(|(at, _)| window.contains(*at))
@@ -566,7 +564,7 @@ fn history(
         gear,
         MAX_GEAR_ROWS,
     );
-    let gears = gear_input(before, in_range, MAX_GEAR_ROWS);
+    let gears = gear_input(before.map(|(_, r)| r), in_range, MAX_GEAR_ROWS);
     let (before, in_range) = readings(
         scenario,
         vehicle_id,

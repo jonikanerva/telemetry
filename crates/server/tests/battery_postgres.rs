@@ -1761,12 +1761,15 @@ fn reference_history(
     use telemetry_web_domain::consumption::{
         GEAR_FIELD, MAX_GEAR_ROWS, SampleInput, ValueField, gear, gear_input, sample,
     };
+    /// The newest reading before the window with its time, and the
+    /// readings of the window.
+    type ReadingsOf<T> = (Option<(Timestamp, T)>, Vec<(Timestamp, T)>);
     fn split<T: Copy>(
         rows: &Rows,
         window: Window,
         field: i32,
         reading: impl Fn(&RawValue<'_>) -> Option<T>,
-    ) -> (Option<T>, Vec<(Timestamp, T)>) {
+    ) -> ReadingsOf<T> {
         let mut all: Vec<_> = rows
             .signals
             .iter()
@@ -1774,10 +1777,7 @@ fn reference_history(
             .filter_map(|s| reading(&s.raw().value).map(|r| (s.created_at, r)))
             .collect();
         all.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        let before = all
-            .iter()
-            .find(|(at, _)| *at < window.from())
-            .map(|(_, r)| *r);
+        let before = all.iter().find(|(at, _)| *at < window.from()).copied();
         (
             before,
             all.into_iter()
@@ -1786,7 +1786,7 @@ fn reference_history(
         )
     }
     let (before, newest_first) = split(rows, window, GEAR_FIELD, gear);
-    let gears = gear_input(before, newest_first, MAX_GEAR_ROWS);
+    let gears = gear_input(before.map(|(_, r)| r), newest_first, MAX_GEAR_ROWS);
     let (before, newest_first) = split(rows, window, DETAILED_CHARGE_STATE_FIELD, charge_state);
     let charges = charge_input(before, newest_first, MAX_CHARGE_ROWS);
     let samples = SampleInput {
@@ -1832,7 +1832,12 @@ fn summary_rows() -> Rows {
         row(8, "2026-11-25T07:59:00Z", 5, 80.0),
         row(8, "2026-11-25T08:29:00Z", 5, 76.0),
         row(86, "2026-11-25T08:10:00Z", 5, -2.0),
-        // Session 2: Starting, Charging, Stopped, Charging, Complete.
+        // A top-up of 5 minutes. The pause of more than one hour to
+        // session 2 divides the two, with the cable connected.
+        row(179, "2026-11-26T10:00:00Z", 32, 4.0),
+        row(179, "2026-11-26T10:05:00Z", 32, 5.0),
+        // Session 2: Starting, Charging, Stopped, Charging, Complete. The
+        // pause of 45 minutes joins the two intervals.
         row(179, "2026-11-26T21:59:30Z", 32, 3.0),
         row(179, "2026-11-26T22:00:00Z", 32, 4.0),
         // No reading: Unknown, the invalid marker, and the other enum.
@@ -1840,7 +1845,7 @@ fn summary_rows() -> Rows {
         row(179, "2026-11-26T22:31:00Z", 10, 0.0),
         row(179, "2026-11-26T22:32:00Z", 8, 6.0),
         row(179, "2026-11-26T23:00:00Z", 32, 6.0),
-        row(179, "2026-11-27T01:00:00Z", 32, 4.0),
+        row(179, "2026-11-26T23:45:00Z", 32, 4.0),
         row(179, "2026-11-27T02:00:00Z", 32, 5.0),
         // The values of session 2: the newest at or before the start, the
         // newest at the end; one after the end and one before the
@@ -1948,22 +1953,25 @@ async fn a_charge_in_progress_reads_its_start_values_and_marks_a_loss() {
 }
 
 /// Without rows of the summaries, the read gives an empty history; a
-/// connection open at the range start leaves out its session.
+/// session open at the range start is left out.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_history_rows_give_no_summary() {
     use telemetry_web_domain::snapshot::summary::{Summaries, derive_summaries};
     let rows = Rows {
         vehicles: 1,
         signals: vec![
-            row(179, "2026-10-28T11:00:00Z", 32, 5.0),
-            row(179, "2026-11-26T22:00:00Z", 32, 4.0),
-            row(179, "2026-11-26T23:00:00Z", 32, 5.0),
+            // Charging before the range; the pause of 30 minutes joins
+            // the next interval to it.
+            row(179, "2026-10-28T11:00:00Z", 32, 4.0),
+            row(179, "2026-10-28T12:30:00Z", 32, 5.0),
+            row(179, "2026-10-28T13:00:00Z", 32, 4.0),
+            row(179, "2026-10-28T13:30:00Z", 32, 5.0),
         ],
         ..Rows::default()
     };
     with_rows(&rows, async move |mut conn: PgConnection, _| {
         let read = read_rows(&mut conn, at(NOW)).await.unwrap();
-        assert_eq!(read.history.charges.readings.len(), 2);
+        assert_eq!(read.history.charges.readings.len(), 3);
         assert_eq!(
             derive_summaries(&read.history).unwrap(),
             Summaries::default()

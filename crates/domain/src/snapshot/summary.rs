@@ -10,7 +10,8 @@
 //!   with the values of `consumption::Samples::drive` and the `Soc` at
 //!   its start and end by the same rule. An ongoing drive has no values.
 //! - **Charge.** The last session of `charge::sessions` in the range,
-//!   with the values of `charge::summary`.
+//!   with the values of `charge::summary`. The pause bound of 1 hour
+//!   (`charge::MAX_PAUSE`) divides the sessions.
 //! - **Losses.** A summary whose span meets a recorded loss of the range
 //!   gets `data_loss`, as a drive of the consumption view does.
 //! - **Limits.** When a row limit cut the value rows of a summary, its

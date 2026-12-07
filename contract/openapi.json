@@ -1342,7 +1342,7 @@
       },
       "LastCharge": {
         "type": "object",
-        "description": "The last charge session: the charging intervals of one plug-in\nconnection. A drive or a `Disconnected` state ends the connection.\nTimes are on the vehicle clock.",
+        "description": "The last charge session: a group of charging intervals. The next\ninterval joins the group when the pause between the two is at most 1\nhour and no drive and no `Disconnected` state lies between them. An\nended session grows when a charge starts again within 1 hour of its\nend. Times are on the vehicle clock.",
         "required": [
           "start",
           "state",

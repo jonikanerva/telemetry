@@ -88,14 +88,15 @@ fn the_row_limit_cuts_the_oldest_readings_and_the_start() {
         (at("2026-12-07T02:00:00Z"), ChargeState::Charging),
         (at("2026-12-07T01:00:00Z"), ChargeState::Starting),
     ];
-    let cut = charge_input(Some(ChargeState::Disconnected), newest_first.clone(), 2);
+    let before = Some((at("2026-12-06T01:00:00Z"), ChargeState::Disconnected));
+    let cut = charge_input(before, newest_first.clone(), 2);
     assert_eq!(cut.before, ChargeBefore::Cut);
     assert!(cut.truncated);
     assert_eq!(cut.readings.first().unwrap().1, ChargeState::Charging);
-    let whole = charge_input(Some(ChargeState::Disconnected), newest_first, 3);
+    let whole = charge_input(before, newest_first, 3);
     assert_eq!(
         whole.before,
-        ChargeBefore::Reading(ChargeState::Disconnected)
+        ChargeBefore::Reading(at("2026-12-06T01:00:00Z"), ChargeState::Disconnected)
     );
     assert_eq!(whole.readings.len(), 3);
     assert!(!whole.truncated);
@@ -130,22 +131,87 @@ fn a_session_starts_at_charging_not_at_starting() {
 #[test]
 fn an_interrupted_charge_in_one_connection_is_one_session() {
     let input = charges(
-        ChargeBefore::Reading(ChargeState::Disconnected),
+        ChargeBefore::Reading(at("2026-12-06T21:00:00Z"), ChargeState::Disconnected),
         &[
             ("2026-12-06T22:00:00Z", STARTING),
             ("2026-12-06T22:00:30Z", CHARGING),
             ("2026-12-06T23:00:00Z", STOPPED),
-            ("2026-12-06T23:30:00Z", NO_POWER),
-            ("2026-12-07T01:00:00Z", STARTING),
-            ("2026-12-07T01:00:30Z", CHARGING),
+            ("2026-12-06T23:20:00Z", NO_POWER),
+            ("2026-12-06T23:40:00Z", STARTING),
+            ("2026-12-06T23:40:30Z", CHARGING),
             // A repeated Charging changes nothing.
-            ("2026-12-07T01:30:00Z", CHARGING),
+            ("2026-12-06T23:50:00Z", CHARGING),
             ("2026-12-07T03:00:00Z", COMPLETE),
         ],
     );
     assert_eq!(
         sessions(&input, &[]),
         [ended("2026-12-06T22:00:30Z", "2026-12-07T03:00:00Z")]
+    );
+}
+
+/// Two intervals with a pause from 22:30:00 to `next`.
+fn pause_until(next: &str) -> ChargeInput {
+    charges(
+        ChargeBefore::Nothing,
+        &[
+            ("2026-12-06T22:00:00Z", CHARGING),
+            ("2026-12-06T22:30:00Z", STOPPED),
+            (next, CHARGING),
+            ("2026-12-07T01:00:00Z", COMPLETE),
+        ],
+    )
+}
+
+#[test]
+fn a_pause_below_one_hour_joins_the_intervals() {
+    assert_eq!(
+        sessions(&pause_until("2026-12-06T23:29:59Z"), &[]),
+        [ended("2026-12-06T22:00:00Z", "2026-12-07T01:00:00Z")]
+    );
+}
+
+#[test]
+fn a_pause_of_exactly_one_hour_joins_the_intervals() {
+    assert_eq!(MAX_PAUSE, SignedDuration::from_hours(1));
+    assert_eq!(
+        sessions(&pause_until("2026-12-06T23:30:00Z"), &[]),
+        [ended("2026-12-06T22:00:00Z", "2026-12-07T01:00:00Z")]
+    );
+}
+
+#[test]
+fn a_pause_above_one_hour_splits_the_intervals() {
+    assert_eq!(
+        sessions(&pause_until("2026-12-06T23:30:00.000001Z"), &[]),
+        [
+            ended("2026-12-06T22:00:00Z", "2026-12-06T22:30:00Z"),
+            ended("2026-12-06T23:30:00.000001Z", "2026-12-07T01:00:00Z"),
+        ]
+    );
+}
+
+#[test]
+fn a_long_pause_with_the_cable_connected_splits_the_intervals() {
+    // The car stays on the charger with a 50 % limit and tops up for a
+    // few minutes every few days. No Disconnected and no drive.
+    let input = charges(
+        ChargeBefore::Reading(at("2026-11-20T10:00:00Z"), ChargeState::Complete),
+        &[
+            ("2026-12-02T20:06:30Z", STARTING),
+            ("2026-12-02T20:06:41Z", CHARGING),
+            ("2026-12-02T20:13:23Z", COMPLETE),
+            ("2026-12-06T01:40:20Z", STARTING),
+            ("2026-12-06T01:40:25Z", CHARGING),
+            ("2026-12-06T01:47:04Z", STOPPED),
+        ],
+    );
+    assert_eq!(
+        sessions(&input, &[]),
+        [
+            ended("2026-12-02T20:06:41Z", "2026-12-02T20:13:23Z"),
+            ended("2026-12-06T01:40:25Z", "2026-12-06T01:47:04Z"),
+        ]
     );
 }
 
@@ -165,52 +231,69 @@ fn a_charge_without_an_end_is_in_progress() {
             end: SessionEnd::InProgress,
         }]
     );
+    // An ended session before it stays ended.
+    let after_pause = pause_until("2026-12-07T10:00:00Z");
+    let mut readings = after_pause.readings.clone();
+    readings.pop();
+    let input = ChargeInput {
+        readings,
+        ..after_pause
+    };
+    assert_eq!(
+        sessions(&input, &[]),
+        [
+            ended("2026-12-06T22:00:00Z", "2026-12-06T22:30:00Z"),
+            Session {
+                start: at("2026-12-07T10:00:00Z"),
+                end: SessionEnd::InProgress,
+            },
+        ]
+    );
 }
 
 #[test]
-fn a_drive_divides_two_sessions() {
-    let input = charges(
-        ChargeBefore::Nothing,
-        &[
-            ("2026-12-05T22:00:00Z", CHARGING),
-            ("2026-12-05T23:00:00Z", COMPLETE),
-            ("2026-12-06T22:00:00Z", CHARGING),
-            ("2026-12-06T23:00:00Z", COMPLETE),
-        ],
-    );
+fn a_drive_in_a_short_pause_divides_two_sessions() {
+    let input = pause_until("2026-12-06T23:00:00Z");
     assert_eq!(
-        sessions(&input, &starts(&["2026-12-06T08:00:00Z"])),
+        sessions(&input, &starts(&["2026-12-06T22:40:00Z"])),
         [
-            ended("2026-12-05T22:00:00Z", "2026-12-05T23:00:00Z"),
-            ended("2026-12-06T22:00:00Z", "2026-12-06T23:00:00Z"),
+            ended("2026-12-06T22:00:00Z", "2026-12-06T22:30:00Z"),
+            ended("2026-12-06T23:00:00Z", "2026-12-07T01:00:00Z"),
         ]
     );
     // Without the drive, the two intervals are one session.
     assert_eq!(
         sessions(&input, &[]),
-        [ended("2026-12-05T22:00:00Z", "2026-12-06T23:00:00Z")]
+        [ended("2026-12-06T22:00:00Z", "2026-12-07T01:00:00Z")]
     );
 }
 
 #[test]
-fn a_disconnect_divides_two_sessions() {
+fn a_disconnect_in_a_short_pause_divides_two_sessions() {
     let input = charges(
         ChargeBefore::Nothing,
         &[
-            ("2026-12-05T22:00:00Z", CHARGING),
-            ("2026-12-05T23:00:00Z", COMPLETE),
-            ("2026-12-06T07:00:00Z", DISCONNECTED),
             ("2026-12-06T22:00:00Z", CHARGING),
+            ("2026-12-06T22:30:00Z", COMPLETE),
+            ("2026-12-06T22:35:00Z", DISCONNECTED),
+            ("2026-12-06T23:00:00Z", CHARGING),
             // A disconnect while charging ends the interval at its time.
-            ("2026-12-06T22:30:00Z", DISCONNECTED),
+            ("2026-12-06T23:30:00Z", DISCONNECTED),
         ],
     );
     assert_eq!(
         sessions(&input, &[]),
         [
-            ended("2026-12-05T22:00:00Z", "2026-12-05T23:00:00Z"),
             ended("2026-12-06T22:00:00Z", "2026-12-06T22:30:00Z"),
+            ended("2026-12-06T23:00:00Z", "2026-12-06T23:30:00Z"),
         ]
+    );
+    // Without the first disconnect, the two intervals are one session.
+    let mut joined = input.clone();
+    joined.readings.remove(2);
+    assert_eq!(
+        sessions(&joined, &[]),
+        [ended("2026-12-06T22:00:00Z", "2026-12-06T23:30:00Z")]
     );
 }
 
@@ -227,35 +310,46 @@ fn a_drive_start_inside_an_interval_gives_an_unknown_end() {
 }
 
 #[test]
-fn a_connection_open_at_the_range_start_is_left_out_until_a_boundary() {
+fn a_session_open_at_the_range_start_is_left_out_until_a_boundary() {
+    // Two intervals that one pause of 30 minutes joins, then a pause
+    // longer than one hour.
     let rows = [
         ("2026-12-06T01:00:00Z", CHARGING),
-        ("2026-12-06T02:00:00Z", COMPLETE),
+        ("2026-12-06T01:30:00Z", COMPLETE),
+        ("2026-12-06T02:00:00Z", CHARGING),
+        ("2026-12-06T02:30:00Z", COMPLETE),
         ("2026-12-06T22:00:00Z", CHARGING),
         ("2026-12-06T23:00:00Z", COMPLETE),
     ];
+    let late = ended("2026-12-06T22:00:00Z", "2026-12-06T23:00:00Z");
+    // The session of the first two intervals can have started before the
+    // range: the last interval before the range can have ended at the
+    // time of the newest reading before it, or the session still charges.
     for before in [
-        ChargeBefore::Reading(ChargeState::Complete),
-        ChargeBefore::Reading(ChargeState::Charging),
-        ChargeBefore::Reading(ChargeState::Stopped),
+        ChargeBefore::Reading(at("2026-12-06T00:30:00Z"), ChargeState::Complete),
+        ChargeBefore::Reading(at("2026-12-06T00:00:00Z"), ChargeState::Stopped),
+        ChargeBefore::Reading(at("2026-12-05T10:00:00Z"), ChargeState::Charging),
         ChargeBefore::Cut,
     ] {
         let input = charges(before, &rows);
-        assert_eq!(sessions(&input, &[]), [], "{before:?}");
-        // A drive in the range ends the open connection.
+        assert_eq!(sessions(&input, &[]), [late], "{before:?}");
+        // A drive in the short pause ends the open session.
         assert_eq!(
-            sessions(&input, &starts(&["2026-12-06T08:00:00Z"])),
-            [ended("2026-12-06T22:00:00Z", "2026-12-06T23:00:00Z")],
+            sessions(&input, &starts(&["2026-12-06T01:40:00Z"])),
+            [ended("2026-12-06T02:00:00Z", "2026-12-06T02:30:00Z"), late],
             "{before:?}"
         );
     }
+    // The start is in the range after no reading, a disconnect, or a
+    // pause longer than one hour after the newest reading before it.
     for before in [
         ChargeBefore::Nothing,
-        ChargeBefore::Reading(ChargeState::Disconnected),
+        ChargeBefore::Reading(at("2026-12-05T10:00:00Z"), ChargeState::Disconnected),
+        ChargeBefore::Reading(at("2026-12-05T23:59:59Z"), ChargeState::Complete),
     ] {
         assert_eq!(
             sessions(&charges(before, &rows), &[]),
-            [ended("2026-12-06T01:00:00Z", "2026-12-06T23:00:00Z")],
+            [ended("2026-12-06T01:00:00Z", "2026-12-06T02:30:00Z"), late],
             "{before:?}"
         );
     }
@@ -384,6 +478,66 @@ fn the_stored_interval_of_29_november_gives_its_energy() {
     assert_eq!(charge.soc_end, Some(49.975_574_010_747_44));
     let energy = charge.energy_added_kwh.unwrap();
     assert!((energy - 1.24).abs() < 1e-6, "{energy}");
+    assert!(!charge.data_loss);
+}
+
+#[test]
+fn the_stored_top_ups_are_four_sessions_and_the_last_has_its_own_values() {
+    // The shape of the production aggregates of 7 December 2026: four
+    // top-ups of a few minutes, days apart, with no Disconnected and no
+    // drive. Times in UTC (+02 in the aggregates); the values of the last
+    // top-up are the aggregates, the other values are synthetic.
+    let history = History {
+        charges: charges(
+            ChargeBefore::Nothing,
+            &[
+                ("2026-11-27T10:00:00Z", COMPLETE),
+                ("2026-11-29T04:59:00Z", STARTING),
+                ("2026-11-29T04:59:09.056745Z", CHARGING),
+                ("2026-11-29T05:00:00.521985Z", COMPLETE),
+                ("2026-11-29T19:59:50Z", STARTING),
+                ("2026-11-29T20:00:02.49223Z", CHARGING),
+                ("2026-11-29T20:16:42.49201Z", STOPPED),
+                ("2026-12-02T20:06:30Z", STARTING),
+                ("2026-12-02T20:06:41.018437Z", CHARGING),
+                ("2026-12-02T20:13:23.018039Z", COMPLETE),
+                ("2026-12-06T01:40:10Z", STARTING),
+                ("2026-12-06T01:40:25.29164Z", CHARGING),
+                ("2026-12-06T01:47:04.877905Z", COMPLETE),
+            ],
+        ),
+        charge_samples: samples(vec![
+            // Values of the first top-up: they must not reach the last.
+            s(E, "2026-11-29T04:58:00Z", 41.999_999_061_226_845),
+            s(Soc, "2026-11-29T04:58:00Z", 48.094_772_838_299_946),
+            s(E, "2026-12-06T01:40:20Z", 42.119_999_058_544_636),
+            s(Soc, "2026-12-06T01:40:23Z", 48.534_440_644_846_114),
+            s(E, "2026-12-06T01:47:00Z", 43.119_999_036_192_894),
+            s(Soc, "2026-12-06T01:47:04.877905Z", 49.658_036_150_464_09),
+        ]),
+        ..empty()
+    };
+    let drive_starts: Vec<Timestamp> = Vec::new();
+    assert_eq!(
+        sessions(&history.charges, &drive_starts),
+        [
+            ended("2026-11-29T04:59:09.056745Z", "2026-11-29T05:00:00.521985Z"),
+            ended("2026-11-29T20:00:02.49223Z", "2026-11-29T20:16:42.49201Z"),
+            ended("2026-12-02T20:06:41.018437Z", "2026-12-02T20:13:23.018039Z"),
+            ended("2026-12-06T01:40:25.29164Z", "2026-12-06T01:47:04.877905Z"),
+        ]
+    );
+    let charge = derive_summaries(&history).unwrap().last_charge.unwrap();
+    assert_eq!(charge.start, at("2026-12-06T01:40:25.29164Z"));
+    assert_eq!(
+        charge.end,
+        SessionEnd::Ended(at("2026-12-06T01:47:04.877905Z"))
+    );
+    assert_eq!(charge.duration.unwrap().as_secs(), 399);
+    assert_eq!(charge.soc_start, Some(48.534_440_644_846_114));
+    assert_eq!(charge.soc_end, Some(49.658_036_150_464_09));
+    let energy = charge.energy_added_kwh.unwrap();
+    assert!((energy - 1.0).abs() < 1e-6, "{energy}");
     assert!(!charge.data_loss);
 }
 
@@ -617,17 +771,18 @@ fn the_last_session_splits_at_the_drives_of_the_gear_input() {
         ],
         10,
     );
+    // A pause of 50 minutes: only the drive divides the sessions.
     let charges = charges(
         ChargeBefore::Nothing,
         &[
-            ("2026-12-05T22:00:00Z", CHARGING),
-            ("2026-12-05T23:00:00Z", COMPLETE),
-            ("2026-12-06T22:00:00Z", CHARGING),
-            ("2026-12-06T23:00:00Z", COMPLETE),
+            ("2026-12-06T07:00:00Z", CHARGING),
+            ("2026-12-06T07:50:00Z", COMPLETE),
+            ("2026-12-06T08:40:00Z", CHARGING),
+            ("2026-12-06T09:00:00Z", COMPLETE),
         ],
     );
     assert_eq!(
         last_session(&charges, &gears),
-        Some(ended("2026-12-06T22:00:00Z", "2026-12-06T23:00:00Z"))
+        Some(ended("2026-12-06T08:40:00Z", "2026-12-06T09:00:00Z"))
     );
 }

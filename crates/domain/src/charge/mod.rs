@@ -10,20 +10,28 @@
 //! - **Interval.** A charging interval starts at the first Charging after
 //!   another reading or after no reading, not at Starting (rule 1). It
 //!   ends at the next reading that is not Charging.
-//! - **Session.** One plug-in connection holds one session: every
-//!   charging interval of the connection belongs to it (rule 2). A
-//!   connection ends at Disconnected or at the start of a drive (the drive
-//!   rule of `crate::consumption`): the car cannot drive while it is
-//!   plugged in. The session starts at its first Charging and ends at the
-//!   end of its last interval. A session whose last interval has no end
-//!   is in progress. When a drive starts while an interval has no end, a
-//!   reading is lost: the end of the session is unknown, never a guessed
-//!   time.
+//! - **Session.** One session is a group of charging intervals (rule 2,
+//!   owner decision of 7 December 2026). The next interval joins the
+//!   group when the pause from the end of one interval to the start of
+//!   the next is at most [`MAX_PAUSE`] (1 hour; exactly 1 hour joins),
+//!   and no Disconnected and no drive start lies between them. A longer
+//!   pause starts a new session, also while the cable stays connected.
+//!   The drive start is the drive rule of `crate::consumption`: the car
+//!   cannot drive while it is plugged in. The session starts at its first
+//!   Charging and ends at the end of its last interval. A session whose
+//!   last interval has no end is in progress. An ended session can still
+//!   grow: a Charging within [`MAX_PAUSE`] of its end joins it. When a
+//!   drive starts while an interval has no end, a reading is lost: the
+//!   end of the session is unknown, never a guessed time.
 //! - **Range start.** Only sessions that start inside the range count.
-//!   When the newest reading before the range is not Disconnected, or the
-//!   row limit cut the read, a connection can be open at the range start:
-//!   its intervals are left out until the first Disconnected or drive
-//!   start of the range. Its start is not in the range.
+//!   A session of an unknown start can be open at the range start: when
+//!   the newest reading before the range is Charging, when the row limit
+//!   cut the read, or when that reading is another state that is not
+//!   Disconnected. In the last case, the last interval before the range
+//!   ended at or before that reading, so the time of that reading is the
+//!   latest possible end of the pause. The intervals of the open session
+//!   are left out until a Disconnected, a drive start, or a pause longer
+//!   than [`MAX_PAUSE`] (counted from that latest possible end) ends it.
 //! - **Values.** The charge level is `Soc`, the field of the battery view
 //!   (rule 3). The energy added is the end minus the start
 //!   `EnergyRemaining` (rule 4): neither charging-energy counter is proven
@@ -45,6 +53,11 @@ pub const DETAILED_CHARGE_STATE_FIELD: i32 = 179;
 
 /// The `value_type` of `DetailedChargeStateValue` (`vehicle_data.proto`).
 pub const VALUE_TYPE_DETAILED_CHARGE_STATE: i16 = 32;
+
+/// The longest pause between two charging intervals of one session: the
+/// pause from the end of one interval to the start of the next. A pause of
+/// exactly this length still joins the intervals (rule 2).
+pub const MAX_PAUSE: SignedDuration = SignedDuration::from_hours(1);
 
 /// The most charge state rows of one read: the vehicle sends the state on
 /// change, a few rows for each charge.
@@ -90,8 +103,8 @@ pub const fn charge_state(raw: &RawValue<'_>) -> Option<ChargeState> {
 pub enum ChargeBefore {
     /// No reading exists before.
     Nothing,
-    /// The newest reading before the range.
-    Reading(ChargeState),
+    /// The newest reading before the range, and its time.
+    Reading(Timestamp, ChargeState),
     /// The row limit cut the read: the earlier readings are not known.
     Cut,
 }
@@ -111,7 +124,7 @@ pub struct ChargeInput {
 /// `consumption::gear_input` does for the Gear readings.
 #[must_use]
 pub fn charge_input(
-    before: Option<ChargeState>,
+    before: Option<(Timestamp, ChargeState)>,
     mut newest_first: Vec<(Timestamp, ChargeState)>,
     max: usize,
 ) -> ChargeInput {
@@ -121,7 +134,7 @@ pub fn charge_input(
     ChargeInput {
         before: match (truncated, before) {
             (true, _) => ChargeBefore::Cut,
-            (false, Some(state)) => ChargeBefore::Reading(state),
+            (false, Some((at, state))) => ChargeBefore::Reading(at, state),
             (false, None) => ChargeBefore::Nothing,
         },
         readings: newest_first,
@@ -161,8 +174,25 @@ enum Event {
 enum Open {
     /// An interval has no end yet.
     Charging,
-    /// The last interval ended at this time.
+    /// The last interval ended at this time, or at the latest at this
+    /// time for a session of an unknown start.
     Paused(Timestamp),
+}
+
+/// An open session: its first Charging, or `None` when the start is not
+/// in the range (the rule of the module, "Range start").
+type OpenSession = (Option<Timestamp>, Open);
+
+/// The session of a closed open session, or `None` when its start is
+/// not in the range.
+fn close(open: OpenSession, drive_start: bool) -> Option<Session> {
+    let (start, state) = open;
+    let end = match state {
+        Open::Charging if drive_start => SessionEnd::Unknown,
+        Open::Charging => SessionEnd::InProgress,
+        Open::Paused(end) => SessionEnd::Ended(end),
+    };
+    start.map(|start| Session { start, end })
 }
 
 /// The sessions of the readings, oldest first (the rule of the module).
@@ -177,32 +207,30 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
         .collect();
     // A stable sort keeps a reading before a drive start at one instant.
     events.sort_by_key(|(at, _)| *at);
-    // `known`: no connection of an unknown start is open.
-    let mut known = matches!(
-        input.before,
-        ChargeBefore::Nothing | ChargeBefore::Reading(ChargeState::Disconnected)
-    );
-    let mut open: Option<(Timestamp, Open)> = None;
+    let mut open: Option<OpenSession> = match input.before {
+        ChargeBefore::Nothing | ChargeBefore::Reading(_, ChargeState::Disconnected) => None,
+        ChargeBefore::Reading(_, ChargeState::Charging) | ChargeBefore::Cut => {
+            Some((None, Open::Charging))
+        }
+        ChargeBefore::Reading(at, _) => Some((None, Open::Paused(at))),
+    };
     let mut sessions = Vec::new();
     for (at, event) in events {
         match event {
             Event::DriveStart => {
-                if let Some((start, state)) = open.take() {
-                    let end = match state {
-                        Open::Charging => SessionEnd::Unknown,
-                        Open::Paused(end) => SessionEnd::Ended(end),
-                    };
-                    sessions.push(Session { start, end });
-                }
-                known = true;
+                sessions.extend(open.take().and_then(|open| close(open, true)));
             }
             Event::State(ChargeState::Charging) => {
-                if !known {
-                    continue;
-                }
                 open = match open {
-                    None => Some((at, Open::Charging)),
-                    Some((start, _)) => Some((start, Open::Charging)),
+                    None => Some((Some(at), Open::Charging)),
+                    Some((start, Open::Charging)) => Some((start, Open::Charging)),
+                    Some((start, Open::Paused(end))) if at.duration_since(end) <= MAX_PAUSE => {
+                        Some((start, Open::Charging))
+                    }
+                    Some(paused) => {
+                        sessions.extend(close(paused, false));
+                        Some((Some(at), Open::Charging))
+                    }
                 };
             }
             Event::State(state) => {
@@ -210,24 +238,12 @@ pub fn sessions(input: &ChargeInput, drive_starts: &[Timestamp]) -> Vec<Session>
                     open = Some((start, Open::Paused(at)));
                 }
                 if state == ChargeState::Disconnected {
-                    if let Some((start, Open::Paused(end))) = open.take() {
-                        sessions.push(Session {
-                            start,
-                            end: SessionEnd::Ended(end),
-                        });
-                    }
-                    known = true;
+                    sessions.extend(open.take().and_then(|open| close(open, false)));
                 }
             }
         }
     }
-    if let Some((start, state)) = open {
-        let end = match state {
-            Open::Charging => SessionEnd::InProgress,
-            Open::Paused(end) => SessionEnd::Ended(end),
-        };
-        sessions.push(Session { start, end });
-    }
+    sessions.extend(open.and_then(|open| close(open, false)));
     sessions
 }
 

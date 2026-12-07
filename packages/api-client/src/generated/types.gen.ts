@@ -498,9 +498,11 @@ export type HealthStatus = 'ok';
 export type Instant = string;
 
 /**
- * The last charge session: the charging intervals of one plug-in
- * connection. A drive or a `Disconnected` state ends the connection.
- * Times are on the vehicle clock.
+ * The last charge session: a group of charging intervals. The next
+ * interval joins the group when the pause between the two is at most 1
+ * hour and no drive and no `Disconnected` state lies between them. An
+ * ended session grows when a charge starts again within 1 hour of its
+ * end. Times are on the vehicle clock.
  */
 export type LastCharge = {
     /**
