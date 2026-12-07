@@ -93,6 +93,8 @@ struct Process {
     child: Child,
     lines: Receiver<String>,
     events: Vec<Value>,
+    /// The clock time after the last signal, on the clock of the log.
+    signalled: Option<jiff::Timestamp>,
 }
 
 impl Process {
@@ -141,6 +143,7 @@ impl Process {
             child,
             lines,
             events: Vec::new(),
+            signalled: None,
         }
     }
 
@@ -168,12 +171,13 @@ impl Process {
         u16::try_from(event["port"].as_u64().unwrap()).unwrap()
     }
 
-    fn signal(&self, signal: &str) {
+    fn signal(&mut self, signal: &str) {
         let status = Command::new("kill")
             .args([format!("-{signal}"), self.child.id().to_string()])
             .status()
             .unwrap();
         assert!(status.success());
+        self.signalled = Some(jiff::Timestamp::now());
     }
 
     /// Waits for the exit and reads the remaining events. Standard error
@@ -184,7 +188,9 @@ impl Process {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(started.elapsed() < WAIT, "the process did not stop");
+            if started.elapsed() >= WAIT {
+                self.did_not_stop();
+            }
             std::thread::sleep(Duration::from_millis(20));
         };
         loop {
@@ -201,6 +207,28 @@ impl Process {
         pipe.read_to_string(&mut stderr).unwrap();
         assert_eq!(stderr, "");
         status
+    }
+
+    /// Fails the test with the events that the process wrote so far, each
+    /// with its log time, and the clock time after the signal.
+    fn did_not_stop(&mut self) -> ! {
+        while let Ok(line) = self.lines.try_recv() {
+            match serde_json::from_str(&line) {
+                Ok(event) => self.events.push(event),
+                Err(_) => self.events.push(Value::from(line)),
+            }
+        }
+        let timeline: Vec<String> = self
+            .events
+            .iter()
+            .map(|event| format!("{} {}", event["timestamp"], event["message"]))
+            .collect();
+        panic!(
+            "the process did not stop within {WAIT:?}; signal sent at {:?}; \
+             now {}; events: {timeline:#?}",
+            self.signalled,
+            jiff::Timestamp::now()
+        );
     }
 
     fn messages(&self) -> Vec<&str> {
@@ -271,11 +299,11 @@ fn process_exists(pid: u64) -> bool {
         .success()
 }
 
-/// Starts `ingest run` with the fake child in mode `run` and waits until
-/// the child runs. Returns the process, the health port, the gate port, and
-/// the child process ID.
-fn start_with_running_child() -> (Process, u16, u16, u64) {
-    let mut process = Process::spawn(&["run"], &run_vars("run"));
+/// Starts `ingest run` with the fake child in `mode` (`run` or `stay`) and
+/// waits until the child runs. Returns the process, the health port, the
+/// gate port, and the child process ID.
+fn start_with_running_child(mode: &str) -> (Process, u16, u16, u64) {
+    let mut process = Process::spawn(&["run"], &run_vars(mode));
     let health_port = process.read_port("listening");
     let gate_port = process.read_port("gate_listening");
     let started = process.read_until(|event| event["message"] == "child_started");
@@ -297,38 +325,82 @@ fn log_time(event: &Value) -> jiff::Timestamp {
         .unwrap()
 }
 
-/// The most runs of the shutdown scenario in [`run_and_stop_with`].
+/// The fake child in mode `stay`. Drop kills the child when it still runs,
+/// so that a failed test does not leave it for 60 s.
 ///
-/// Step 4 waits at most `child::LIMITS.kill_wait` (500 ms) for the exit of
-/// the killed child. After that bound, it logs `child_kill_unconfirmed`.
-/// On a test machine with a very high load, the operating system can need
-/// more than 500 ms to end a process after SIGKILL and to report the exit.
-/// A run with `child_kill_unconfirmed` must pass all other checks of the
-/// shutdown, and then the next run starts. The test fails when no run
-/// confirms the kill.
-const STOP_ATTEMPTS: usize = 3;
+/// Drop reads the command line of the process ID with `ps` first. A process
+/// ID that the system gave to another process is never killed. When `ps`
+/// cannot run, the child ends by itself (`tests/fixtures/fake-fleet-telemetry`).
+struct StayingChild(u64);
 
-fn run_and_stop_with(signal: &str) {
-    let mut unconfirmed = Vec::new();
-    for _ in 0..STOP_ATTEMPTS {
-        let (process, pid) = stop_running_child_with(signal);
-        if process.with_message("child_killed").is_empty() {
-            check_shutdown(&process, signal, "child_kill_unconfirmed");
-            unconfirmed.push(process.messages().join(" "));
-            continue;
+impl Drop for StayingChild {
+    fn drop(&mut self) {
+        let pid = self.0.to_string();
+        let Ok(output) = Command::new("ps")
+            .args(["-o", "command=", "-p", &pid])
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return;
+        };
+        if String::from_utf8_lossy(&output.stdout).contains("/fake-config/stay") {
+            Command::new("kill").args(["-KILL", &pid]).status().ok();
         }
-        check_shutdown(&process, signal, "child_killed");
-        assert_eq!(process.with_message("child_killed")[0]["exit_signal"], 9);
-        assert!(!process_exists(pid), "the child still runs");
-        return;
     }
-    panic!("no run confirmed the kill of the child: {unconfirmed:#?}");
 }
 
-/// Starts `ingest run`, checks the closed gate, sends `signal`, and waits
-/// for the exit. Returns the stopped process and the child process ID.
-fn stop_running_child_with(signal: &str) -> (Process, u64) {
-    let (mut process, health_port, gate_port, pid) = start_with_running_child();
+/// The longest wait for the end of the killed child after the exit of
+/// `ingest`. A process that ends by SIGKILL can need seconds on a loaded
+/// test machine. The fake child in mode `stay` ends by itself only after
+/// about 60 s, so a child that `ingest` did not kill fails the test.
+const CHILD_GONE: Duration = Duration::from_secs(20);
+
+/// True when the process `pid` ends within `bound`. A zombie process still
+/// counts as a process: after the exit of `ingest`, the init process of the
+/// system collects it.
+fn ends_within(pid: u64, bound: Duration) -> bool {
+    let started = Instant::now();
+    while process_exists(pid) {
+        if started.elapsed() >= bound {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+/// Step 4 sends SIGKILL to the child and waits at most
+/// `child::LIMITS.kill_wait` (500 ms) for its exit. ADR 0001 gives step 4 a
+/// bound for the SIGKILL, not a confirmed exit. On a test machine with a
+/// high load, the operating system can need more than 500 ms to end the
+/// child and report the exit; step 4 then logs `child_kill_unconfirmed`.
+/// So both messages are valid for step 4. The end of the child, which does
+/// not end with its parent, shows that `ingest` sent the signal.
+fn run_and_stop_with(signal: &str) {
+    let (process, pid, _child) = stop_running_child_with(signal);
+    let killed = process.with_message("child_killed");
+    let step_4 = if killed.is_empty() {
+        "child_kill_unconfirmed"
+    } else {
+        "child_killed"
+    };
+    check_shutdown(&process, signal, step_4);
+    if let Some(killed) = killed.first() {
+        assert_eq!(killed["exit_signal"], 9, "{killed}");
+    }
+    assert!(
+        ends_within(pid, CHILD_GONE),
+        "the child still runs {CHILD_GONE:?} after the exit of ingest: {:?}",
+        process.messages()
+    );
+}
+
+/// Starts `ingest run` with the fake child in mode `stay`, checks the
+/// closed gate, sends `signal`, and waits for the exit. Returns the stopped
+/// process, the child process ID, and the guard of the child.
+fn stop_running_child_with(signal: &str) -> (Process, u64, StayingChild) {
+    let (mut process, health_port, gate_port, pid) = start_with_running_child("stay");
+    let child = StayingChild(pid);
 
     // The SUB socket never connects: the gate stays closed, so
     // `/health` answers 503 and the gate closes each connection at once.
@@ -348,7 +420,7 @@ fn stop_running_child_with(signal: &str) -> (Process, u64) {
         "{:?}",
         process.events
     );
-    (process, pid)
+    (process, pid, child)
 }
 
 /// Checks the shutdown of [`stop_running_child_with`]. `step_4` is the
@@ -446,7 +518,7 @@ fn run_stops_on_sigint_in_the_order_of_adr_0001() {
 
 #[test]
 fn run_stops_at_the_deadline_when_a_health_client_stalls() {
-    let (mut process, health_port, _, pid) = start_with_running_child();
+    let (mut process, health_port, _, pid) = start_with_running_child("run");
 
     // The client sends only a part of a request head and then waits.
     let mut client = TcpStream::connect(("127.0.0.1", health_port)).unwrap();

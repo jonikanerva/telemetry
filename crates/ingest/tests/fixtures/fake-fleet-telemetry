@@ -4,6 +4,10 @@
 # Arguments: -config <path>. The last part of the path selects the mode:
 #   run   Print lines with an invented VIN-shaped token on standard output
 #         and standard error, then run until the parent process ends.
+#   stay  Print the lines of mode run, then run until a signal ends the
+#         script. The end of the parent process does not end it, so a test
+#         can see whether ingest killed it. It ends by itself after about
+#         60 s, so a failed test does not leave it for longer.
 #   exit  Print one line, then exit with code 3.
 #
 # The token 0FAKEVXN000000001 is invented. It is not a real VIN.
@@ -22,8 +26,9 @@ echo "env=${INGEST_TEST_MARKER:-absent}"
 PATH=/bin:/usr/bin
 export PATH
 
-case "${2##*/}" in
-  run)
+mode="${2##*/}"
+case "$mode" in
+  run | stay)
     # ingest gives the child /dev/null as standard input. A child that
     # inherits the standard input of ingest reads the data of the test.
     if read -r line; then
@@ -33,6 +38,14 @@ case "${2##*/}" in
     fi
     echo "connection from 0FAKEVXN000000001 accepted"
     echo "error for vin 0FAKEVXN000000001" >&2
+    if [ "$mode" = stay ]; then
+      i=0
+      while [ "$i" -lt 600 ]; do
+        sleep 0.1
+        i=$((i + 1))
+      done
+      exit 0
+    fi
     # kill -0 fails when the parent process is gone. On macOS no kernel
     # rule ends the child with its parent, so the script checks itself.
     while kill -0 "$PPID" 2>/dev/null; do
