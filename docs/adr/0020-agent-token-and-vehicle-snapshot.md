@@ -88,12 +88,19 @@
 9. **Summaries.** The snapshot holds `last_drive` and `last_charge`: the
    last drive and the last charge session that start in the 720 hours
    before the read, or null. The bound keeps each statement of the read
-   small: each statement scans one field of one vehicle on the primary
-   key, in the range or in the window of one drive or session. The rules
-   are in `telemetry_web_domain::charge` and
+   small. The charge state read and the Gear read each scan one field of
+   one vehicle on the primary key, with a row limit. The value reads take
+   the value fields of one vehicle in the window of one drive or one
+   session. The loss read takes, for each summary, the first loss row of
+   `raw.ingest_event` that meets the span of that summary. The rules are
+   in `telemetry_web_domain::charge` and
    `telemetry_web_domain::snapshot::summary`.
-   - The drive is the last drive of the consumption rule, with its
-     values, and the charge level at its start and end by the same rule.
+   - The drive is the last drive of the consumption rule that starts in
+     the range, with its values. The charge level at its start and at its
+     end are two independent boundary values: the newest `Soc` sample at
+     or before the start, at most 1 hour before it, and the newest sample
+     after the start and at or before the end. A drive in progress has
+     the start value only.
    - Owner rules (7 December 2026): (1) a charge starts at the first
      `Charging` state, not at `Starting`; (2) `Charging` intervals belong
      to one charge session only when the pause between them (the end of
@@ -125,15 +132,27 @@
      and has only start values. An ended session grows when a `Charging`
      comes within 1 hour of its end. A drive start while an interval has
      no end gives an unknown end (`end_unknown`), never a guessed time;
-     this is the only case of `end_unknown`.
+     this is the only case of `end_unknown`. The drive start is the
+     latest possible end: the loss check of the session stops there.
+   - Losses: a summary gets `data_loss` when a recorded loss meets its
+     own span, ends included. The span of a drive ends at its end; the
+     span of a session ends at its end or at the drive start of an
+     unknown end. A summary in progress spans to the time of the read.
    - Range start: a session that can have started before the range is
      left out. This is the case when the newest reading before the range
-     is `Charging`, when the row limit cut the read, or when that reading
-     is another state than `Disconnected` and the first `Charging` of the
-     range comes at most 1 hour after it. The time of that reading is the
-     latest possible end of the last interval before the range. The left
-     out session ends at a `Disconnected` state, a drive start, or a
-     pause longer than 1 hour.
+     is `Charging`, or when that reading is another state than
+     `Disconnected` and the first `Charging` of the range comes at most 1
+     hour after it. The time of that reading is the latest possible end
+     of the last interval before the range. The left out session ends at
+     a `Disconnected` state, a drive start, or a pause longer than 1
+     hour. In these two cases the Gear read starts at that reading, so a
+     drive between it and the range start also ends the session.
+   - Row limits: the charge state read and the Gear read keep the newest
+     20,000 readings each. After a cut, the history is complete only
+     after the oldest kept reading. The later of the two cut points then
+     takes the place of the range start, so a session that can have
+     started at or before it is left out. A cut never gives another start
+     and never joins two sessions.
    - A place of a charge is not in the summary. The snapshot already
      holds the `LocatedAt*` flags of the newest rows.
 
@@ -192,7 +211,9 @@ and the Neon CU-hours of the month.
 - A summary older than 720 hours is null. A charge session that can
   have started before the range is left out (decision 9, range start).
   A charge in progress is hidden only when its session started before
-  the range or within 1 hour after the newest reading before the range.
+  the range or within 1 hour after the newest reading before the range
+  without a drive or a disconnect between them, or when a row limit cut
+  the read before the session start.
   A top-up session starts a few minutes before it ends, so this needs a
   session of about 720 hours, a lost end reading, or a charge at the
   range start.
