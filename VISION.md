@@ -140,6 +140,7 @@ Tesla overage.
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
 | Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN | Not controlled by the product (xAI) |
+| What a development task shows a coding agent: code, logs, and query results, also location, VIN, and signal values when the task needs them | The owner's coding agents build, check, and operate the product | The model provider of the agent: OpenAI, Anthropic, Google, or xAI with Cursor and SpaceX (one company, as the owner states) | Not controlled by the product (the provider) |
 
 - Forbidden data flows: location, VIN, or signal data to any party other
   than Neon and Railway without owner approval. No secret in the repository,
@@ -149,6 +150,10 @@ Tesla overage.
   answers go to the owner's agent at xAI through the agent token. They
   hold no coordinates and no VIN; the `LocatedAtHome`, `LocatedAtWork`,
   and `LocatedAtFavorite` flags and the drive times are in them.
+  Allowed flow: what a development task shows a coding agent goes to the
+  model provider of that agent (Coding agents). For Grok and Cursor, the
+  provider is xAI with Cursor and SpaceX. This flow can hold location,
+  VIN, and signal values.
 - Access control (ADR 0003): one
   password protects the web application. The owner uses a long random
   password from a password manager. There is no second factor. The
@@ -164,12 +169,22 @@ Tesla overage.
   server stores only a hash of the token. Agent access is off when the
   hash is not set. The owner replaces the token after a suspected leak.
   The server does not limit the number of agent requests.
-- Agent review: the repository has no
-  `AGENTS.md`. Claude Code is the only agent with a contract in the
-  repository. The lead may ask Codex for a read-only second review of a
-  single security-critical PR. The task text of the lead states the rules of that
-  review. The review sends the code of the PR to OpenAI. The repository is
-  public. Codex gets no secret and no production data.
+- Coding agents (ADR 0021): the owner's coding agents of four model
+  providers have the same access: OpenAI (Codex), Anthropic (Claude:
+  Opus, Fable), Google (Antigravity, Gemini), and xAI with Cursor and
+  SpaceX (Grok, also through Cursor). The owner states that xAI, Cursor,
+  and SpaceX are one company. The access covers the
+  code, the rules for the handling of secrets, the test database, the
+  Railway checks, and production data. What an agent reads goes to the
+  provider of its model: code, logs, and query results, also location,
+  VIN, and signal values when a task needs them. The same rules apply to
+  each agent. An agent never prints or reads a secret file, such as
+  `.env*`. An agent loads a URL only in the shell. Access to the
+  production database is read-only. No secret goes into a task brief,
+  the repository, an image, or a log. A review by a coding agent of
+  another provider, in a separate context, counts as the independent
+  review of `DOCTRINE.md` P9. The repository has no `AGENTS.md`.
+  Claude Code is the only agent with a contract in the repository.
 - Telemetry and diagnostics: none to external services. Application logs
   must not contain the VIN, location, or signal values.
 - The ingest service writes no record to the Railway log.
