@@ -716,7 +716,8 @@ the ingest image. The web image has other facts, and the entries of
   `faulty_imports` of `scripts/image-check-web.sh` holds these functions,
   with the advisory ID as the key of a row. Each entry of
   `osv-scanner-web-debian.toml` that rests on W5 (an accepted glibc entry,
-  or an entry with W5 in its reason) needs a row with its ID.
+  or an entry with W5 in its reason) needs a row with its ID. The check
+  reads each entry as a whole and fails on a line of another TOML syntax.
 
 Decisions for the web image, by group of the "Debian 13 base" section:
 

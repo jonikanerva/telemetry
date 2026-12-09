@@ -56,7 +56,9 @@
 #   scripts/image-check-web.sh ignore-file IGNORE_FILE [TABLE_FILE]
 #     Fails when an entry of the ignore file rests on W5 and the table
 #     faulty_imports has no row with its ID and at least one symbol
-#     pattern. TABLE_FILE replaces the table only for the test fixtures.
+#     pattern, or when a line is not of the accepted syntax
+#     (check_ignore_file). TABLE_FILE replaces the table only for the
+#     test fixtures.
 # set -f: the patterns of the table are not file names.
 set -euf
 
@@ -109,7 +111,19 @@ check_imports() {
 # Prints the ID of each entry of the ignore file $1 that rests on W5 and
 # has no row with at least one symbol pattern in the table: faulty_imports,
 # or the file $2 when it is given. Fails when it prints an ID, when the
-# file has no entry, or when a file cannot be read.
+# file has no entry, when a line is not part of the accepted syntax, or
+# when a file cannot be read.
+#
+# The awk program reads each [[IgnoredVulns]] entry as a whole, until the
+# next header or the end of the file. Indentation and the order of the keys
+# in an entry do not change the result. The group of an entry is the first
+# word after "# ---" in the last such comment above its header. No pinned
+# tool of the project parses TOML, so the program accepts only the syntax
+# of the ignore file: blank lines, comments, the header [[IgnoredVulns]],
+# the keys id and reason as basic strings on one line without an escape,
+# and the key effectiveUntil as a date. It rejects each other line. Each
+# entry needs one id and one reason. Thus no entry that osv-scanner reads
+# can pass without the check of its own ID.
 check_ignore_file() {
   [ -r "$1" ] || { echo "cannot read $1" >&2; return 1; }
   table="$faulty_imports"
@@ -117,11 +131,85 @@ check_ignore_file() {
     [ -r "$2" ] || { echo "cannot read $2" >&2; return 1; }
     table="$(cat "$2")"
   fi
-  ids="$(awk '
-    /^# --- / { group = $3 }
-    /^id = / { id = $3; gsub(/"/, "", id); entries++ }
-    /^reason = / && ((group == "glibc" && $0 !~ /fixed in the build/) || $0 ~ /W5/) { print id }
-    END { if (entries == 0) print "(no entry)" }' "$1")"
+  if ! ids="$(awk '
+    function reject(message) {
+      print FILENAME ":" FNR ": " message
+      failed = 1
+      exit 1
+    }
+    # Prints the ID of the open entry when the entry rests on W5.
+    function close_entry() {
+      if (!open) return
+      if (id == "") reject("the entry of line " start " has no id")
+      if (reason == "") reject("the entry " id " has no reason")
+      if ((group == "glibc" && reason !~ /fixed in the build/) || reason ~ /W5/) print id
+      open = 0
+    }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      sub(/[ \t\r]+$/, "", line)
+    }
+    line == "" { next }
+    line ~ /^#/ {
+      # A group comment: the first word after "---" is the group.
+      if (line ~ /^#[ \t]*---[ \t]/) {
+        section = line
+        sub(/^#[ \t]*---[ \t]+/, "", section)
+        sub(/[ \t].*/, "", section)
+      }
+      next
+    }
+    line ~ /^\[\[[ \t]*IgnoredVulns[ \t]*\]\]([ \t]*#.*)?$/ {
+      close_entry()
+      open = 1
+      entries++
+      start = FNR
+      group = section
+      id = ""
+      reason = ""
+      split("", seen)
+      next
+    }
+    line ~ /^[A-Za-z0-9_-]+[ \t]*=/ {
+      if (!open) reject("a key outside an [[IgnoredVulns]] entry")
+      key = line
+      sub(/[ \t]*=.*/, "", key)
+      value = line
+      sub(/^[A-Za-z0-9_-]+[ \t]*=[ \t]*/, "", value)
+      if (key in seen) reject("the key " key " occurs twice in one entry")
+      seen[key] = 1
+      if (key == "id" || key == "reason") {
+        if (value !~ /^"[^"\\]*"([ \t]*#.*)?$/)
+          reject("the value of " key " is not a basic string on one line without an escape")
+        sub(/^"/, "", value)
+        sub(/"([ \t]*#.*)?$/, "", value)
+        if (key == "id") {
+          if (value !~ /^[A-Za-z0-9._:-]+$/) reject("the id \"" value "\" is not an advisory ID")
+          id = value
+        } else {
+          reason = value
+        }
+      } else if (key == "effectiveUntil") {
+        if (value !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]([ \t]*#.*)?$/)
+          reject("the value of effectiveUntil is not a date")
+      } else {
+        reject("the key " key " is not a key of an ignore entry")
+      }
+      next
+    }
+    { reject("the line is not a comment, an [[IgnoredVulns]] header, or a key of an ignore entry") }
+    END {
+      if (failed) exit 1
+      close_entry()
+      if (entries == 0) {
+        print FILENAME ": no [[IgnoredVulns]] entry"
+        exit 1
+      }
+    }' "$1")"; then
+    printf '%s\n' "$ids"
+    return 1
+  fi
   missing=0
   for id in $ids; do
     # A row is the ID and at least one symbol pattern (NF >= 2).

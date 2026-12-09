@@ -17,6 +17,10 @@
 # scripts/image-check-web.sh. scripts/image-check-web-test.sh (in
 # `mise run checks`) fails without the row, and the CI job image-check
 # fails when the server imports a function of the table.
+# The check accepts only the syntax of this file: "# --- NAME ---" group
+# comments, [[IgnoredVulns]] headers, and the keys id and reason as
+# one-line strings without an escape, and effectiveUntil as a date. It
+# fails on each other line.
 #
 # The scan reads the FROM image, not the image that Railway builds. The
 # Dockerfile runs `apt-get upgrade`, so an advisory with a fix in

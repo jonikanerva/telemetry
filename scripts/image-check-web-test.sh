@@ -10,6 +10,9 @@
 #   in the table faulty_imports. Then the CI job image-check checks the
 #   imports of each such entry. Sample ignore files show that a missing
 #   row fails, and a sample table shows that a row without a pattern fails.
+#   Mixed sample files show the same result for indented entries and for
+#   another order of the keys, and that the failure names the right ID.
+#   Each line of another TOML syntax fails the check.
 #
 # `mise run checks` and `mise run light` run this script.
 set -eu
@@ -104,6 +107,79 @@ sh "$script" ignore-file "$work/ignore.toml" > "$work/out" 2>&1 ||
 # A file without an entry: the path is wrong.
 : > "$work/ignore.toml"
 sh "$script" ignore-file "$work/ignore.toml" > /dev/null 2>&1 && fail "an ignore file without an entry passes"
+
+# Mixed files: a covered entry DEBIAN-CVE-2099-3 first, then an entry
+# DEBIAN-CVE-2099-1 that rests on W5, in three equivalent TOML layouts of
+# the same entries. $1 is the group comment of the entries, $2 the reason
+# of DEBIAN-CVE-2099-1. Each file has the same two entries.
+mixed_files() {
+  covered='Web image, group glibc: accepted, not affected (W5).'
+  printf '# --- %s ---\n[[IgnoredVulns]]\nid = "DEBIAN-CVE-2099-3"\neffectiveUntil = 2099-01-01\nreason = "%s"\n\n[[IgnoredVulns]]\nid = "DEBIAN-CVE-2099-1"\neffectiveUntil = 2099-01-01\nreason = "%s"\n' \
+    "$1" "$covered" "$2" > "$work/original.toml"
+  printf '  #--- %s\n[[IgnoredVulns]]\n  id = "DEBIAN-CVE-2099-3"\n  effectiveUntil = 2099-01-01\n  reason = "%s"\n\n  [[IgnoredVulns]]\nid = "DEBIAN-CVE-2099-1"\n\teffectiveUntil = 2099-01-01\n    reason = "%s"\n' \
+    "$1" "$covered" "$2" > "$work/indented.toml"
+  printf '# --- %s ---\n[[IgnoredVulns]]\nreason = "%s"\neffectiveUntil = 2099-01-01\nid = "DEBIAN-CVE-2099-3"\n\n[[IgnoredVulns]]\nreason = "%s"\nid="DEBIAN-CVE-2099-1" # the entry under test\neffectiveUntil = 2099-01-01\n' \
+    "$1" "$covered" "$2" > "$work/reordered.toml"
+}
+
+# check_mixed NAME: the missing row and the row with the ID alone of
+# DEBIAN-CVE-2099-1 fail in each layout and name that ID, not the ID of the
+# covered entry. The complete table passes in each layout (control).
+check_mixed() {
+  for layout in original indented reordered; do
+    for table in missing id-only complete; do
+      case "$table" in
+        missing) printf 'DEBIAN-CVE-2099-3 catopen\nW5 glob\n' ;;
+        id-only) printf 'DEBIAN-CVE-2099-3 catopen\nDEBIAN-CVE-2099-1\nW5 glob\n' ;;
+        complete) printf 'DEBIAN-CVE-2099-3 catopen\nDEBIAN-CVE-2099-1 catgets\nW5 glob\n' ;;
+      esac > "$work/table"
+      if sh "$script" ignore-file "$work/$layout.toml" "$work/table" > "$work/out" 2>&1; then
+        [ "$table" = complete ] || fail "$1, $layout layout, $table row passes"
+      elif [ "$table" = complete ]; then
+        fail "$1, $layout layout, complete rows fail: $(cat "$work/out")"
+      elif ! grep -q '^DEBIAN-CVE-2099-1 rests on W5' "$work/out" ||
+        grep -q 'DEBIAN-CVE-2099-3' "$work/out"; then
+        fail "$1, $layout layout, $table row fails without the right ID: $(cat "$work/out")"
+      fi
+    done
+  done
+}
+# An accepted glibc entry (the group comment selects it) and an entry of
+# another group with W5 in its reason.
+mixed_files glibc 'Web image, group glibc: accepted, not affected. The server does not import it.'
+check_mixed 'an accepted glibc entry'
+mixed_files zlib 'Web image: accepted, not affected (W5).'
+check_mixed 'an entry of another group with W5'
+
+# rejected_line NAME LINE...: an ignore file with an entry that holds these
+# lines fails with a parse error, also with a table row for each ID.
+rejected_line() {
+  name=$1
+  shift
+  { printf '# --- glibc ---\n[[IgnoredVulns]]\n'; printf '%s\n' "$@"; } > "$work/ignore.toml"
+  printf 'DEBIAN-CVE-2099-1 catopen\nDEBIAN-CVE-2099-2 catgets\n' > "$work/table"
+  if sh "$script" ignore-file "$work/ignore.toml" "$work/table" > "$work/out" 2>&1; then
+    fail "$name passes"
+  elif ! grep -q 'ignore.toml:[0-9]*: ' "$work/out"; then
+    fail "$name fails without a parse error: $(cat "$work/out")"
+  fi
+}
+reason='reason = "Web image, group glibc: accepted."'
+date='effectiveUntil = 2099-01-01'
+rejected_line 'an entry without a reason' 'id = "DEBIAN-CVE-2099-1"' "$date"
+rejected_line 'an entry without an id' "$reason" "$date"
+rejected_line 'an entry with two ids' 'id = "DEBIAN-CVE-2099-1"' 'id = "DEBIAN-CVE-2099-2"' "$reason"
+rejected_line 'a quoted key' '"id" = "DEBIAN-CVE-2099-1"' "$reason"
+rejected_line 'a dotted key' 'id = "DEBIAN-CVE-2099-1"' 'reason.text = "W5"' "$reason"
+rejected_line 'a literal string' "id = 'DEBIAN-CVE-2099-1'" "$reason"
+rejected_line 'a multi-line string' 'id = "DEBIAN-CVE-2099-1"' 'reason = """' 'W5' '"""'
+rejected_line 'an escape in a string' 'id = "DEBIAN-CVE-2099-1"' 'reason = "Web image, group \"glibc\"."'
+rejected_line 'an unknown key' 'id = "DEBIAN-CVE-2099-1"' "$reason" 'ignoreUntil = 2099-01-01'
+rejected_line 'another table' 'id = "DEBIAN-CVE-2099-1"' "$reason" '[IgnoredVulns.extra]'
+rejected_line 'an inline array of entries' 'id = "DEBIAN-CVE-2099-1"' "$reason" \
+  'IgnoredVulns = [{ id = "DEBIAN-CVE-2099-2", reason = "W5" }]'
+printf 'id = "DEBIAN-CVE-2099-1"\n%s\n' "$reason" > "$work/ignore.toml"
+sh "$script" ignore-file "$work/ignore.toml" > /dev/null 2>&1 && fail "a key before the first header passes"
 
 if [ "$failures" -gt 0 ]; then
   echo "image-check-web-test: $failures failures" >&2
