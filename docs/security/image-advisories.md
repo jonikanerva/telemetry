@@ -11,8 +11,9 @@ on its date ("Ignore files and deployment facts"). The web image
 (`webapp/Dockerfile`) has the same base image and its own ignore file,
 `docs/security/osv-scanner-web-debian.toml`; the section "Web image"
 states which Debian 13 decisions apply to it and why. The web decisions for
-glibc and gcc-14 use the advisory data of 28 November 2026. The Debian 13
-openssl groups use the advisory data of 6 December 2026.
+gcc-14 use the advisory data of 28 November 2026. The Debian 13
+openssl groups use the advisory data of 6 December 2026. The glibc groups
+of both images use the advisory data of 9 December 2026.
 
 ## Owner summary
 
@@ -36,23 +37,25 @@ affect the deployed code paths, and one is a false positive:
 | C | 2 | The symbol is called, but the vulnerable condition does not occur (client-only behaviour; auto-instrumentation that is not attached). |
 | F | 1 | False positive (GO-2026-5553). |
 
-The 62 Debian 12 advisories of the upstream image are not in the
+The 67 Debian 12 advisories of the upstream image are not in the
 production image, because the Dockerfile copies only the binary.
 
-**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 18
+**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 27
 advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
-openssl DSA-6682-1). Debian published the fixes after the newest base image. The Dockerfile
-runs `apt-get upgrade`, so each Railway build installs them. 55 Debian 13 groups have no Debian fix; they
-are accepted as a group with a reassessment rule. 14 of them are in
+openssl DSA-6682-1, glibc DSA-6693-1). Debian published the fixes after the newest base image. The Dockerfile
+runs `apt-get upgrade`, so each Railway build installs them. A running
+service has a fix only after a build that installed it; the build log of
+the release shows this (STACK.md §15). 51 Debian 13 groups have no Debian fix; they
+are accepted as a group with a reassessment rule. 10 of them are in
 libraries that the server process loads (glibc, libstdc++, libgcc).
 
 **Known exploited.** No compared CVE is in the CISA Known Exploited
-Vulnerabilities catalog (version 2026.12.04, 1814 entries; 0 matches).
-Compared on 7 December 2026: the CVE IDs of the image scans of
-`tesla/fleet-telemetry:v0.10.2` (60) and `debian:trixie-slim` (96)
+Vulnerabilities catalog (version 2026.12.08, 1815 entries; 0 matches).
+Compared on 9 December 2026: the CVE IDs of the image scans of
+`tesla/fleet-telemetry:v0.10.2` (64) and `debian:trixie-slim` (100)
 without ignore files, the CVE IDs of the entries of the three ignore
-files with the OSV aliases (74), and the 49 CVE IDs that OSV lists for
-the static C libraries (see "Static C libraries"); 159 distinct IDs.
+files with the OSV aliases (78), and the 49 CVE IDs that OSV lists for
+the static C libraries (see "Static C libraries"); 163 distinct IDs.
 
 **Needs action.** None.
 
@@ -75,17 +78,17 @@ the static C libraries (see "Static C libraries"); 159 distinct IDs.
 | Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`. This is the same image as `trixie-20261123-slim`, the newest dated tag. Debian 13.8. |
 | Scanner | osv-scanner 2.7.1 (commit `02f96a4`), through `mise run vuln` |
 | Call-graph check | govulncheck v1.10.0, vulnerability database of 2026-12-04 |
-| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.04 |
+| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.08 |
 
 Counts of the scan without ignore files:
 
-- `tesla/fleet-telemetry:v0.10.2`: the table shows 77 advisories. These
-  are 6 Go alias groups (8 IDs) in `/fleet-telemetry`, plus 71 Debian 12
+- `tesla/fleet-telemetry:v0.10.2`: the table shows 82 advisories. These
+  are 6 Go alias groups (8 IDs) in `/fleet-telemetry`, plus 76 Debian 12
   group rows. The distroless image has one dpkg status file for each
   binary package, and the table counts a group once for each file: gcc-12
-  appears four times. The Debian 12 rows contain 62 distinct IDs. More
+  appears four times. The Debian 12 rows contain 67 distinct IDs. More
   Debian 12 rows have the urgency "unimportant" and are hidden.
-- `debian:trixie-slim`: the table shows 83 advisories. These are 73
+- `debian:trixie-slim`: the table shows 88 advisories. These are 78
   distinct groups; the table counts the 5 util-linux groups three times,
   once for each util-linux version string. 28 more groups have the Debian
   urgency "unimportant". osv-scanner hides them, and they do not fail the
@@ -262,7 +265,7 @@ check ("Ignore files and deployment facts").
   rule apply.
 - **Needs action:** a fix is due. No ignore entry is allowed.
 
-The KEV column shows "no" when the catalog version 2026.12.04 does not
+The KEV column shows "no" when the catalog version 2026.12.08 does not
 list the CVE. The catalog lists only CVE IDs, so an advisory without a CVE
 ID cannot be in it. Severity is the GitHub advisory rating with the score
 that osv-scanner shows. "not rated" means that OSV has no severity for the
@@ -506,7 +509,7 @@ scanner result):
 | libsodium 1.0.22 | `77e1ce5` (tag `1.0.22-RELEASE`) | 0 | Not linked (see above). |
 
 An empty OSV answer does not prove that no vulnerability exists. The 49
-CVE IDs of these records are not in the CISA KEV catalog 2026.12.04. The
+CVE IDs of these records are not in the CISA KEV catalog 2026.12.08. The
 OpenSSL and curl records are not compared one by one, because the code is
 not reachable in this deployment; the dispatcher check of the deployment
 test guards this decision. Compare them before any change enables the `kafka`
@@ -517,8 +520,8 @@ STACK.md §13 records this surface as a gap without a scanner.
 ## Debian 12 packages of the upstream image
 
 The upstream image is based on `gcr.io/distroless/cc-debian12`. The scan
-finds 62 Debian 12 advisories in 5 source packages: `ca-certificates`
-(1), `gcc-12` (7), `glibc` (30), `openssl` (21), and `tzdata` (3).
+finds 67 Debian 12 advisories in 5 source packages: `ca-certificates`
+(1), `gcc-12` (7), `glibc` (35), `openssl` (21), and `tzdata` (3).
 
 Decision: **not in the production image.** Evidence: the production
 `Dockerfile` copies only `/fleet-telemetry` from the stage `upstream`
@@ -539,10 +542,12 @@ The production image is `debian:trixie-slim` with `ca-certificates` and
 | libzstd | DEBIAN-CVE-2026-124851, DSA-6657-1 (24 November 2026) | 1.5.7+dfsg-1+deb13u1 | `trixie-security` Packages index of 26 November 2026 lists `libzstd1` 1.5.7+dfsg-1+deb13u1. |
 | shadow | DEBIAN-CVE-2026-135901, DSA-6661-1 (25 November 2026) | 1:4.17.4-2+deb13u1 | The same index lists `passwd` and `login.defs` 1:4.17.4-2+deb13u1. |
 | openssl | DEBIAN-CVE-2026-35190, -84785, -84786, -88822, -88823, -95691, -95692, -107493, -107494, -107496, -120666, -121482, -124709, DSA-6682-1 (4 December 2026) | 3.5.10-1~deb13u1 | `trixie-security` Packages index of 6 December 2026 lists `libssl3t64`, `openssl`, and `openssl-provider-legacy` 3.5.10-1~deb13u1. The OSV `Debian:13` ranges of the 13 DEBIAN-CVE groups have the `fixed` event 3.5.10-1~deb13u1. The running services do not load the Debian OpenSSL (see below). |
+| glibc | DEBIAN-CVE-2026-84243, -100290, -115819, -121757, -121758, -124024, -126765, -136270, DSA-6693-1 (8 December 2026) | 2.41-12+deb13u6 | `trixie-security` Packages index of 9 December 2026 (Release file 03:17 UTC; SHA-256 of `Packages.xz` checked against it) lists `libc6` and `libc-bin` 2.41-12+deb13u6. The OSV `Debian:13` ranges of the 8 DEBIAN-CVE groups and of DSA-6693-1 have the `fixed` event 2.41-12+deb13u6. The base image has 2.41-12+deb13u5. A local build of both Dockerfiles for linux/amd64 on 9 December 2026 installed 2.41-12+deb13u6 (`/var/lib/dpkg/status` of the built images). |
 
 No newer base image contains these fixes: `trixie-slim` has the same
-digest as `trixie-20261123-slim`, and the advisories are from 24 and
-25 November and 4 December. The base image lists `trixie-security` in
+digest as `trixie-20261123-slim` (index digest `sha256:8aa5a7bf…`
+on 9 December 2026), and the advisories are from 24 and
+25 November and 4 and 8 December. The base image lists `trixie-security` in
 `/etc/apt/sources.list.d/debian.sources`. The Dockerfile therefore runs
 `apt-get upgrade` after `apt-get update`.
 
@@ -553,18 +558,19 @@ build, but holds back every security fix until the next pin update. The
 built image is not scanned (STACK.md §13). The post-release check reads
 the build log (STACK.md §15).
 
-The scan reads the `FROM` image, not the built image, so these 18 groups
+The scan reads the `FROM` image, not the built image, so these 27 groups
 stay in the scan result. Their ignore entries have the reason "fixed in
 the build".
 
 ### No Debian fix: accepted as a group
 
-55 groups have no fix in Debian 13 in the triage snapshot (for openssl:
-in the advisory data of 6 December 2026; for sqlite3: of 7 December 2026). Decision:
+51 groups have no fix in Debian 13 in the triage snapshot (for openssl:
+in the advisory data of 6 December 2026; for sqlite3: of 7 December 2026;
+for glibc: of 9 December 2026). Decision:
 **accepted.** The only network input to the service is the mTLS port, and
 the running service does not execute the affected package tools.
 
-Loaded by the running server process and by `ingest` (14 groups).
+Loaded by the running server process and by `ingest` (10 groups).
 `ingest` (Rust; PID 1 under Docker, PID 2 under the init of Railway) runs in the same image. Premise
 (checked): it links only glibc (`libc.so.6`, `libm.so.6`, the ELF
 interpreter) and `libgcc_s.so.1` (gcc-14), the packages of this table;
@@ -575,8 +581,21 @@ image lists another library.
 
 | Source package | Groups (max score) |
 | -------------- | ------------------ |
-| glibc (`libc6`) | DEBIAN-CVE-2026-84243 (7.0), -100290 (3.7), -115819 (4.8), -121757 (5.9), -121758 (5.9), -124024 (5.9), -126765 (3.7) |
+| glibc (`libc6`) | DEBIAN-CVE-2026-145112 (3.7), -146837 (7.0), -146838 (not rated) |
 | gcc-14 (`libstdc++6`, `libgcc-s1`) | DEBIAN-CVE-2026-95619 (7.7), -102010 (7.0), -114690 (6.2), -114691 (5.9), -115455 (6.5), -115456 (3.7), -125709 (4.2) |
+
+The three glibc groups, with the dynamic imports of each object that a
+process of the ingest image loads or runs. Checked with `objdump -T` on
+9 December 2026, linux/amd64: `/fleet-telemetry`, `libstdc++.so.6`,
+`libgcc_s.so.1`, and `libm.so.6`, and `dash`, `rm`, `chown`, `setpriv`,
+and `libcap-ng.so.0` of the base image; `ingest` of a local build of
+`ingest/Dockerfile`. No check holds these imports.
+
+| Advisory | Faulty function | Importer in the ingest image | Reason for "accepted" |
+| -------- | --------------- | ---------------------------- | --------------------- |
+| [DEBIAN-CVE-2026-145112](https://osv.dev/vulnerability/DEBIAN-CVE-2026-145112) | `regcomp`, `regexec` on a failed allocation | `/fleet-telemetry` | The same faulty functions as DEBIAN-CVE-2026-100290 in another internal function. The fault needs a failed allocation (CVSS `A:L`). |
+| [DEBIAN-CVE-2026-146837](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146837) | `catopen` with a `LANG` value that contains `/` or `..` | none | The fault needs an attacker who sets `LANG`. The image sets no `LANG`, and the service variables of STACK.md §15 do not include it. The Railway variable names were not read on 9 December 2026. |
+| [DEBIAN-CVE-2026-146838](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146838) | `wcrtomb`, `wcsrtombs` with the CP1255 character set | `libstdc++.so.6` (`wcrtomb`, `wcsnrtombs`) | CP1255 is the character set of the locale `yi_US` only. `/usr/lib/locale` of the base image holds only `C.utf8`, so no process can select `yi_US`. |
 
 Run by the entrypoint, not affected (5 groups). `ingest/entrypoint.sh`
 runs as root at each start, before the drop
@@ -698,15 +717,16 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
-| Fixed in the build (18) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
+| Fixed in the build (27) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
 | On disk only (36) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
-| glibc (7) | Accepted, not affected | The server loads glibc, but no input reaches the faulty function (W4, W5; table below). |
+| glibc (3) | Accepted, not affected | The server loads glibc, but no input reaches the faulty function (W4, W5; table below). |
 
-The glibc and gcc-14 decisions do not rest on the network exposure. They
-use the advisory data of 28 November 2026: no group has a fix in Debian 13
-(OSV `Debian:13` ranges have no `fixed` event).
+The glibc and gcc-14 decisions do not rest on the network exposure. The
+gcc-14 decisions use the advisory data of 28 November 2026, and the glibc
+decisions the advisory data of 9 December 2026: no group in this table has
+a fix in Debian 13 (OSV `Debian:13` ranges have no `fixed` event).
 
 | Advisory | Library | Faulty function | Loaded | Reachable from HTTP | Decision |
 | -------- | ------- | --------------- | ------ | ------------------- | -------- |
@@ -717,46 +737,33 @@ use the advisory data of 28 November 2026: no group has a fix in Debian 13
 | [DEBIAN-CVE-2026-115455](https://osv.dev/vulnerability/DEBIAN-CVE-2026-115455) | libstdc++ (gcc-14) | `bitset` extraction from a wide stream | no (W3) | no: not loaded | not affected |
 | [DEBIAN-CVE-2026-115456](https://osv.dev/vulnerability/DEBIAN-CVE-2026-115456) | libstdc++ (gcc-14) | `std::from_chars` | no (W3) | no: not loaded | not affected |
 | [DEBIAN-CVE-2026-125709](https://osv.dev/vulnerability/DEBIAN-CVE-2026-125709) | libstdc++ (gcc-14) | file stream write | no (W3) | no: not loaded | not affected |
-| [DEBIAN-CVE-2026-84243](https://osv.dev/vulnerability/DEBIAN-CVE-2026-84243) | glibc | gettext with the `LANGUAGE` variable | yes | no: the locale stays `C`, so gettext does not read `LANGUAGE`; an HTTP request cannot set the environment (W4, limits below) | not affected |
-| [DEBIAN-CVE-2026-100290](https://osv.dev/vulnerability/DEBIAN-CVE-2026-100290) | glibc | `regcomp`, `regexec`, and `rpmatch`, which calls them | yes | no: not imported (W5) | not affected |
-| [DEBIAN-CVE-2026-115819](https://osv.dev/vulnerability/DEBIAN-CVE-2026-115819) | glibc | wide `scanf` family | yes | no: not imported (W5) | not affected |
-| [DEBIAN-CVE-2026-121757](https://osv.dev/vulnerability/DEBIAN-CVE-2026-121757) | glibc | iconv CP949 decoder | yes | no: not imported (W5); the attacker must choose the encoding | not affected |
-| [DEBIAN-CVE-2026-121758](https://osv.dev/vulnerability/DEBIAN-CVE-2026-121758) | glibc | iconv ISO-2022-CN-EXT decoder | yes | no: not imported (W5); the attacker must choose the encoding | not affected |
-| [DEBIAN-CVE-2026-124024](https://osv.dev/vulnerability/DEBIAN-CVE-2026-124024) | glibc | iconv UCS-4 to IBM1390 or IBM1399 | yes | no: not imported (W5); the attacker must choose the encoding | not affected |
-| [DEBIAN-CVE-2026-126765](https://osv.dev/vulnerability/DEBIAN-CVE-2026-126765) | glibc | `glob` | yes | no: not imported (W5) | not affected |
+| [DEBIAN-CVE-2026-145112](https://osv.dev/vulnerability/DEBIAN-CVE-2026-145112) | glibc | `regcomp`, `regexec` on a failed allocation | yes | no: not imported (W5) | not affected |
+| [DEBIAN-CVE-2026-146837](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146837) | glibc | `catopen` with a `LANG` value that contains `/` or `..` | yes | no: an HTTP request cannot set the environment (W4), and the service has no `LANG` variable (limits below) | not affected |
+| [DEBIAN-CVE-2026-146838](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146838) | glibc | `wcrtomb`, `wcsrtombs` with the CP1255 character set of the locale `yi_US` | yes | no: the locale stays `C` (W5, limits below) | not affected |
 
 Limits of the glibc decisions:
 
-- W5 checks the direct imports of the binary only. glibc calls gettext
-  inside itself: `strerror_r` returns `_(err)`
-  ([`string/_strerror.c#L34`](https://github.com/bminor/glibc/blob/glibc-2.41/string/_strerror.c#L34)). In glibc 2.41
-  (Debian 13 has 2.41-12+deb13u*), this call never reads `LANGUAGE` and
-  never loads a catalog while the locale is `C`:
+- W5 checks the direct imports of the binary only. glibc can call
+  `wcrtomb` inside itself, for example for the `%ls` conversion of the
+  `printf` family. That call uses the character set of the current
+  locale, and the locale stays `C`:
   - A process starts with the global locale `C` for each category
     ([`locale/global-locale.c#L39-L64`](https://github.com/bminor/glibc/blob/glibc-2.41/locale/global-locale.c#L39-L64)).
     Only `setlocale` and `uselocale` change it, and the server imports
     neither (W5). `LANG`, `LANGUAGE`, and `LC_*` do not change the locale
     of a process that does not call `setlocale`.
-  - gettext takes the locale name from the current locale, not from the
-    environment
-    ([`intl/dcigettext.c#L1509`](https://github.com/bminor/glibc/blob/glibc-2.41/intl/dcigettext.c#L1509),
-    [`locale/localename.c#L23-L26`](https://github.com/bminor/glibc/blob/glibc-2.41/locale/localename.c#L23-L26)). For
-    `C`, it returns before it reads `LANGUAGE`
-    ([`intl/dcigettext.c#L1542-L1547`](https://github.com/bminor/glibc/blob/glibc-2.41/intl/dcigettext.c#L1542-L1547)),
-    and it returns the message text without a catalog
-    ([`intl/dcigettext.c#L665-L670`](https://github.com/bminor/glibc/blob/glibc-2.41/intl/dcigettext.c#L665-L670)).
-  - The service has no variable `LANG`, `LANGUAGE`, or `LC_*` (the names
-    of its Railway variables, 28 November 2026), and the image sets none.
-- Open point for the iconv entries, not verified in the glibc source: no
-  glibc function that the server imports opens the CP949,
-  ISO-2022-CN-EXT, or IBM1390 converter. The decision does not rest on
-  it: each advisory needs an attacker who chooses the encoding (or the
-  `//IGNORE` target), and the server names no encoding (no `iconv_open`,
-  no `setlocale`).
-- The 7 glibc advisories are not in the DNS resolver. A forged DNS answer
+  - `/usr/lib/locale` of the base image holds only `C.utf8` (9 December
+    2026), so `yi_US` is not available.
+- The import of `catopen` and `catgets` is not part of W5. A local build of
+  `webapp/Dockerfile` for linux/amd64 on 9 December 2026 shows no such
+  import; no check holds this. The decision does not rest on it: `catopen`
+  reads `LANG` only from the environment. The service has no variable
+  `LANG`, `LANGUAGE`, or `LC_*` (the names of its Railway variables,
+  28 November 2026), and the image sets none.
+- The 3 glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 73
+`osv-scanner-web-debian.toml` holds one entry for each of these 78
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -770,11 +777,12 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 6 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 73 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 78 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 73 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 78 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
-  2027-01-25. The 14 glibc and gcc-14 entries rest on W3 and W5.
+  2027-01-25. The 10 accepted glibc and gcc-14 entries rest on W3, W4,
+  and W5.
 - The `vuln` task selects the file from the Dockerfile and the image
   repository name: `osv-scanner-<repository, / replaced by ->.toml` for
   `ingest/Dockerfile`, `osv-scanner-web-<repository>.toml` for
@@ -821,9 +829,10 @@ required check and does not join `verify`. Evidence:
 
 - New gating advisories arrive often. The OSV publication date is a proxy
   for the day on which a finding first appears in the scan. Publication
-  dates of the 73 gating Debian 13 groups: 4 in December 2026 (until the
-  5th), 27 in November, 16 in October. They arrived on 12 different days
-  between 30 October and 5 December, and 10 of them after the base image of
+  dates of the 78 gating Debian 13 groups (OSV, 9 December 2026): 10 in
+  December 2026 (until the 8th), 26 in November, 16 in October, and 26
+  before October. The 52 groups since October arrived on 14 different days
+  between 30 October and 8 December, and 15 of them after the base image of
   23 November. For the
   Go groups: 8 in October 2026.
 - In `verify`, each new advisory would fail the check for every open
@@ -858,13 +867,13 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 7 December 2026:
+1. `mise run vuln` (needs the network). Expected on 9 December 2026:
    exit 0; "Filtered 8 vulnerabilities" for the upstream image and
-   "Filtered 165 vulnerabilities" for each of the two Debian scans
+   "Filtered 175 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 7 December 2026: 77 and 83 in the summary lines.
+   writes. Expected on 9 December 2026: 82 and 88 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
@@ -872,8 +881,8 @@ days (ADR 0005).
    collect the CVE IDs and the `upstream` CVE IDs of the osv-scanner JSON
    output and of the OSV records of the ignore entries, add the CVE IDs
    of the OSV commit queries for the static C libraries (49 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog (159 distinct
-   IDs on 7 December 2026).
+   intersect with `.vulnerabilities[].cveID` of the catalog (163 distinct
+   IDs on 9 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for
