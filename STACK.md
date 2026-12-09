@@ -433,7 +433,7 @@ of the web server. A feature that only the web server uses is in
 | tokio | 1.54.1 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
 | tracing | 0.1.44 | `std` | Structured log events | MIT |
 | tracing-subscriber | 0.3.23 | `fmt`, `std` | Subscriber and writer of the JSON formatter | MIT |
-| serde_json | 1.0.154 | `std` | JSON encoding of each log line | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | `std` | JSON encoding of each log line | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | `std` | Error types with static text only | MIT OR Apache-2.0 |
 | jiff | 1.1.0 | `std` | `Timestamp` of records and events (§10) | Unlicense OR MIT |
 | prost | 0.14.6 | `derive`, `std` | Protobuf decode (ADR 0001) | Apache-2.0 |
