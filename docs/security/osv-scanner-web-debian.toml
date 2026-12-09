@@ -8,9 +8,19 @@
 #
 # The entries have the IDs and the expiry dates of the ingest file; the web
 # image does not extend an expiry. The service telemetry-web has a public
-# domain (W4). The glibc and gcc-14 entries rest on the faulty function, not
-# on the network exposure: the server does not load libstdc++ (W3) and does
-# not import the faulty glibc functions (W5).
+# domain (W4). The accepted glibc and gcc-14 entries rest on the faulty
+# function, not on the network exposure: the server does not load
+# libstdc++ (W3), does not import the faulty glibc functions or a locale
+# function (W5), and no HTTP request sets the environment (W4).
+# An accepted glibc entry, or an entry with W5 in its reason, needs a row
+# with its ID and the faulty functions in the table faulty_imports of
+# scripts/image-check-web.sh. scripts/image-check-web-test.sh (in
+# `mise run checks`) fails without the row, and the CI job image-check
+# fails when the server imports a function of the table.
+# The check accepts only the syntax of this file: "# --- NAME ---" group
+# comments, [[IgnoredVulns]] headers, and the keys id and reason as
+# one-line strings without an escape, and effectiveUntil as a date. It
+# fails on each other line.
 #
 # The scan reads the FROM image, not the image that Railway builds. The
 # Dockerfile runs `apt-get upgrade`, so an advisory with a fix in
@@ -94,37 +104,62 @@ reason = "Web image, group gcc-14: accepted, not affected. No fix in Debian 13 o
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-84243"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The locale stays C, so gettext does not read LANGUAGE, and no HTTP request sets the environment (W4, W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-100290"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in regcomp and regexec, which the server does not import (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-115819"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in the wide scanf functions, which the server does not import (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-121757"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in an iconv converter, and the server does not import iconv (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-121758"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in an iconv converter, and the server does not import iconv (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-124024"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in an iconv converter, and the server does not import iconv (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-126765"
 effectiveUntil = 2027-01-25
-reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-11-28. The server loads glibc. The fault is in glob, which the server does not import (W5). See docs/security/image-advisories.md#web-image"
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-136270"
+effectiveUntil = 2027-01-25
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DSA-6693-1"
+effectiveUntil = 2027-01-25
+reason = "Web image, group fixed in the build: webapp/Dockerfile runs the same apt-get upgrade, which installs the fixed version from trixie-security. See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145112"
+effectiveUntil = 2027-01-25
+reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-12-09. The server loads glibc. The fault is in regcomp and regexec, which the server does not import (W5). See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146837"
+effectiveUntil = 2027-01-25
+reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-12-09. The server loads glibc. The fault needs a LANG value that an attacker sets for catopen. The server does not import catopen or catgets (W5). The service has no LANG variable, and no HTTP request sets the environment (W4). See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146838"
+effectiveUntil = 2027-01-25
+reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-12-09. The server loads glibc. The fault needs the CP1255 locale yi_US. The server does not import wcrtomb, wcsrtombs, or wcsnrtombs. The locale stays C, because the server imports no setlocale, newlocale, or uselocale (W5). See docs/security/image-advisories.md#web-image"
 
 
 # --- libzstd ---

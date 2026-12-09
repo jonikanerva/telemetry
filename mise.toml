@@ -19,7 +19,7 @@ crane = "0.22.1"
 # The build-time runtime and the package manager of the SPA (STACK.md §1).
 # Node is not a production requirement: the web image serves the built files.
 node = "26.14.0"
-pnpm = "12.26.0"
+pnpm = "12.28.0"
 
 [tasks.setup]
 description = "Install the pinned tools, the Rust toolchain, the locked dependencies, and the browser of the tests"
@@ -163,6 +163,10 @@ run = [
   "sh scripts/ci-select-test.sh",
   "sh -n scripts/image-check.sh",
   "sh -n scripts/image-check-web.sh",
+  "sh -n scripts/image-check-web-test.sh",
+  # The glibc import check of the web image with symbol-name fixtures, and
+  # a row for each entry of the web ignore file that rests on W5.
+  "sh scripts/image-check-web-test.sh",
   "sh -n scripts/contract-check.sh",
   "sh -n scripts/bundle-size.sh",
   "sh -n e2e/tls-cert.sh",
