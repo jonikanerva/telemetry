@@ -447,7 +447,7 @@ of the web server. A feature that only the web server uses is in
 | zeromq | 0.7.0 | `tcp-transport`, `tokio-runtime` | ZMQ SUB socket (ADR 0001); pure Rust | MIT |
 | futures-util | 0.3.34 | none | `StreamExt::next` on the `zeromq` monitor stream | MIT OR Apache-2.0 |
 | getrandom | 0.4.4 | none | Run ID and retry jitter without a panic | MIT OR Apache-2.0 |
-| serde, web | 1.0.229 | `derive`, `std` | Wire types of the HTTP contract | MIT OR Apache-2.0 |
+| serde, web | 1.0.228 | `derive`, `std` | Wire types of the HTTP contract | MIT OR Apache-2.0 |
 | utoipa, web | 6.0.0 | `macros` | OpenAPI 3.1 export of the HTTP types (no `jiff_0_2`: `wire::Instant` has an explicit schema) | MIT OR Apache-2.0 |
 | utoipa-axum, web | 0.3.0 | none | Ties the documented routes to the registered routes | MIT OR Apache-2.0 |
 | tower-http, web | 0.7.1 | server crate: `catch-panic`, `fs` | Panic containment; static files with precompressed gzip | MIT |
