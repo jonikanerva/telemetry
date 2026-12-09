@@ -120,7 +120,7 @@ class.
   for the generator in `packages/api-client`, and the generated directory
   has its own `tsconfig.generated.json` that turns off only
   `exactOptionalPropertyTypes`.
-- Node.js 26.14.0 (LTS) and pnpm 12.26.0, pinned in `mise.toml`. Node is a
+- Node.js 26.14.0 (LTS) and pnpm 12.28.0, pinned in `mise.toml`. Node is a
   build-time runtime only.
 - pnpm workspace (`pnpm-workspace.yaml`): exact versions, committed
   `pnpm-lock.yaml`, `--frozen-lockfile` installs, `minimumReleaseAge: 1440`
@@ -195,7 +195,7 @@ Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the me
 Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.3, cargo-shear 1.14.1,
 Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `rustls`, built from source, both programs `sqlx` and `cargo-sqlx`), jq
-1.8.2, crane 0.22.1, Node.js 26.14.0, and pnpm 12.26.0. `package.json` and
+1.8.2, crane 0.22.1, Node.js 26.14.0, and pnpm 12.28.0. `package.json` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
@@ -707,7 +707,7 @@ PostgreSQL image".
 | Web base image | `debian:trixie-slim` | The same image as the ingest base; the build runs `apt-get upgrade`. The final stage installs no package. |
 | Web builder images | `node:26.14.0-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
 | Node.js | 26.14.0 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
-| pnpm | 12.26.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
+| pnpm | 12.28.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | `zephyr.proxy.rlwy.net:57438` to container port 4443 | The vehicle's signed config names host `telemetry.calmdonut.com` and port 57438. |
 | Railway container | Kernel `6.18.15+deb13-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
@@ -720,9 +720,9 @@ PostgreSQL image".
 | Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-aged-bar-bgrle4tp`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
 | PostgreSQL test database | Neon branch `test` of `telemetry`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
-| CI mise | 2026.12.3 | `version` input of the mise action; the same as on the development machine. |
+| CI mise | 2026.12.5 | `version` input of the mise action; the same as on the development machine. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
-| CI action: mise | `jdx/mise-action` v5.5.0, commit `7e2b3c3d1450331892809a84e22e30e3f52c1e92` | Full commit SHA. |
+| CI action: mise | `jdx/mise-action` v5.6.0, commit `138657d3802327733c2c415677eb495ff96a46ca` | Full commit SHA. |
 | Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
 | Apple `container` | 1.7.1 on the development machine; version 1 or later required | Runs the local test server. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
 
