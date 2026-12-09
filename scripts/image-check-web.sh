@@ -17,8 +17,8 @@
 #     the bounding and ambient capabilities, and NoNewPrivs, but does not
 #     check them: the image has no setpriv step, so Docker sets them.
 #     The server binary links only glibc and libgcc_s, imports none of
-#     the faulty glibc functions of the ignore file, and imports no
-#     function that changes the environment (W3, W4, and W5 of
+#     the faulty glibc functions of the table faulty_imports below, and
+#     imports no function that changes the environment (W3, W4, and W5 of
 #     docs/security/image-advisories.md, "Web image").
 #  2. /health answers 200 with the JSON status ok, the version of
 #     RAILWAY_GIT_COMMIT_SHA, and Cache-Control no-store, without a
@@ -48,7 +48,97 @@
 #
 # The container publishes its port on 127.0.0.1:18081 of the host, so the
 # port must be free.
-set -eu
+#
+# Two modes need no Docker. scripts/image-check-web-test.sh uses them:
+#   scripts/image-check-web.sh imports < NM_OUTPUT
+#     Applies the import check of step 1 to the output of
+#     `nm -D --undefined-only`.
+#   scripts/image-check-web.sh ignore-file IGNORE_FILE [TABLE_FILE]
+#     Fails when an entry of the ignore file rests on W5 and the table
+#     faulty_imports has no row with its ID and at least one symbol
+#     pattern. TABLE_FILE replaces the table only for the test fixtures.
+# set -f: the patterns of the table are not file names.
+set -euf
+
+# The glibc entry points that the server must not import (W4, W5). Each row
+# is a key and its symbol patterns. The key is the ID of the advisory, or
+# W5 for the earlier glibc advisories, or W4 for the functions that change
+# the environment. An entry of docs/security/osv-scanner-web-debian.toml
+# that rests on W5 needs a row with its ID and at least one symbol pattern
+# ("ignore-file" mode): an accepted glibc entry, or an entry with W5 in its
+# reason. The review of a row checks that its patterns are the right ones.
+faulty_imports='
+DEBIAN-CVE-2026-145112 regcomp regexec
+DEBIAN-CVE-2026-146837 catopen catgets
+DEBIAN-CVE-2026-146838 wcrtomb __wcrtomb_chk wcsrtombs __wcsrtombs_chk wcsnrtombs __wcsnrtombs_chk setlocale newlocale uselocale
+W5 re_comp re_exec re_compile_* re_search* re_match* re_set_registers rpmatch glob glob64 __glob64* wordexp iconv iconv_open iconv_close *gettext bindtextdomain bind_textdomain_codeset textdomain *wscanf
+W4 setenv putenv unsetenv clearenv
+'
+
+# Prints the key of the first row with a pattern that matches $1, or
+# nothing.
+faulty_import_key() {
+  printf '%s\n' "$faulty_imports" | while read -r key patterns; do
+    for pattern in $patterns; do
+      # shellcheck disable=SC2254 # $pattern is a glob of the table.
+      case "$1" in $pattern) echo "$key" && exit 0 ;; esac
+    done
+  done
+}
+
+# Reads the output of `nm -D --undefined-only` and prints each faulty
+# import with its key. Fails when it prints a line or when the input lists
+# no import.
+check_imports() {
+  symbols="$(awk '{ print $2 }' | sed 's/@.*//')"
+  if [ -z "$symbols" ]; then
+    echo "nm lists no import" >&2
+    return 1
+  fi
+  found=0
+  for symbol in $symbols; do
+    key="$(faulty_import_key "$symbol")"
+    if [ -n "$key" ]; then
+      echo "imports $symbol ($key)"
+      found=1
+    fi
+  done
+  return "$found"
+}
+
+# Prints the ID of each entry of the ignore file $1 that rests on W5 and
+# has no row with at least one symbol pattern in the table: faulty_imports,
+# or the file $2 when it is given. Fails when it prints an ID, when the
+# file has no entry, or when a file cannot be read.
+check_ignore_file() {
+  [ -r "$1" ] || { echo "cannot read $1" >&2; return 1; }
+  table="$faulty_imports"
+  if [ -n "${2:-}" ]; then
+    [ -r "$2" ] || { echo "cannot read $2" >&2; return 1; }
+    table="$(cat "$2")"
+  fi
+  ids="$(awk '
+    /^# --- / { group = $3 }
+    /^id = / { id = $3; gsub(/"/, "", id); entries++ }
+    /^reason = / && ((group == "glibc" && $0 !~ /fixed in the build/) || $0 ~ /W5/) { print id }
+    END { if (entries == 0) print "(no entry)" }' "$1")"
+  missing=0
+  for id in $ids; do
+    # A row is the ID and at least one symbol pattern (NF >= 2).
+    if ! printf '%s\n' "$table" | awk -v id="$id" '$1 == id && NF >= 2 { found = 1 } END { exit !found }'; then
+      echo "$id rests on W5 but has no row with a symbol pattern in faulty_imports"
+      missing=1
+    fi
+  done
+  return "$missing"
+}
+
+case "${1:-}" in
+  imports) check_imports; exit ;;
+  ignore-file) check_ignore_file "${2:?ignore-file needs a path}" "${3:-}"; exit ;;
+  '') ;;
+  *) echo "usage: $0 [imports | ignore-file IGNORE_FILE [TABLE_FILE]]" >&2; exit 2 ;;
+esac
 
 name=web-image-check
 all_names="web-image-check web-image-check-init"
@@ -210,18 +300,10 @@ for library in $libraries; do
   esac
 done
 docker cp "$name:/usr/local/bin/telemetry-web-server" "$work/server" > /dev/null
-imports="$(nm -D --undefined-only "$work/server" | awk '{ print $2 }' | sed 's/@.*//')"
-[ -n "$imports" ] || fail "nm lists no import of the server"
-for symbol in $imports; do
-  case "$symbol" in
-    regcomp | regexec | re_comp | re_exec | re_compile_* | re_search* | re_match* | \
-      re_set_registers | rpmatch | glob | glob64 | __glob64* | wordexp | iconv | iconv_open | \
-      iconv_close | setlocale | newlocale | uselocale | *gettext | bindtextdomain | \
-      bind_textdomain_codeset | textdomain | *wscanf | setenv | putenv | unsetenv | clearenv)
-      fail "the server imports $symbol: repeat the glibc decision of docs/security/image-advisories.md (W4, W5)" ;;
-  esac
-done
-echo "telemetry-web-server imports none of the faulty glibc functions (W5)"
+nm -D --undefined-only "$work/server" > "$work/imports"
+check_imports < "$work/imports" > "$work/faulty" 2>&1 ||
+  fail "$(tr '\n' ' ' < "$work/faulty")- repeat the glibc decision of docs/security/image-advisories.md (W4, W5)"
+echo "telemetry-web-server imports none of the faulty glibc functions (W4, W5): $(grep -c . "$work/imports") imports checked"
 
 echo "image-check-web: 2. /health"
 [ "$(request /health)" = 200 ] || fail "/health does not answer 200"

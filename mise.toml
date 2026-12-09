@@ -163,6 +163,10 @@ run = [
   "sh scripts/ci-select-test.sh",
   "sh -n scripts/image-check.sh",
   "sh -n scripts/image-check-web.sh",
+  "sh -n scripts/image-check-web-test.sh",
+  # The glibc import check of the web image with symbol-name fixtures, and
+  # a row for each entry of the web ignore file that rests on W5.
+  "sh scripts/image-check-web-test.sh",
   "sh -n scripts/contract-check.sh",
   "sh -n scripts/bundle-size.sh",
   "sh -n e2e/tls-cert.sh",

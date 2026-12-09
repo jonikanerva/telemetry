@@ -709,9 +709,14 @@ the ingest image. The web image has other facts, and the entries of
   GNU `re_*` function; no `rpmatch`, which compiles a regular expression
   inside glibc; no `glob` or `wordexp`; no `iconv` function; no
   wide `scanf` function; no `gettext` function, `bindtextdomain`,
-  `bind_textdomain_codeset`, or `textdomain`; and no `setlocale`,
-  `newlocale`, or `uselocale`. It also imports no function that changes
-  the environment (W4).
+  `bind_textdomain_codeset`, or `textdomain`; no `catopen` or `catgets`;
+  no `wcrtomb`, `wcsrtombs`, or `wcsnrtombs`, also not their `__*_chk`
+  variants; and no `setlocale`, `newlocale`, or `uselocale`. It also
+  imports no function that changes the environment (W4). The table
+  `faulty_imports` of `scripts/image-check-web.sh` holds these functions,
+  with the advisory ID as the key of a row. Each entry of
+  `osv-scanner-web-debian.toml` that rests on W5 (an accepted glibc entry,
+  or an entry with W5 in its reason) needs a row with its ID.
 
 Decisions for the web image, by group of the "Debian 13 base" section:
 
@@ -738,8 +743,8 @@ a fix in Debian 13 (OSV `Debian:13` ranges have no `fixed` event).
 | [DEBIAN-CVE-2026-115456](https://osv.dev/vulnerability/DEBIAN-CVE-2026-115456) | libstdc++ (gcc-14) | `std::from_chars` | no (W3) | no: not loaded | not affected |
 | [DEBIAN-CVE-2026-125709](https://osv.dev/vulnerability/DEBIAN-CVE-2026-125709) | libstdc++ (gcc-14) | file stream write | no (W3) | no: not loaded | not affected |
 | [DEBIAN-CVE-2026-145112](https://osv.dev/vulnerability/DEBIAN-CVE-2026-145112) | glibc | `regcomp`, `regexec` on a failed allocation | yes | no: not imported (W5) | not affected |
-| [DEBIAN-CVE-2026-146837](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146837) | glibc | `catopen` with a `LANG` value that contains `/` or `..` | yes | no: an HTTP request cannot set the environment (W4), and the service has no `LANG` variable (limits below) | not affected |
-| [DEBIAN-CVE-2026-146838](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146838) | glibc | `wcrtomb`, `wcsrtombs` with the CP1255 character set of the locale `yi_US` | yes | no: the locale stays `C` (W5, limits below) | not affected |
+| [DEBIAN-CVE-2026-146837](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146837) | glibc | `catopen` with a `LANG` value that contains `/` or `..` | yes | no: not imported (W5); an HTTP request cannot set the environment (W4), and the service has no `LANG` variable (limits below) | not affected |
+| [DEBIAN-CVE-2026-146838](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146838) | glibc | `wcrtomb`, `wcsrtombs` with the CP1255 character set of the locale `yi_US` | yes | no: not imported, and the locale stays `C` (W5, limits below) | not affected |
 
 Limits of the glibc decisions:
 
@@ -754,12 +759,9 @@ Limits of the glibc decisions:
     of a process that does not call `setlocale`.
   - `/usr/lib/locale` of the base image holds only `C.utf8` (9 December
     2026), so `yi_US` is not available.
-- The import of `catopen` and `catgets` is not part of W5. A local build of
-  `webapp/Dockerfile` for linux/amd64 on 9 December 2026 shows no such
-  import; no check holds this. The decision does not rest on it: `catopen`
-  reads `LANG` only from the environment. The service has no variable
-  `LANG`, `LANGUAGE`, or `LC_*` (the names of its Railway variables,
-  28 November 2026), and the image sets none.
+- `catopen` reads `LANG` only from the environment. The service has no
+  variable `LANG`, `LANGUAGE`, or `LC_*` (the names of its Railway
+  variables, 28 November 2026), and the image sets none.
 - The 3 glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
@@ -819,7 +821,7 @@ The checks of the deployment facts (`deployment.rs` is
 | W2: the server is the only process, as user 10001 | `crates/server/tests/deployment.rs`, `the_image_runs_the_release_server_as_user_10001`; `image-check` (`scripts/image-check-web.sh`) |
 | W3: the server loads only glibc and `libgcc_s` | `image-check` (`ldd`, `scripts/image-check-web.sh`) |
 | W4: the custom domain, no TCP proxy | `crates/server/tests/deployment.rs`, `the_settings_table_of_stack_md_holds_the_same_values` (the STACK.md table; the lead sets the values by hand). No check reads the Railway settings. The glibc and gcc-14 decisions do not rest on this fact. |
-| W5: the server imports none of the faulty glibc functions | `image-check` (`nm -D`, `scripts/image-check-web.sh`) |
+| W5: the server imports none of the faulty glibc functions | `image-check` (`nm -D`, `scripts/image-check-web.sh`); `scripts/image-check-web-test.sh` in `checks`: the import check with symbol-name fixtures, and a row of `faulty_imports` for each entry of `osv-scanner-web-debian.toml` that rests on W5 |
 
 ## `vuln` and `verify`
 
