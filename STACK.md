@@ -126,7 +126,7 @@ class.
   `pnpm-lock.yaml`, `--frozen-lockfile` installs, `minimumReleaseAge: 1440`
   (strict), `strictDepBuilds: true`. pnpm 12 reads only the registry, auth,
   TLS, and proxy settings from `.npmrc`.
-- Oxlint 1.96.0 with `oxlint-tsgolint` 7.0.2009, type-aware, with
+- Oxlint 1.97.0 with `oxlint-tsgolint` 7.0.2009, type-aware, with
   `--deny-warnings` (`.oxlintrc.json`). It enables every rule of
   typescript-eslint `strict-type-checked`, the React hook rules, and
   `no-restricted-imports` for the import boundaries (§0). Gap: a computed
@@ -427,7 +427,7 @@ of the web server. A feature that only the web server uses is in
 | Crate | Version | Features | Use | Licence |
 | ----- | ------- | -------- | --- | ------- |
 | axum | 0.8.9 | none | `GET /health` | MIT |
-| hyper | 1.13.0 | `client`, `http1`, `server` | HTTP/1 with a header read timeout; client of the metrics read | MIT |
+| hyper | 1.13.1 | `client`, `http1`, `server` | HTTP/1 with a header read timeout; client of the metrics read | MIT |
 | hyper-util | 0.1.21 | `service`, `tokio` | Tokio and router adapters for hyper | MIT |
 | socket2 | 0.6.5 | `all` | TCP keep-alive on gate sockets (ADR 0001, gate rule 3) | MIT OR Apache-2.0 |
 | tokio | 1.54.1 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
@@ -446,7 +446,7 @@ of the web server. A feature that only the web server uses is in
 | jiff-sqlx | 1.0.0 | `postgres` | `timestamptz` binds of `jiff::Timestamp` (§10), ingest and web | Unlicense OR MIT |
 | zeromq | 0.7.0 | `tcp-transport`, `tokio-runtime` | ZMQ SUB socket (ADR 0001); pure Rust | MIT |
 | futures-util | 0.3.34 | none | `StreamExt::next` on the `zeromq` monitor stream | MIT OR Apache-2.0 |
-| getrandom | 0.4.3 | none | Run ID and retry jitter without a panic | MIT OR Apache-2.0 |
+| getrandom | 0.4.4 | none | Run ID and retry jitter without a panic | MIT OR Apache-2.0 |
 | serde, web | 1.0.229 | `derive`, `std` | Wire types of the HTTP contract | MIT OR Apache-2.0 |
 | utoipa, web | 6.0.0 | `macros` | OpenAPI 3.1 export of the HTTP types (no `jiff_0_2`: `wire::Instant` has an explicit schema) | MIT OR Apache-2.0 |
 | utoipa-axum, web | 0.3.0 | none | Ties the documented routes to the registered routes | MIT OR Apache-2.0 |
@@ -473,14 +473,14 @@ at the pin.
 | ------- | ------- | ------------------------ | --- | ------- |
 | typescript | 7.0.2 | root | `tsc` for every type check (§1) | Apache-2.0 |
 | typescript | 6.0.3 | `telemetry-web-api-client` (dev) | Compiler API for the generator only (§13) | Apache-2.0 |
-| oxlint, oxlint-tsgolint | 1.96.0, 7.0.2009 | root | Type-aware lint | MIT |
+| oxlint, oxlint-tsgolint | 1.97.0, 7.0.2009 | root | Type-aware lint | MIT |
 | prettier | 3.10.2 | root | Format | MIT |
 | vitest | 5.1.2 | root | Unit tests | MIT |
 | vite | 8.4.1 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
 | @vitejs/plugin-react | 6.3.1 | `telemetry-web-spa` (dev) | React transform | MIT |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
 | @tanstack/react-router | 1.171.0 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
-| @tanstack/react-query | 5.108.5 | `telemetry-web-spa` | Server state and cache | MIT |
+| @tanstack/react-query | 5.108.6 | `telemetry-web-spa` | Server state and cache | MIT |
 | zod | 4.6.7 | `telemetry-web-api-client` | Executed validation of responses and problem bodies | MIT |
 | @hey-api/openapi-ts | 0.99.0 | `telemetry-web-api-client` (dev) | Generation of the SDK, types, and Zod schemas | MIT |
 | @playwright/test | 1.65.2 | root, `telemetry-web-e2e` | Browser journeys; ships Chromium build 1255 (`browsers.json` of `playwright-core`) | Apache-2.0 |
