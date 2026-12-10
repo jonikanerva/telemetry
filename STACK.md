@@ -1,10 +1,11 @@
 # STACK.md — Rust ingest service and the stack profile
 
 This file states the current technology, commands, values, and rules. Use it
-with `DOCTRINE.md` and `CLAUDE.md`; MUST, SHOULD, and MAY have the doctrine
-meanings. Text with an ADR citation changes only through that ADR. The
-profile is `STACK-RUST.md` of agent-setup `05e0480`; a profile rule that no
-code uses yet becomes binding when an application PR implements it.
+with `DOCTRINE.md` and `CLAUDE.md`; MUST, SHOULD, and MAY have their RFC
+2119 meanings. A change of an architecture decision that this file cites
+updates or supersedes that ADR. The profile is `STACK-RUST.md` of
+agent-setup `05e0480`; a profile rule that no code uses yet becomes binding
+when an application PR implements it.
 
 **Web profile.** `docs/stack-web-profile.md` holds the web parts and the
 full profile text of each section; this file states the rules that apply
@@ -16,8 +17,13 @@ import it.
 
 ## 0. Project shape
 
-- **Project risk rationale:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
-- **Change risk:** `DOCTRINE.md` (introduction) decides the risk class of each changed surface. These paths are examples of the high class here: `crates/ingest`, `ingest/`, `db/`, `migrations/`, each database role and query, `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the configuration and secrets of the web server (`crates/server/src/config.rs`, `WEB_PASSWORD_HASH`, `WEB_AGENT_TOKEN_SHA256`), the log redaction of both services (`logging.rs`), `config/telemetry_config.json`, the Railway settings of both services, the CI workflow, `scripts/`, the check tasks of `mise.toml`, `deny.toml`, `docs/security/`, and every other input of an image (the watch paths of §15) or of a CI gate. Any other code that handles a secret, access control, the session, or location or the VIN is also high class. Light class: the SPA views, the display rules of `crates/domain`, and read-only API responses, unless they expose location or the VIN. A class does not waive a required check.
+- **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
+- **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
+  - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
+  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, and `WEB_AGENT_TOKEN_SHA256`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
+  - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_config.json` (ADR 0018).
+  - The release path and its checks: the Railway settings of the services `telemetry` and `telemetry-web` (§15), every image input (the watch paths of §15), the CI jobs `ci`, `vuln`, and `image-check` (`.github/workflows/ci.yml`), the check tasks of `mise.toml`, `deny.toml`, `scripts/`, and the ignore files in `docs/security/`.
+- A hard line is about the consequence, not the file path.
 - **Phase scope (ADR 0009):** the ingest path and the raw storage are live. The web phase has started: these parts of `docs/stack-web-profile.md` are binding: §1 Frontend, §2.1, §2.4, §2.5, the web rows of §4, §11, and the pnpm, TypeScript, Oxlint, Vitest, and Playwright parts of §3, §6, and §14. The derived periods (drives, charges, parked) come later. The general text of the other sections in `docs/stack-web-profile.md` binds all code wherever the code has that concern; read the section when a change touches its topic.
 - **Shape:** a monorepo with two Railway services. The service `telemetry` runs one image with Tesla's `fleet-telemetry` server (upstream Go binary) and the Rust ingest process, which supervises it and writes the records to PostgreSQL (ADR 0001). The service `telemetry-web` runs one image with the Rust web server and the built SPA on one origin (ADR 0010). The application server uses Rust (ADR 0009).
 
@@ -183,7 +189,7 @@ reads the Rust version from `rust-toolchain.toml`
 | `test-db` | Hidden. `cargo nextest run --workspace --locked --no-fail-fast` without the tests that need Neon (below), the server tests with the feature `test-server`, `cargo test --doc --workspace --locked` (task `doctest`), and task `test-web`: Vitest, then the Playwright journeys in chromium with a desktop viewport against the debug test server (`telemetry-web-server serve-test`) with the real router, middleware, and built SPA, in one worker (the session store and the login throttle of the test server are global, ADR 0012). |
 | `test-neon` | The tests that need Neon (below), against the Neon branch `test` (`NEON_TEST_DATABASE_URL`). Not part of `verify`. Run it after a change of `crates/ingest/src/storage/`, `db/`, `migrations/`, or a TLS crate in `Cargo.lock`, and before an ingest release (ADR 0017). |
 | `verify` | The static checks of task `checks` (Rust and Prettier format checks, `lint`, `contract-check`, `cargo deny --locked check`, `pnpm audit --prod=false`, `cargo shear`, Gitleaks, the syntax of the config files and scripts, the script tests, no tracked `.env*`, `secrets/`, `.bin/`, or `node_modules/` path), then `build`, then `sqlx-check` and `test` on one local test server. |
-| `ci`     | The CI job `ci`: `checks`, the SQLx check, `build`, and `test-db` against the server that `scripts/test-postgres.sh ci` starts on the runner. It does not replace `verify`. |
+| `ci`     | The CI job `ci`: `checks`, the SQLx check, `build`, and `test-db` against the server that `scripts/test-postgres.sh ci` starts on the runner. A green `ci` job is the required CI run of the full check (§14). |
 | `sqlx-check` | `scripts/sqlx-metadata.sh check` on a local test server: `cargo sqlx prepare --check` in each crate with a SQLx dependency, against a new database on the server of `TEST_DATABASE_URL` (the local or the CI test server), migrated with `migrations/`, then dropped. Each crate has its metadata in `crates/<crate>/.sqlx/`; a `.sqlx/` at the root fails the check. |
 | `sqlx-prepare` | `scripts/sqlx-metadata.sh prepare` on a local test server: writes `crates/<crate>/.sqlx/` the same way after a change of a query or a migration. |
 | `deps`   | The dependency freshness check (below). |
@@ -282,24 +288,23 @@ does not check the reverse direction, and it does not compare the
 patterns with the `vuln` input list of this section; a pattern can match
 more paths than the documented input.
 
-Merge conditions (`CLAUDE.md`, ADR 0008, ADR 0016):
+Merge conditions (`DOCTRINE.md` → Checks; §14):
 
-- One local `mise run verify` on the version to be merged, integrated with
-  the current base: by the reviewer for a change with a high-class part,
-  otherwise by the lead (`DOCTRINE.md` P9). Before review, the implementer runs the fast
-  checks and the tests of the changed parts (`mise run light`). For a change of database
-  code, migrations, queries, roles, or `.sqlx/`, the implementer also runs
+- During development, run the fast check (`mise run light`). For a change
+  of database code, migrations, queries, roles, or `.sqlx/`, also run
   `mise run sqlx-check` and `mise run test` (both on a local test server),
   and `mise run test-neon` for a change that the `test-neon` row names.
-- A green `ci` job for the current head. When the base changes after the
-  run, update the PR branch so that a new run tests the current base.
+- The full check: a green `ci` job for the current head, or one local
+  `mise run verify` on the version to be merged. When the base changes
+  after the run, update the PR branch so that a new run tests the current
+  base.
 - A green `image-check` job of the current head for a change of an image
   input (the watch paths of §15) or of the job.
 - A green `vuln` job for a change of a `vuln` input (below).
 - A green job is a job that ran and passed. A `skipped` job is not green:
   for a change of an image or `vuln` input, the job must run.
-- The workflow adds no branch protection (an owner decision); the
-  acceptance conditions of `CLAUDE.md` block a merge with a red run.
+- The workflow adds no branch protection (an owner decision). A red or
+  missing required job blocks the merge (`DOCTRINE.md` → Findings).
 
 **Dependency freshness check** (`mise run deps`): `cargo update --dry-run
 --verbose` (also lists crates behind across major versions), `mise outdated
@@ -353,7 +358,7 @@ Scope and gaps of `vuln`:
   `vuln`, and in each triage of a red `vuln` job.
 - `verify` does not include `vuln`; it keeps `cargo deny --locked check`
   (ADR 0005).
-- The CI job `vuln` gives the runs of `DOCTRINE.md` P7. Result rules (ADR
+- The CI job `vuln` runs the vulnerability check. Result rules (ADR
   0005):
   - A green `vuln` job is a merge condition of a PR that changes an input:
     `Cargo.lock`, each `Cargo.toml`, `deny.toml`, the `vuln` task or the
@@ -368,17 +373,17 @@ Scope and gaps of `vuln`:
     triage in a `chore/deps-<topic>` PR and does not block a PR that
     changes no input. Before such a PR merges while `vuln` on `main` is
     red, the lead compares the IDs of the new findings with the CISA KEV
-    catalog (ADR 0016).
+    catalog.
   - A known exploited vulnerability or a malicious package version makes
-    its fix due before other work (`DOCTRINE.md` P7).
+    its fix due before other work (`DOCTRINE.md` → Dependencies).
 
 ---
 
 ## 4. Performance budgets
 
 The ingest service has no adopted budget table. The web budgets below are
-targets (ADR 0010). A row is a gate only where a check enforces it; the
-other rows name the slice that can measure them.
+targets (ADR 0010). Measure one when the request, `VISION.md`, or a §14
+check names it. A row is a gate only where a check enforces it.
 
 | Budget | Target and conditions | Measured | Enforcement |
 | ------ | --------------------- | -------- | ----------- |
@@ -411,9 +416,9 @@ other rows name the slice that can measure them.
 ## 6. Approved dependencies
 
 A new dependency needs a PR rationale for necessity, provenance,
-maintenance, licence, transitive cost, and replacement cost (`DOCTRINE.md`
-P2). Pin the selected Cargo feature sets. A change of a dependency manifest
-needs boundary review.
+maintenance, licence, transitive cost, and replacement cost. Pin the
+selected Cargo feature sets. A change of a dependency manifest needs
+boundary review.
 
 ### Pinned direct dependencies
 
@@ -613,56 +618,56 @@ The design guidelines and UX thresholds are in `docs/stack-web-profile.md`, §11
 ## 12. Best practices source
 
 The list of documentation sources is in `docs/stack-web-profile.md`, §12.
-Consult current official documentation for the pinned version (`DOCTRINE.md`
-P2).
+Consult current official documentation for the pinned version.
 
 ---
 
 ## 13. Scoped exceptions
 
-Do not weaken a rule or check to make a change pass. The responsible lead
-resolves exceptions within project authority, with an independent reviewer.
-The change author must not approve their own weaker acceptance or checks.
-Escalate changes beyond authority and unresolved material risks to the
-owner. Each exception has an ADR; the ADR names the decider and the
-approval.
+Do not weaken a rule or check to make a change pass. Only the owner approves
+an exception. Record each lasting exception as one row. No ADR is required.
 
-| Rule / scope | Consequence | Compensating evidence | ADR | Reassessment |
-| ------------ | ----------- | --------------------- | --- | ------------ |
-| §3: no scanner for the `apt-get` packages of the built image, the Rust toolchain, the mise tools, and the static C code of `/fleet-telemetry` | A known vulnerability there is found only by a manual comparison. | The manual comparisons of ADR 0005, decision 6. Before a change enables the `kafka` dispatcher, compare the OpenSSL and libcurl records one by one. | ADR 0005 | The built image can be downloaded; a scanner covers these surfaces; another dispatcher or another libzmq address; or by 2027-01-25. |
-| §3: reviewed ignore files of the image scan | An ignored advisory that later gets a Debian fix or a KEV listing stays hidden until its entry expires. | A recorded decision and an expiry for each entry; the deployment-fact checks; the build-log check of §15; manual KEV comparison. | ADR 0005 | Expiry: Go entries 2027-02-24, Debian 13 entries 2027-01-25. Earlier with a new upstream release, a base image change, a broken deployment fact, or a KEV listing. |
-| §3: no scan of the builder image `rust:<version>-slim-trixie` | A compiler or linker vulnerability that changes the binary is not found by a scanner. | The tag is pinned (`<channel of rust-toolchain.toml>-slim-<Debian codename of the final stage>`; no check holds this form); `deps` prints the newest tag; `image-check` runs the binary; manual KEV comparison. | ADR 0005 | A scanner of the built image in CI; a build-stage advisory in CISA KEV; a change of the builder image. |
-| §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. | It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). | ADR 0005, ADR 0017, ADR 0019 | The image is used outside the tests. |
-| §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. | The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. | ADR 0011 | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
-| §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. | The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. | ADR 0008 | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
-| §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. | A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/ingest-release.md`. | ADR 0008 | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
-| Web profile §2.1: TypeScript 6.0.3 for the generator | Two TypeScript versions in the lockfile; the generator runs on the older compiler API. | Only `telemetry-web-api-client` resolves it (dev dependency, `pnpm why`); every type check runs TypeScript 7.0.2; `contract-check` compares the output. | ADR 0010 | A Hey API release that supports TypeScript 7. |
-| §1: `exactOptionalPropertyTypes` off for `packages/api-client/src/generated/` | The copied client runtime of Hey API is not checked with that one flag. | Nothing edits the directory; `contract-check`; every other strict flag stays on; the facade and the SPA keep the flag and read the generated code only as declarations. | ADR 0010 | A Hey API release whose runtime passes the flag. |
-| §3: no scan of the web builder images `node:<version>-trixie-slim` and `rust:<version>-slim-trixie` | A vulnerability in Node, npm, pnpm, or a builder Debian package that changes the SPA files or the server binary is not found by a scanner. | The tags equal the pins of `mise.toml` and `rust-toolchain.toml` (`crates/server/tests/deployment.rs`); `deps` prints the newest tags; `pnpm audit` and the source scan cover the npm packages of the build; `vuln` allows only the binary and `web/dist` out of the builder stages; `image-check` runs the built image; manual KEV comparison. | ADR 0010 | A scanner of the built image in CI; a builder-stage advisory in CISA KEV; a change of a builder image. |
-| §14: build and test of the web image before merge | The Railway build, settings, and healthcheck of `telemetry-web` are unverified before the merge. | A green `image-check` job of the PR head (`image-check-web.sh`); the post-release checks and the recovery of `docs/web-release.md`. | ADR 0008, ADR 0010 | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
-| Web profile §15: one image for server and SPA | The ingest service is a second image (Tesla's upstream server). | The application still ships as one image. | ADR 0009 | Permanent while the upstream server is used. |
+| Rule or check (scope) | Reason (substitute evidence, approving PR) | Expiry or reassessment condition |
+| --------------------- | ------------------------------------------ | -------------------------------- |
+| §3: no scanner for the `apt-get` packages of the built image, the Rust toolchain, the mise tools, and the static C code of `/fleet-telemetry` | A known vulnerability there is found only by a manual comparison. Substitute evidence: The manual comparisons of ADR 0005, decision 6. Before a change enables the `kafka` dispatcher, compare the OpenSSL and libcurl records one by one. Decision: ADR 0005. | The built image can be downloaded; a scanner covers these surfaces; another dispatcher or another libzmq address; or by 2027-01-25. |
+| §3: reviewed ignore files of the image scan | An ignored advisory that later gets a Debian fix or a KEV listing stays hidden until its entry expires. Substitute evidence: A recorded decision and an expiry for each entry; the deployment-fact checks; the build-log check of §15; manual KEV comparison. Decision: ADR 0005. | Expiry: Go entries 2027-02-24, Debian 13 entries 2027-01-25. Earlier with a new upstream release, a base image change, a broken deployment fact, or a KEV listing. |
+| §3: no scan of the builder image `rust:<version>-slim-trixie` | A compiler or linker vulnerability that changes the binary is not found by a scanner. Substitute evidence: The tag is pinned (`<channel of rust-toolchain.toml>-slim-<Debian codename of the final stage>`; no check holds this form); `deps` prints the newest tag; `image-check` runs the binary; manual KEV comparison. Decision: ADR 0005. | A scanner of the built image in CI; a build-stage advisory in CISA KEV; a change of the builder image. |
+| §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. Substitute evidence: It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). Decision: ADR 0005, ADR 0017, ADR 0019. | The image is used outside the tests. |
+| §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. Substitute evidence: The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. Decision: ADR 0011. | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
+| §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. Substitute evidence: The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. Decision: ADR 0008. | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
+| §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/ingest-release.md`. Decision: ADR 0008. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
+| Web profile §2.1: TypeScript 6.0.3 for the generator | Two TypeScript versions in the lockfile; the generator runs on the older compiler API. Substitute evidence: Only `telemetry-web-api-client` resolves it (dev dependency, `pnpm why`); every type check runs TypeScript 7.0.2; `contract-check` compares the output. Decision: ADR 0010. | A Hey API release that supports TypeScript 7. |
+| §1: `exactOptionalPropertyTypes` off for `packages/api-client/src/generated/` | The copied client runtime of Hey API is not checked with that one flag. Substitute evidence: Nothing edits the directory; `contract-check`; every other strict flag stays on; the facade and the SPA keep the flag and read the generated code only as declarations. Decision: ADR 0010. | A Hey API release whose runtime passes the flag. |
+| §3: no scan of the web builder images `node:<version>-trixie-slim` and `rust:<version>-slim-trixie` | A vulnerability in Node, npm, pnpm, or a builder Debian package that changes the SPA files or the server binary is not found by a scanner. Substitute evidence: The tags equal the pins of `mise.toml` and `rust-toolchain.toml` (`crates/server/tests/deployment.rs`); `deps` prints the newest tags; `pnpm audit` and the source scan cover the npm packages of the build; `vuln` allows only the binary and `web/dist` out of the builder stages; `image-check` runs the built image; manual KEV comparison. Decision: ADR 0010. | A scanner of the built image in CI; a builder-stage advisory in CISA KEV; a change of a builder image. |
+| §14: build and test of the web image before merge | The Railway build, settings, and healthcheck of `telemetry-web` are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head (`image-check-web.sh`); the post-release checks and the recovery of `docs/web-release.md`. Decision: ADR 0008, ADR 0010. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
+| Web profile §15: one image for server and SPA | The ingest service is a second image (Tesla's upstream server). Substitute evidence: The application still ships as one image. Decision: ADR 0009. | Permanent while the upstream server is used. |
 
 ---
 
 ## 14. Applicability and evidence
 
-The merge conditions are in §3. CI does not replace the local run, and the
-local run does not replace CI; neither is a branch protection rule. Assign
-each check to before merge or after release: missing pre-merge evidence
-blocks the merge; missing post-release evidence blocks a claim of a
-successful release. A future production deployment is not required to
-approve its PR. `DOCTRINE.md` P9 states who runs the one full
-verification.
+Evidence for a change is these checks and a test of the promised behaviour
+(`DOCTRINE.md` → Checks). Run the fast check while you work. Run the full
+check once on the version to merge: the required CI run named here, or
+`$VERIFY_CMD`. A failed or missing required check blocks the merge. An
+unavailable tool is a gap, not a pass. §3 ("Merge conditions") names the
+jobs that a change must pass.
 
-| Doctrine / applicability | Required evidence | Environment / gap |
-| ------------------------ | ----------------- | ----------------- |
-| P1, P6: each task | Criteria, failures, assumptions, and check mapping | Lead records; independent review for material changes |
-| P2–P4: types and dependencies | Strict checks, dependency rationale, crate boundaries | Manifest edits and ambient effects need review |
-| P5–P6: data meaning | Conversion and property or challenge cases; partial versus atomic failure tests | Preserve missing, null, and zero, units, precision, and uncertainty |
-| P5–P7: storage | Migrated-schema metadata check; constraint, competing-write, and upgrade tests; production and test server versions | §5. The two role tests that need Neon run only on macOS in `test-neon`; the Neon TLS path has no Linux evidence before deployment (§13, ADR 0017). Restore is not tested. |
-| P3, P7: security | Named scanner results and privacy checks | Scanners do not prove authorization |
-| P6, P7: release and platform | During development: the fast checks and the tests of the changed parts (`mise run light`). Before review: green `ci`. Before merge: one `verify` of the merged version on the current base (P9), green `ci`, and for an image input a green `image-check`; after release: identity, health, and smoke evidence | A local build is not a verified deployment (§13) |
-| P8–P9: material changes | Current docs, ADRs, independent review; independent integrated verification where P9 requires it | Separate reviewer context; exact tested revisions |
+- **Fast check:** `mise run light`.
+- **Full check:** `mise run verify`, or the required CI run: the job `ci`.
+  For a change of an image input, also a green `image-check` job; for a
+  change of a `vuln` input, also a green `vuln` job (§3).
+- **Security:** Gitleaks, `cargo deny --locked check`, and `pnpm audit`
+  in `verify` and `ci`; `cargo deny` advisories, `pnpm audit`, and
+  osv-scanner in `mise run vuln` (the CI job `vuln`).
+- **Interfaces and journeys:** the SQLx prepare check (`mise run
+  sqlx-check`) against an isolated migrated database, and the
+  complete-tree `contract-check` of the HTTP contract. Run `mise run
+  test-neon` for a change that its §3 row names. Run a journey check when
+  the request or `VISION.md` names a journey.
+- **Release:** after release, the deployed version and the health and
+  post-release checks of `docs/ingest-release.md` and
+  `docs/web-release.md` (§15). A local build is not a verified deployment.
 
 ### Check configuration
 
@@ -689,7 +694,7 @@ assessment and authorization. An unavailable scanner is a gap, not a pass.
 - **Observe:** after a release, verify the deployed revision, the health, and the post-release checks of `docs/ingest-release.md`.
 - **Data:** each store has a documented purpose, retention, deletion policy, credentials, and access boundary (`VISION.md`, ADR 0002).
 - **Recover:** keep a known working image and a declared rollback or roll-forward. Confirm schema compatibility before a code rollback. A backup file or a down migration alone is not recovery evidence.
-- **Maintenance:** apply `DOCTRINE.md` P7. The table below records each infrastructure component with its version. Keep test and production on the same major version. Minimum release age: 1440 minutes for crates (ADR 0006), and pnpm `minimumReleaseAge` with the first web PR, except a security fix.
+- **Maintenance:** apply `DOCTRINE.md` → Dependencies. The table below records each infrastructure component with its version. Keep test and production on the same major version. Minimum release age: 1440 minutes for crates (ADR 0006), and pnpm `minimumReleaseAge` with the first web PR, except a security fix.
 
 ### Infrastructure and environments
 

@@ -19,9 +19,10 @@ Rules:
 
 ## 1. Before the merge
 
-1. Confirm that the PR has all acceptance evidence: the local
-   `mise run verify`, green `ci`, `vuln`, and `image-check` jobs of the
-   current PR head, and the PASS of the independent review. Also a passed
+1. Confirm that the PR has all acceptance evidence: the full check
+   (`STACK.md` §14: a green `ci` job or one local `mise run verify`),
+   green `vuln` and `image-check` jobs of the current PR head, and for a
+   hard-line change the PASS of the independent review. Also a passed
    `mise run test-neon` of the current PR head (the tests that need Neon,
    ADR 0017).
 2. Create the database roles on the branch `production`: README.md,

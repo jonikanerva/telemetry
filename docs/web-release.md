@@ -30,9 +30,10 @@ Rules:
 
 ## 1. Before the merge
 
-1. Confirm that the PR has all acceptance evidence: the local
-   `mise run verify`, green `ci`, `vuln`, and `image-check` jobs of the
-   current PR head, and the PASS of the independent review.
+1. Confirm that the PR has all acceptance evidence: the full check
+   (`STACK.md` §14: a green `ci` job or one local `mise run verify`),
+   green `vuln` and `image-check` jobs of the current PR head, and for a
+   hard-line change the PASS of the independent review.
 2. If the service does not exist: create the service `telemetry-web` in
    the project `calmdonut` from the GitHub repository, branch `main`
    (ADR 0004, grant 2). Do not generate a Railway domain. Do not add a

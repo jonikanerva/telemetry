@@ -1,6 +1,8 @@
 # ADR 0016: Proportionate delivery and one full verify per merge
 
-- Status: Accepted, 28 November 2026. Decided by the owner.
+- Status: Superseded by DOCTRINE.md (agent-setup lean doctrine, 2026-12-10).
+  The agent process of this repository is now in `DOCTRINE.md`.
+- Previous status: Accepted, 28 November 2026. Decided by the owner.
 - Supersedes in part: ADR 0008, decision 1, where it requires the local
   `verify` from the implementer and from the reviewer.
 - Changes: ADR 0005, decision 8 (decision 7 below).

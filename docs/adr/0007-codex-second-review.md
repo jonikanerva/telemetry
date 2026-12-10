@@ -1,6 +1,8 @@
 # ADR 0007: Codex as a second review
 
-- Status: Accepted. Decided by: owner, 27 November 2026. `VISION.md`
+- Status: Superseded by DOCTRINE.md (agent-setup lean doctrine, 2026-12-10).
+  The agent process of this repository is now in `DOCTRINE.md`.
+- Previous status: Accepted. Decided by: owner, 27 November 2026. `VISION.md`
   ("Persistence and Privacy Posture", "Agent review") states the same
   decision.
   - Superseded in part by ADR 0021 (7 December 2026): the coding agents

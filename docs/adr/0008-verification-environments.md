@@ -1,6 +1,8 @@
 # ADR 0008: Verification environments and their gaps
 
-- Status: Accepted.
+- Status: Superseded by DOCTRINE.md (agent-setup lean doctrine, 2026-12-10).
+  The agent process of this repository is now in `DOCTRINE.md`.
+- Previous status: Accepted.
   - Linux evidence from CI, and the exception for runtime tests on
     linux/amd64: decided by the lead, 26 and 27 November 2026, with
     approval by an independent reviewer (qa-enforcer) in PR #18, PR #21,

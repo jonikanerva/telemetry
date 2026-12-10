@@ -1,6 +1,8 @@
 # ADR 0021: Equal access for the coding agents of four model providers
 
-- Status: Accepted.
+- Status: Superseded by DOCTRINE.md (agent-setup lean doctrine, 2026-12-10).
+  The agent process of this repository is now in `DOCTRINE.md`.
+- Previous status: Accepted.
 - Date: 7 December 2026.
 - Deciders: the owner (the decision and the answers to the open points
   of the PR, 7 December 2026, given to the lead in chat).

@@ -16,7 +16,7 @@ A live dashboard while the car is awake is optional.
 
 ## Audience and environment
 
-- One user: the owner. One vehicle: a 2025 Tesla Model Y Long Range AWD.
+- One person, the owner, uses this product. One vehicle: a 2025 Tesla Model Y Long Range AWD.
 - The owner uses a browser on a desktop computer and on a phone.
 - The product runs on the owner's existing infrastructure: Railway (Hobby
   plan), Neon (Free plan), and Cloudflare (Free plan). The domain is
@@ -184,8 +184,8 @@ Tesla overage.
   production database is read-only. No secret goes into a task brief,
   the repository, an image, or a log. A review by a coding agent of
   another provider, in a separate context, counts as the independent
-  review of `DOCTRINE.md` P9. The repository has no `AGENTS.md`.
-  Claude Code is the only agent with a contract in the repository.
+  review of `DOCTRINE.md` → Checks. The repository holds two agent
+  contracts: `CLAUDE.md` for Claude Code and `AGENTS.md` for Codex.
 - Telemetry and diagnostics: none to external services. Application logs
   must not contain the VIN, location, or signal values.
 - The ingest service writes no record to the Railway log.

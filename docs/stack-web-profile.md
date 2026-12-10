@@ -24,9 +24,9 @@ short form, and the project facts.
 > represents time. PostgreSQL with SQLx is the default when durable data is
 > needed. One immutable image contains the server and built SPA files.
 
-Use with `DOCTRINE.md` (P1–P9) and the selected host contract. This is an
+Use with `DOCTRINE.md` and the selected host contract. This is an
 example profile, not evidence that a project has implemented its checks.
-MUST, MUST NOT, SHOULD, and MAY have the meanings in the doctrine. On adoption,
+MUST, MUST NOT, SHOULD, and MAY have their RFC 2119 meanings. On adoption,
 confirm scope, pin a compatible version set, implement the five commands,
 and complete §14–15. Record exclusions and enforcement gaps. This profile
 is self-contained and does not require another stack profile to be copied.
@@ -37,7 +37,7 @@ It does not grant authority beyond the adopted project contract.
 ## 0. Project shape: web parts
 
 - **Critical execution paths:** server request decode, domain conversion, use case, and response; browser route, query/client boundary, view model, and render. Blocking work must not stall async I/O or the browser main thread.
-- **Applicable UI states:** the states of `VISION.md` (Product Shape), and denied access (an expired session, 401).
+- **Applicable UI states:** Handle the loading, empty, and error states the owner can meet in that view, and denied access (an expired session, 401).
 - **Intended use:** interactive web applications. Durable data, accounts, background jobs, and real-time connections depend on `VISION.md`; they are not mandatory product features.
 - **Reassessment:** SEO-first, SSR-required, or offline-first products need an adapted design. A small integration or CRUD product may cost less to maintain as one TypeScript system; record the product reason for Rust.
 
@@ -136,8 +136,8 @@ set; pinning its package version alone does not prove reproducible tool builds.
 2. Export to an explicit file path without production configuration, a database connection, or pre-built SPA assets. SQLx macro compilation uses committed offline metadata where applicable.
 3. Generate the SDK, wire types, and Zod validators from the local specification into `packages/api-client`. No hosted generation service is required.
 4. Commit the OpenAPI document and generated client artifacts. Pin the generator and plugins. `contract:check` regenerates in scratch space and compares complete trees, including added/deleted files. It MUST NOT repair the working tree. A plain tracked-file diff is insufficient.
-5. For a high-class route (`DOCTRINE.md`, introduction) and for problem bodies, enable runtime validation in the executed client path. Test rejection of an invalid success response and separately test error-body validation. A generated unused schema is not protection. A read-only data response MAY rely on the generated types only.
-6. Test real responses from changed high-class operations against the declared contract: status, content type, body, and failure paths. Keep expected outcomes traced to requirements, not only to the same generator.
+5. For a route on a hard-line surface (`STACK.md` §0) and for problem bodies, enable runtime validation in the executed client path. Test rejection of an invalid success response and separately test error-body validation. A generated unused schema is not protection. A read-only data response MAY rely on the generated types only.
+6. When the request or a hard line needs it, test real responses from changed operations against the declared contract: status, content type, body, and failure paths. Keep expected outcomes traced to requirements, not only to the same generator.
 7. Define handling of optional/null fields, unknown fields and enum values, tagged unions, numeric bounds, and temporal precision. Do not silently coerce or invent facts.
 
 Generator configuration, checked with Hey API 0.99:
@@ -265,8 +265,9 @@ isolation before creating, migrating, or dropping any database.
 
 ## 4. Performance budgets
 
-Complete this table at adoption from product requirements. Specify conditions
-and measure the result. Unvalidated example numbers are not acceptance gates.
+Targets. Measure one when the request, `VISION.md`, or a §14 check names it.
+Specify conditions with each value. Unvalidated example numbers are not
+acceptance gates.
 Do not raise an adopted budget only to fit a poor implementation result.
 
 The illustration column shows an order of magnitude for a typical interactive
@@ -295,7 +296,7 @@ measurements. A microbenchmark is not production capacity evidence.
 - **Repeated requests:** define idempotency and outcome reconciliation, including a committed write followed by a lost response. Use keys and uniqueness where needed.
 - **Migrations:** numbered, reviewed migrations. Run SQLx migration tooling or a subcommand using SQLx's own migration support as a separate release step, not an implicit startup effect. Use expand-and-contract compatibility with running prior releases.
 - **Recovery:** test empty-database setup, upgrade from supported prior schemas, and restore/roll-forward paths. Application rollback does not restore deleted data. Follow the authorized policy for destructive changes.
-- **Server version:** run the isolated test server on the same PostgreSQL major version as production. Read the production version on adoption and after each platform upgrade (`SHOW server_version`, read-only, or the platform's database image tag) and pin the test server to that major version. Record both versions. A migration test, query metadata check, or catalog snapshot from another major version is not evidence for production. A newer stable major version follows the `DOCTRINE.md` P7 infrastructure rule.
+- **Server version:** run the isolated test server on the same PostgreSQL major version as production. Read the production version on adoption and after each platform upgrade (`SHOW server_version`, read-only, or the platform's database image tag) and pin the test server to that major version. Record both versions. A migration test, query metadata check, or catalog snapshot from another major version is not evidence for production. A newer stable major version follows `DOCTRINE.md` → Dependencies.
 - **Connection TLS:** enable one SQLx TLS feature that uses the same rustls crypto provider as the rest of the binary. With reqwest `rustls`, that is `tls-rustls-aws-lc-rs` (§7). The default `sslmode=prefer` uses TLS when the server offers it, checks no certificate chain, and fails the connection on a failed handshake instead of falling back to plain text. `sslmode=require` fails without a TLS feature. SQLx also reads `PGSSLMODE` when the URL has no `sslmode`. rustls rejects a server certificate that is not version 3, although `psql` accepts it. Before the first release, check the production `sslmode`, `PGSSLMODE`, and certificate version read-only.
 
 SQLite backup needs its supported backup API, VACUUM INTO, or a proven
@@ -310,10 +311,8 @@ a current reason; they are not baseline dependencies.
 These are profile baseline lines, not a tested application lockfile. On
 adoption, verify support, features,
 licences, advisories, and compatibility; pin exact resolved versions and tools.
-Do not install unused conditional packages. New dependencies need a PR rationale
-for necessity, provenance, maintenance, licence, transitive cost, and replacement
-cost. Significant durable choices need short ADRs in the adopting project.
-Routine libraries remain delegated choices; providers, external data transfers,
+Do not install unused conditional packages. Each new dependency needs a
+one-line reason. Routine libraries remain delegated choices; providers, external data transfers,
 added cost, and material lock-in follow the doctrine's escalation rules.
 
 | Dependency                                     | Baseline line             | Why it earns its place                                                           |
@@ -350,8 +349,8 @@ use an explicit schema override (`wire::Instant` in `crates/server`, ADR
 Reassess when utoipa publishes `jiff` 1 support.
 Pin selected Cargo feature sets; avoid enabling everything by convenience.
 Authentication packages and their compatible store remain conditional §2.5
-adoption decisions. Snapshot, mutation, and coverage tools are optional when
-they address a named risk. Their versions belong in the adopting tool pins.
+adoption decisions. Snapshot, mutation, and coverage tools are optional; use
+one when the request or a hard line needs it. Their versions belong in the adopting tool pins.
 
 ---
 
@@ -450,14 +449,13 @@ may use other libraries; their presence does not require rewriting them.
 ## 11. Design guidelines & UX thresholds
 
 - **Design authority:** WCAG 2.2 AA and native HTML semantics. Semantic elements first; ARIA only where needed.
-- **Thresholds:** visible keyboard focus on interactive elements. The axe check of each page covers text contrast and target size; other contrast and target checks are optional.
+- **Thresholds:** visible keyboard focus on interactive elements. The axe checks of the journeys cover text contrast and target size; other contrast and target checks are optional.
 - **Inputs:** full keyboard operability, sensible DOM/focus order, accessible names, and announced validation/error states.
-- **Browser evidence:** Playwright journeys against the release service, one axe check for each page, and keyboard-only operation. Declare supported browsers and viewports; `STACK.md` §3 declares them.
-- **View states:** test each state of `VISION.md` once for each view in Vitest, through the view model. Playwright covers one journey for each view: the data state and one failure state.
+- **Browser evidence:** the existing Playwright journeys and their axe checks run in `verify` (task `test-web`). Add a journey when the request or `VISION.md` names one. Declare supported browsers and viewports; `STACK.md` §3 declares them.
+- **View states:** test the view states that the request promises, through the view model in Vitest.
 - **Deterministic journeys:** when the service depends on external sources, run the journeys in `verify` against a test server binary that mounts the real router, the real middleware, and the built SPA with fake adapters for the external sources. A journey against live external services is a separate live check, not part of `verify`.
 
-A component or CSS library does not prove conformance. Automated checks miss
-accessibility issues; identify remaining checks and evidence. An owner-only
+A component or CSS library does not prove conformance. An owner-only
 test needed for safe release blocks merge, but seek an automated equivalent
 instead of making owner testing routine. Preserve user input during upgrades,
 retry, offline transitions, and recoverable errors where required by the product.
@@ -485,41 +483,29 @@ latest documentation, and a tested application combination are different facts.
 ---
 ## 13. Scoped exceptions: profile text
 
-Do not weaken a rule or check to make a change pass. The responsible lead
-resolves exceptions within project authority, with an independent reviewer.
-The change author must not approve their own weaker acceptance or checks.
-Escalate changes beyond authority and unresolved material risks to the owner.
-Record significant durable choices in short docs/adr records in the adopting
-project; do not require an ADR for every ordinary default. Backlog and history
-remain in GitHub.
+Do not weaken a rule or check to make a change pass. Only the owner approves
+an exception. Record each lasting exception as one row in `STACK.md` §13. No
+ADR is required.
 
 ---
 
 ## 14. Applicability and evidence: profile text
 
-Complete local environments, command wiring, scanner policies, and existing
-required CI checks on adoption. Run the full `$VERIFY_CMD` locally once on
-the version to be merged, integrated with the current base; `DOCTRINE.md` P9
-names who runs it. Missing or failed mandatory local evidence blocks merge.
-Existing required CI must also pass; CI itself is optional under P6. Never bypass existing gates.
+Evidence for a change is these checks and a test of the promised behaviour
+(`DOCTRINE.md` → Checks). Run the fast check while you work. Run the full
+check once on the version to merge: the required CI run that `STACK.md` §14
+names, or `$VERIFY_CMD`. A failed or missing required check blocks the
+merge. An unavailable tool is a gap, not a pass.
 
-Assign each check to before merge or after release. Missing pre-merge evidence
-blocks merge; missing post-release evidence prevents claiming a successful
-release. A future production deployment is not required to approve its PR.
-DOCTRINE.md P9 states who runs the full verification and what the reviewer
-records.
-
-Retain commands, safe fixtures or reconstruction steps, expected outcomes and
-their original sources, versions, environments, and results. Challenge material
-assumptions and transformations beyond supplied examples. A test of a generated
-assumption is not proof of that assumption. Regression tests should detect the
-original failure. Investigate flakes rather than treating a rerun as an
-explanation. Apply P6 evidence reuse without waiving an independent run that P9 requires.
-
-| Doctrine / applicability      | Required evidence                                                                                                                       | Environment / gap                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| P3, P5: HTTP contract         | Complete-tree drift check; real response tests; executed success/error validation                                                       | Annotations do not prove handler behaviour                                                        |
-| P5–P7: browser                | Critical Playwright journeys, degraded/error states, keyboard and axe                                                                   | Record unsupported browsers and manual accessibility gaps                                         |
+- **Fast check:** `mise run light`.
+- **Full check:** `mise run verify`, or the required CI run: the job `ci`.
+- **Security:** `cargo deny check`, `pnpm audit`, and Gitleaks (§3).
+- **Interfaces and journeys:** the complete-tree `contract-check` drift
+  check (§2.1) and the SQLx prepare check (§5). The existing Playwright
+  journeys run in `verify`. Add a journey when the request or `VISION.md`
+  names one.
+- **Release:** after release, the deployed version and the §15 health or
+  smoke check.
 
 ### Check configuration
 
@@ -539,9 +525,8 @@ explanation. Apply P6 evidence reuse without waiving an independent run that P9 
 Pin scanner tools and configuration. Record advisory freshness and unsupported
 surfaces. External audit endpoints may receive dependency metadata; assess the
 data flow and obtain required authorization before using a new provider.
-An unavailable scanner is a gap, not a pass. Property tests, mutation analysis,
-snapshots, and coverage address named risks; scores do not replace correctness.
-Mutation analysis is for high-class surfaces only.
+An unavailable scanner is a gap, not a pass. Use property tests, mutation
+analysis, snapshots, or coverage only when the request or a hard line needs it.
 Do not accept snapshots without reviewing their expected meaning.
 
 ### Live checks of external sources
@@ -562,4 +547,4 @@ live check with a user's credential unless the owner runs it.
 - **Time zone data:** confirm the Jiff timezone data source and update behaviour.
 - **Recover:** keep a known working image and use a declared rollback or roll-forward command. Confirm schema compatibility before rolling back code. Test data restoration; a backup file or a down migration alone is not recovery evidence.
 - **Data:** document each store's purpose, retention, deletion policy, credentials, and access boundary. Cache removal is not recovery for durable data.
-- **Maintenance:** apply `DOCTRINE.md` P7. Record each infrastructure component, for example a database, cache, message broker, object storage, or container base image, with its version in each environment. Keep test and production on the same major version. Set pnpm `minimumReleaseAge` (for example 1440 minutes). Exclude a version from it only for a security fix. Cargo has the same minimum release age of 1440 minutes (ADR 0006): a crate release that is younger is not due in the dependency freshness check (§3), except a security fix. Review toolchain and dependency upgrades with the same evidence rules. Utoipa and Hey API need integration checks, not mandatory simultaneous upgrades. Recheck session adapters and pre-1.0 library compatibility when affected.
+- **Maintenance:** follow `DOCTRINE.md` → Dependencies. Record each infrastructure component, for example a database, cache, message broker, object storage, or container base image, with its version in each environment. Keep test and production on the same major version. Set pnpm `minimumReleaseAge` (for example 1440 minutes). Exclude a version from it only for a security fix. Cargo has the same minimum release age of 1440 minutes (ADR 0006): a crate release that is younger is not due in the dependency freshness check (§3), except a security fix. Review toolchain and dependency upgrades with the same evidence rules. Utoipa and Hey API need integration checks, not mandatory simultaneous upgrades. Recheck session adapters and pre-1.0 library compatibility when affected.

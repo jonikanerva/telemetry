@@ -114,8 +114,9 @@ vehicle ──TCP──▶ gate (ingest, port 4443) ──▶ fleet-telemetry (1
 | `clippy.toml`, `deny.toml`     | Clippy and cargo-deny settings                                 |
 | `VISION.md`                    | Product intent, non-goals, and privacy posture                 |
 | `STACK.md`                     | Technology, commands, infrastructure, and release rules        |
-| `DOCTRINE.md`                  | Quality principles P1–P9                                       |
+| `DOCTRINE.md`                  | Shared rules: checks, hard lines, authority, and records       |
 | `CLAUDE.md`                    | Operating contract for Claude Code                             |
+| `AGENTS.md`                    | Operating contract for Codex                                   |
 
 ## Requirements
 
@@ -419,8 +420,8 @@ each push to `main`. Its job `image-check` builds both images and checks
 the running containers (`scripts/image-check.sh`,
 `scripts/image-check-web.sh`) with Docker, and its job `vuln` runs
 `mise run vuln`. On a pull request, these two jobs run only when one of
-their inputs changes (`scripts/ci-select.sh`). CI does not replace the
-local gate.
+their inputs changes (`scripts/ci-select.sh`). The full check is a green
+`ci` job or one local `mise run verify` (STACK.md section 14).
 
 `scripts/test-postgres.sh` starts the test server, locally and in CI
 (STACK.md section 3, ADR 0017). Each run gets a server of its own with a
@@ -562,10 +563,11 @@ This is a personal project. Work follows the contracts in this repository:
 - Each change uses a `feat|fix|chore|docs/<topic>` branch and a pull
   request. Nothing is pushed directly to `main`.
 - Commits use [Conventional Commits](https://www.conventionalcommits.org/).
-- Material changes get an independent review before merge.
+- A hard-line change gets an independent review before merge.
 - Pull requests merge with a merge commit.
 
-[CLAUDE.md](CLAUDE.md) and [DOCTRINE.md](DOCTRINE.md) contain the full rules.
+[CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), and [DOCTRINE.md](DOCTRINE.md)
+contain the full rules.
 
 ## License
 
