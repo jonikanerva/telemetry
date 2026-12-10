@@ -847,7 +847,7 @@ required check and does not join `verify`. Evidence:
   dependency, but the 56 locked crates get new advisories much less
   often.
 
-`vuln` stays mandatory at the points of DOCTRINE.md P7. The daily `vuln`
+`vuln` stays mandatory at the points of the result rules in `STACK.md` §3. The daily `vuln`
 schedule of the CI workflow reports new findings outside the merge path.
 Reassess when the gating advisory rate falls below one each month over 60
 days (ADR 0005).
@@ -862,7 +862,7 @@ days (ADR 0005).
   function ("Web image", W3 and W5; `image-check` fails): repeat the
   glibc and gcc-14 decision for the web image.
 - An ignored CVE appears in the CISA KEV catalog: the fix becomes due
-  (DOCTRINE.md P7). Compare the CVE IDs with the catalog at each
+  (`DOCTRINE.md` → Dependencies: security fixes first). Compare the CVE IDs with the catalog at each
   vulnerability check; `vuln` does not read the catalog.
 - A change of the builder image `rust:<version>-slim-<codename>`: the
   builder image is not scanned (`STACK.md` §13); compare its gcc-14,

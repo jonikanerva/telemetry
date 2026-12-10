@@ -58,7 +58,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   outputDir: 'test-results',
   forbidOnly: process.env['CI'] === 'true',
-  // A failure needs a diagnosis, not a second attempt (DOCTRINE.md P6).
+  // A failure needs a diagnosis, not a second attempt (DOCTRINE.md, Checks).
   retries: 0,
   // One worker: the server state is global (see above).
   workers: 1,
