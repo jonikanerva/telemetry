@@ -466,6 +466,24 @@ fn check_shutdown_times(process: &Process, messages: &[&str], step_4: &str) {
     );
     let step_4_result = time(killing).duration_since(time(final_read));
     assert!(step_4_result < STEP_4_RESULT, "{step_4_result:?}");
+    // The supervisor can report the kill while the caller still waits.
+    // Only the caller records `stopped`, after the join, on entry to step 5.
+    // Allow the 500 ms kill wait and 250 ms output drain, with half the
+    // remaining margin to the full 1 s step bound for scheduling.
+    let stopped = process.events[killing + 1..]
+        .iter()
+        .find(|event| event["message"] == "ingest_event" && event["kind"] == "stopped")
+        .unwrap();
+    let step_5 = log_time(stopped);
+    let through_join = step_5.duration_since(time(final_read));
+    assert!(
+        through_join < jiff::SignedDuration::from_millis(875),
+        "step 4 through the supervisor join: {through_join:?}"
+    );
+    // The test flush has 500 ms, of which the writer gets only 250 ms.
+    // A caller that waits before sending the flush request must fail too.
+    let flush = time(after_start("flush_incomplete")).duration_since(step_5);
+    assert!(flush < jiff::SignedDuration::from_millis(500), "{flush:?}");
     let total = time(after_start("shutdown_complete")).duration_since(time(start));
     assert!(total < jiff::SignedDuration::from_secs(2), "{total:?}");
 }
@@ -484,26 +502,22 @@ fn run_stops_on_sigint_in_the_order_of_adr_0001() {
 fn run_stops_at_the_deadline_when_a_health_client_stalls() {
     let (mut process, health_port, _, pid) = start_with_running_child();
 
-    // The client sends only a part of a request head and then waits.
+    // Leave the first request incomplete. Wait for the server to accept
+    // and answer a subsequent connection before sending the signal.
     let mut client = TcpStream::connect(("127.0.0.1", health_port)).unwrap();
     client.write_all(b"GET /health HTTP/1.1\r\n").unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    let reply = get_health(health_port);
+    assert!(reply.starts_with("HTTP/1.1 503 "), "{reply}");
 
-    let started = Instant::now();
     process.signal("TERM");
     let status = process.wait();
-    let elapsed = started.elapsed();
 
-    // `http::LIMITS.shutdown_deadline` is 3 s. The gate and the child stop
-    // in parallel with the health server.
     assert_eq!(
         status.code(),
         Some(FLUSH_INCOMPLETE),
         "{:?}",
         process.events
     );
-    assert!(elapsed >= Duration::from_secs(3), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
     let messages = process.messages();
     assert!(
         in_order(
@@ -519,10 +533,15 @@ fn run_stops_at_the_deadline_when_a_health_client_stalls() {
         ),
         "{messages:?}"
     );
-    assert_eq!(
-        process.with_message("connections_closed_at_deadline")[0]["connections"],
-        1
-    );
+    // Time the deadline itself and the whole shutdown on the process clock.
+    // The test runner can be descheduled before sending or after the exit.
+    let start = log_time(process.with_message("shutdown_started")[0]);
+    let deadline = process.with_message("connections_closed_at_deadline")[0];
+    let waited = log_time(deadline).duration_since(start);
+    let total = log_time(process.with_message("shutdown_complete")[0]).duration_since(start);
+    assert_eq!(deadline["connections"], 1);
+    assert!(waited >= jiff::SignedDuration::from_secs(3), "{waited:?}");
+    assert!(total < jiff::SignedDuration::from_secs(5), "{total:?}");
     assert!(!process_exists(pid), "the child still runs");
 }
 

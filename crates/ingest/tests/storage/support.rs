@@ -453,17 +453,53 @@ async fn drop_prefix(conn: &mut PgConnection, prefix: &str) -> Vec<String> {
     if !failures.is_empty() {
         let dependencies: Vec<String> = sqlx::query_scalar(
             "SELECT r.rolname || ': ' || coalesce(pg_describe_object(d.classid, d.objid, d.objsubid), '?')
-                    || ' (' || d.deptype || ', database ' || d.dbid || ')'
+                    || ' (' || d.deptype::text || ', database ' || d.dbid || ')'
              FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
              WHERE r.rolname LIKE $1",
         )
         .bind(format!("{prefix}\\_%"))
         .fetch_all(&mut *conn)
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|error| vec![format!("pg_shdepend query failed: {error}")]);
         failures.extend(dependencies);
     }
     failures
+}
+
+#[tokio::test]
+async fn failed_cleanup_reports_dependencies_or_the_query_error() {
+    with_roles(|db, roles| async move {
+        let mut conn = db.owner().await;
+        let prefix = db.schema.as_str();
+        // A read-only session leaves the schema and its owner in place.
+        execute(&mut conn, "SET default_transaction_read_only = on").await;
+        let failures = drop_prefix(&mut conn, prefix).await;
+        let owner = format!(
+            "{}: schema {prefix} (o, database ",
+            roles.setup.migrator_role
+        );
+        assert!(
+            failures.iter().any(|line| line.starts_with(&owner)),
+            "{failures:?}"
+        );
+
+        // In an aborted transaction even the diagnostic SELECT fails.
+        execute(&mut conn, "BEGIN").await;
+        assert_eq!(
+            sqlstate(&mut conn, "SELECT 1 / 0").await.as_deref(),
+            Some("22012")
+        );
+        let failures = drop_prefix(&mut conn, prefix).await;
+        execute(&mut conn, "ROLLBACK").await;
+        conn.close().await.unwrap();
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.starts_with("pg_shdepend query failed: ")),
+            "{failures:?}"
+        );
+    })
+    .await;
 }
 
 /// The advisory lock of the sweep: one test process sweeps at a time.

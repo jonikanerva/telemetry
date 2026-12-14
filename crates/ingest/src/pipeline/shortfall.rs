@@ -1183,19 +1183,21 @@ mod tests {
 
 /// The stall rule and the unreadable state through the production read
 /// loop ([`Shortfall::run`]) with a scripted metrics server on the
-/// loopback interface, scaled times on the real clock, and a child that
+/// loopback interface, scaled times, and a child that
 /// dispatches each millisecond while the gate is open (review round 4 of
 /// PR #22, note N14). The times are scaled by 1/37.5 for `P` and `G` and
 /// by 1/7.5 for `D`; the assertions use the formulas of ADR 0001, "SUB
 /// socket", "Detection bound", with these times.
 ///
-/// No time in these tests comes from a wake-up of a test task. Each time is
-/// taken where the event happens: a gate change in the event sink, which
+/// The tests time a gate change in the event sink, which
 /// [`Readiness`] calls while it changes the state, and a read in the
-/// scripted server, at the accept and just before the response. A paused
-/// clock is not used: the read is a real TCP exchange, and a paused runtime
-/// moves its clock while it waits for loopback I/O, so it would need a seam
-/// in `metrics::read`.
+/// scripted server, at the accept and just before the response.
+///
+/// The stall scenarios use the same paused Tokio clock for the loop, the
+/// server, and the observations. Host scheduling no longer spends the
+/// 30 ms between a slow answer and its deadline. While TCP is pending the
+/// child's 1 ms timer keeps the clock from jumping straight to the deadline.
+/// The tests without that child keep the real clock.
 ///
 /// Each time assertion is either one-directional (scheduling delay can only
 /// make the measured value larger, or only smaller, than the bound needs)
@@ -1206,10 +1208,9 @@ mod tests {
 mod loop_tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::time::Instant;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::time::sleep;
+    use tokio::time::{Instant, sleep};
 
     use super::*;
     use crate::pipeline::conditions::Database;
@@ -1440,12 +1441,9 @@ mod loop_tests {
     ///
     /// - The stall starts at the accept of read [`STALL_AT`]: the server
     ///   counts the last record there, after the snapshot of the loop.
-    /// - The decision is due one grace after the deciding read got its
-    ///   response; the loop decides at or after the server time of the
-    ///   response plus `G`. The deciding read is the last read whose
-    ///   response plus `G` lies before the stall request reached the test;
-    ///   the next read starts more than `P - G` later, so a late wake-up of
-    ///   the test does not change it.
+    /// - The paused clock does not advance while the reader is ready.
+    ///   Measure until it sees the stall request. Ending at the response
+    ///   plus `G` would hide a delay in the loop after the grace.
     /// - `lost` and `openings` come from the gate log. `fails_open` reads
     ///   the gate log at the accept of each failed read; a failed read can
     ///   close the gate only at its deadline, so an accept up to `D` late
@@ -1491,26 +1489,22 @@ mod loop_tests {
         let seen = seen?;
         let reads = world.reads();
         let start = reads[STALL_AT].accepted;
-        let (decided_by, decided) = reads
+        let decided_by = reads
             .iter()
-            .enumerate()
-            .filter_map(|(index, read)| Some((index, read.responded? + G)))
-            .rfind(|(index, due)| *index > STALL_AT && *due <= seen)?;
+            .rposition(|read| read.responded.is_some_and(|at| at <= seen))?;
+        assert!(decided_by > STALL_AT);
+        assert!(reads[decided_by].responded? + G <= seen, "missing grace");
         let changes = world.gate_changes();
         let mut open_since = world.open_at(start).then_some(start);
         let mut openings = u32::from(open_since.is_some());
         let mut lost = Duration::ZERO;
-        for &(at, open) in changes.iter().filter(|(at, _)| *at > start) {
+        for &(at, open) in changes.iter().filter(|(at, _)| *at > start && *at <= seen) {
             match (open, open_since) {
-                // An opening up to the stall request counts, also one that
-                // the loop recorded after the server time of the decision.
-                (true, None) if at <= seen => {
+                (true, None) => {
                     openings += 1;
-                    if at < decided {
-                        open_since = Some(at);
-                    }
+                    open_since = Some(at);
                 }
-                (false, Some(since)) if at <= decided => {
+                (false, Some(since)) => {
                     lost += at - since;
                     open_since = None;
                 }
@@ -1518,12 +1512,12 @@ mod loop_tests {
             }
         }
         if let Some(since) = open_since {
-            lost += decided.saturating_duration_since(since);
+            lost += seen - since;
         }
         let fails_open = reads
             .iter()
             .skip(STALL_AT + 1)
-            .filter(|read| read.answer == F && read.accepted <= decided)
+            .filter(|read| read.answer == F && read.accepted <= seen)
             .filter(|read| world.open_at(read.accepted))
             .count();
         Some(Outcome {
@@ -1539,7 +1533,7 @@ mod loop_tests {
         P * n + D * d + G
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[tokio::test(start_paused = true)]
     async fn the_loop_meets_the_bound_with_zero_one_and_two_failed_reads() {
         // The gate stays open: (2 + f) P + D + G, f failed reads. The
         // decision comes at the second successful read after the stall
@@ -1567,7 +1561,7 @@ mod loop_tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[tokio::test(start_paused = true)]
     async fn a_stall_over_episodes_of_unreadable_metrics_meets_the_total_bound() {
         // Review round 4, finding B4: the read that ends an episode of
         // unreadable metrics cannot decide, so more failed reads can follow
@@ -1594,8 +1588,8 @@ mod loop_tests {
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    #[ignore = "an evidence run of about 10 minutes: every pattern of seven reads"]
+    #[tokio::test(start_paused = true)]
+    #[ignore = "an evidence run of every pattern of seven reads"]
     async fn every_pattern_of_seven_reads_meets_the_total_bound() {
         let mut worst = (Duration::ZERO, Vec::new());
         for ok in [S, W] {
