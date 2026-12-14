@@ -36,13 +36,10 @@
 //!   reading when the reading can matter ([`gear_from`]).
 //! - **Row limits.** A row limit cuts the oldest readings of an input.
 //!   The history is then complete only after the cut point: the oldest
-//!   kept charge state reading, or the oldest kept Gear reading (a drive
-//!   start at or before it is not known). The later cut point takes the
-//!   place of the range start: the newest charge state reading at or
-//!   before it gives the open session of an unknown start, and the rule
-//!   ignores the readings and drive starts at or before it. So a cut
-//!   never gives another start or joins two sessions; a session that
-//!   can have started at or before the cut point is left out.
+//!   kept charge state reading, or the oldest kept Gear reading. A
+//!   session that can have started at or before the later cut point is
+//!   left out. Earlier charge states still show whether a session can
+//!   be open there: Starting after Disconnected opens no session.
 //! - **Values.** The charge level is `Soc`, the field of the battery view
 //!   (rule 3). The energy added is the end minus the start
 //!   `EnergyRemaining` (rule 4): neither charging-energy counter is proven
@@ -253,35 +250,22 @@ pub fn sessions(
     drive_starts: &[Timestamp],
     gear_cut: Option<Timestamp>,
 ) -> Vec<Session> {
-    // The later cut point takes the place of the range start (the rule of
-    // the module, "Row limits").
-    let known_after = input.cut_at().into_iter().chain(gear_cut).max();
-    let (before, readings) = match known_after {
-        None => (input.before, input.readings.as_slice()),
-        Some(cut) => {
-            let split = input.readings.partition_point(|(at, _)| *at <= cut);
-            let before = split
-                .checked_sub(1)
-                .and_then(|newest| input.readings.get(newest))
-                .map_or(input.before, |(at, state)| {
-                    ChargeBefore::Reading(*at, *state)
-                });
-            (before, input.readings.get(split..).unwrap_or(&[]))
-        }
-    };
-    let mut events: Vec<(Timestamp, Event)> = readings
+    let charge_cut = input.cut_at();
+    let known_after = charge_cut.into_iter().chain(gear_cut).max();
+    let mut events: Vec<(Timestamp, Event)> = input
+        .readings
         .iter()
         .map(|(at, state)| (*at, Event::State(*state)))
         .chain(
             drive_starts
                 .iter()
-                .filter(|at| known_after.is_none_or(|cut| **at > cut))
+                .filter(|at| charge_cut.is_none_or(|cut| **at > cut))
                 .map(|at| (*at, Event::DriveStart)),
         )
         .collect();
     // A stable sort keeps a reading before a drive start at one instant.
     events.sort_by_key(|(at, _)| *at);
-    let mut open: Option<OpenSession> = match before {
+    let mut open: Option<OpenSession> = match input.before {
         ChargeBefore::Nothing | ChargeBefore::Reading(_, ChargeState::Disconnected) => None,
         ChargeBefore::Reading(_, ChargeState::Charging) | ChargeBefore::Cut => {
             Some((None, Open::Charging))
@@ -295,15 +279,16 @@ pub fn sessions(
                 sessions.extend(open.take().and_then(|open| close(open, Some(at))));
             }
             Event::State(ChargeState::Charging) => {
+                let new_start = known_after.is_none_or(|cut| at > cut).then_some(at);
                 open = match open {
-                    None => Some((Some(at), Open::Charging)),
+                    None => Some((new_start, Open::Charging)),
                     Some((start, Open::Charging)) => Some((start, Open::Charging)),
                     Some((start, Open::Paused(end))) if at.duration_since(end) <= MAX_PAUSE => {
                         Some((start, Open::Charging))
                     }
                     Some(paused) => {
                         sessions.extend(close(paused, None));
-                        Some((Some(at), Open::Charging))
+                        Some((new_start, Open::Charging))
                     }
                 };
             }

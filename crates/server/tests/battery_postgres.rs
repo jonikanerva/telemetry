@@ -2100,6 +2100,83 @@ async fn a_drive_before_the_range_start_divides_a_charge_at_the_range_start() {
     .await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gear_limit_keeps_the_same_drive_as_consumption_at_the_range_start() {
+    use telemetry_web_domain::consumption::derive_view;
+    use telemetry_web_domain::snapshot::summary::{HISTORY_RANGE, derive_summaries};
+    use telemetry_web_server::consumption::postgres::read_consumption;
+
+    let window = Window::ending_at(HISTORY_RANGE, at(NOW)).unwrap();
+    let mut rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            // Complete extends the Gear read to five minutes before the range.
+            row(179, "2026-10-28T11:55:00Z", 32, 5.0),
+            row(10, "2026-10-28T11:59:00Z", 9, 2.0),
+            row(10, "2026-10-28T12:00:00Z", 9, 5.0),
+        ],
+        ..Rows::default()
+    };
+    rows.signals.extend((1..20_000).map(|second| {
+        bare(10, window.from() + SignedDuration::from_secs(second), 9).with_value(2.0)
+    }));
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let consumption = read_consumption(&mut conn, window).await.unwrap();
+        let view = derive_view(&consumption).unwrap();
+        assert_eq!(view.drives.len(), 1);
+        let drive = view.drives[0];
+        assert_eq!(drive.start, window.from());
+        assert_eq!(drive.end, Some(at("2026-10-28T12:00:01Z")));
+
+        let read = read_rows(&mut conn, at(NOW)).await.unwrap();
+        let summaries = derive_summaries(&read.history).unwrap();
+        assert_eq!(
+            summaries.last_drive.map(|summary| summary.drive),
+            Some(drive)
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gear_limit_keeps_a_charge_after_disconnected_and_starting() {
+    use telemetry_web_domain::charge::SessionEnd;
+    use telemetry_web_domain::snapshot::summary::derive_summaries;
+
+    let mut rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-11-26T09:55:00Z", 32, 1.0),
+            row(10, "2026-11-26T09:56:00Z", 9, 2.0),
+            row(179, "2026-11-26T09:58:00Z", 32, 3.0),
+            row(179, "2026-11-26T10:02:00Z", 32, 4.0),
+            row(179, "2026-11-26T10:07:00Z", 32, 5.0),
+        ],
+        ..Rows::default()
+    };
+    let cut = at("2026-11-26T10:00:00Z");
+    rows.signals.extend(
+        (0..20_000)
+            .map(|second| bare(10, cut + SignedDuration::from_secs(second), 9).with_value(2.0)),
+    );
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let read = read_rows(&mut conn, at(NOW)).await.unwrap();
+        assert!(read.history.gears.truncated);
+        assert!(!read.history.charges.truncated);
+        let summaries = derive_summaries(&read.history).unwrap();
+        assert_eq!(
+            summaries
+                .last_charge
+                .map(|charge| (charge.start, charge.end)),
+            Some((
+                at("2026-11-26T10:02:00Z"),
+                SessionEnd::Ended(at("2026-11-26T10:07:00Z"))
+            ))
+        );
+    })
+    .await;
+}
+
 /// The loss read checks the span of each summary itself: after 500 older
 /// losses, a loss inside the session or inside the drive marks only that
 /// summary, ends included, and a loss outside both marks neither.

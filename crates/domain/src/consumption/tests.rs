@@ -376,6 +376,18 @@ fn a_cut_gear_read_leaves_out_the_drive_before_the_first_read_p() {
 }
 
 #[test]
+fn a_drive_already_in_motion_at_the_gear_cut_has_no_known_start() {
+    let newest_first = readings(&[
+        ("2026-11-26T10:30:00Z", P),
+        ("2026-11-26T10:00:00Z", D),
+        ("2026-11-26T09:59:00Z", R),
+    ]);
+    let gears = gear_input(Some(Gear::Park), newest_first, 2);
+    assert!(gears.truncated);
+    assert_eq!(periods(&gears), []);
+}
+
+#[test]
 fn a_cut_value_read_leaves_out_the_drives_that_can_miss_rows() {
     let gears = input(
         Before::Nothing,
