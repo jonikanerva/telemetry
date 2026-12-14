@@ -368,7 +368,17 @@ pub struct Shortfall {
 
 impl Shortfall {
     /// Runs the task. `final_read` asks for the final read.
-    pub async fn run(self, mut final_read: oneshot::Receiver<()>) {
+    pub async fn run(self, final_read: oneshot::Receiver<()>) {
+        self.run_with(final_read, metrics::read).await;
+    }
+
+    async fn run_with<F>(
+        self,
+        mut final_read: oneshot::Receiver<()>,
+        read_metrics: impl Fn(u16, usize, Duration) -> F,
+    ) where
+        F: Future<Output = Result<Dispatched, metrics::ReadError>>,
+    {
         let mut check = Check::new(Timestamp::now());
         let mut liveness = Liveness::default();
         let mut readable = Readable::new(self.unreadable_after);
@@ -383,7 +393,7 @@ impl Shortfall {
                     // The request of the final read stops a periodic read
                     // and its grace, so that the final read gets its whole
                     // step bound.
-                    let read = metrics::read(self.port, self.max_body, self.deadline);
+                    let read = read_metrics(self.port, self.max_body, self.deadline);
                     tokio::pin!(read);
                     let read = tokio::select! {
                         read = &mut read => read,
@@ -413,7 +423,7 @@ impl Shortfall {
             }
         };
         if requested {
-            let read = metrics::read(self.port, self.max_body, self.deadline).await;
+            let read = read_metrics(self.port, self.max_body, self.deadline).await;
             self.observe(&mut check, &mut readable, read, true);
         }
     }
@@ -1181,23 +1191,12 @@ mod tests {
     }
 }
 
-/// The stall rule and the unreadable state through the production read
-/// loop ([`Shortfall::run`]) with a scripted metrics server on the
-/// loopback interface, scaled times, and a child that
-/// dispatches each millisecond while the gate is open (review round 4 of
-/// PR #22, note N14). The times are scaled by 1/37.5 for `P` and `G` and
-/// by 1/7.5 for `D`; the assertions use the formulas of ADR 0001, "SUB
-/// socket", "Detection bound", with these times.
-///
-/// The tests time a gate change in the event sink, which
-/// [`Readiness`] calls while it changes the state, and a read in the
-/// scripted server, at the accept and just before the response.
-///
-/// The stall scenarios use the same paused Tokio clock for the loop, the
-/// server, and the observations. Host scheduling no longer spends the
-/// 30 ms between a slow answer and its deadline. While TCP is pending the
-/// child's 1 ms timer keeps the clock from jumping straight to the deadline.
-/// The tests without that child keep the real clock.
+/// The stall scenarios use the production loop with in-memory reads.
+/// The script, child and observations share Tokio's paused clock. A real
+/// socket can still be waiting for the OS while virtual time passes its
+/// deadline. The schedule, retry and shutdown tests use TCP and real time.
+/// The gate log timestamps changes inside the readiness transition.
+/// The scaled P, D and G follow ADR 0001, "Detection bound".
 ///
 /// Each time assertion is either one-directional (scheduling delay can only
 /// make the measured value larger, or only smaller, than the bound needs)
@@ -1329,6 +1328,58 @@ mod loop_tests {
                 .is_some_and(|(_, open)| *open)
         }
 
+        fn begin_read(&self, script: &[Answer], stall_at: usize) -> (usize, Answer) {
+            let accepted = Instant::now();
+            let mut reads = self.reads.lock().unwrap();
+            let index = reads.len();
+            let answer = match index.cmp(&stall_at) {
+                std::cmp::Ordering::Equal => {
+                    // The worst phase: the last record arrives just
+                    // after the snapshot before this request.
+                    self.dispatched.fetch_add(1, Ordering::SeqCst);
+                    self.received.count(b"tesla_telemetry_V");
+                    self.stalled.store(true, Ordering::SeqCst);
+                    S
+                }
+                std::cmp::Ordering::Greater => {
+                    script.get(index - stall_at - 1).copied().unwrap_or(S)
+                }
+                std::cmp::Ordering::Less => S,
+            };
+            reads.push(Read {
+                accepted,
+                answer,
+                responded: None,
+            });
+            (index, answer)
+        }
+
+        async fn respond(&self, index: usize, answer: Answer) -> u64 {
+            match answer {
+                F => std::future::pending().await,
+                W => sleep(SLOW).await,
+                S => {}
+            }
+            let value = self.dispatched.load(Ordering::SeqCst);
+            self.reads.lock().unwrap()[index].responded = Some(Instant::now());
+            value
+        }
+
+        async fn scripted_read(
+            &self,
+            script: &[Answer],
+            deadline: Duration,
+        ) -> Result<Dispatched, metrics::ReadError> {
+            let (index, answer) = self.begin_read(script, STALL_AT);
+            let vehicle_data = tokio::time::timeout(deadline, self.respond(index, answer))
+                .await
+                .map_err(|_| metrics::ReadError::Timeout)?;
+            Ok(Dispatched {
+                vehicle_data,
+                ..Dispatched::default()
+            })
+        }
+
         /// A metrics server that answers the reads after `stall_at` with
         /// `script`, and fast before and after it.
         async fn serve(self: &Arc<Self>, script: Vec<Answer>, stall_at: usize) -> u16 {
@@ -1339,49 +1390,21 @@ mod loop_tests {
             let world = Arc::clone(self);
             tokio::spawn(async move {
                 while let Ok((mut stream, _)) = listener.accept().await {
-                    let accepted = Instant::now();
-                    let mut reads = world.reads.lock().unwrap();
-                    let index = reads.len();
-                    let answer = match index.cmp(&stall_at) {
-                        std::cmp::Ordering::Equal => {
-                            // The worst phase: the last record arrives just
-                            // after the snapshot before this request.
-                            world.dispatched.fetch_add(1, Ordering::SeqCst);
-                            world.received.count(b"tesla_telemetry_V");
-                            world.stalled.store(true, Ordering::SeqCst);
-                            S
-                        }
-                        std::cmp::Ordering::Greater => {
-                            script.get(index - stall_at - 1).copied().unwrap_or(S)
-                        }
-                        std::cmp::Ordering::Less => S,
-                    };
-                    reads.push(Read {
-                        accepted,
-                        answer,
-                        responded: None,
-                    });
-                    drop(reads);
+                    let (index, answer) = world.begin_read(&script, stall_at);
                     let world = Arc::clone(&world);
                     tokio::spawn(async move {
                         let mut request = [0_u8; 1024];
                         let _read = stream.read(&mut request).await;
-                        match answer {
-                            F => {
-                                // No answer: the read ends at its deadline.
-                                sleep(D * 3).await;
-                                return;
-                            }
-                            W => sleep(SLOW).await,
-                            S => {}
+                        if answer == F {
+                            sleep(D * 3).await;
+                            return;
                         }
-                        let value = world.dispatched.load(Ordering::SeqCst);
+                        let value = world.respond(index, answer).await;
                         let body = format!("dispatch_total{{record_type=\"V\"}} {value}\n");
                         let response = format!(
                             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
                             body.len()
                         );
-                        world.reads.lock().unwrap()[index].responded = Some(Instant::now());
                         let _written = stream.write_all(response.as_bytes()).await;
                     });
                 }
@@ -1450,10 +1473,17 @@ mod loop_tests {
     ///   still counts right.
     async fn run(script: Vec<Answer>) -> Option<Outcome> {
         let world = World::new();
-        let port = world.serve(script, STALL_AT).await;
+        let source = Arc::clone(&world);
         let (stalled, mut requests) = watch::channel(None);
         let (final_read, final_requests) = oneshot::channel::<()>();
-        let task = tokio::spawn(world.shortfall(port, stalled).run(final_requests));
+        let shortfall = world.shortfall(0, stalled);
+        let task = tokio::spawn(async move {
+            shortfall
+                .run_with(final_requests, |_, _, deadline| {
+                    source.scripted_read(&script, deadline)
+                })
+                .await;
+        });
         // The child: one record each millisecond while the gate is open.
         let child = {
             let world = Arc::clone(&world);
