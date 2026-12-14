@@ -1,0 +1,262 @@
+//! The calendar and journal share one set of event boundaries. A row is
+//! identified by kind and start, even when it overlaps more than one day.
+//! The caller supplies Helsinki day boundaries as instants, including
+//! the actual end of a partial day. No fixed 24-hour arithmetic here.
+
+use jiff::Timestamp;
+
+use crate::battery::{Gap, Sample};
+use crate::charge::{ChargeInput, SessionEnd, sessions};
+use crate::consumption::{
+    GearInput, MILE_IN_KM, Period, Samples, ValueField, lookback_start, meets_loss, periods,
+};
+
+/// An activity in the owner's history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Drive,
+    Charge,
+    Parked,
+}
+
+/// Start and end are observations, with their original vehicle timestamps.
+/// A single observation cannot demonstrate a change of zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Readings {
+    pub start: Option<Sample>,
+    pub end: Option<Sample>,
+}
+
+impl Readings {
+    /// Signed change, in the field's own unit.
+    #[must_use]
+    pub fn change(self) -> Option<f64> {
+        self.start.zip(self.end).map(|(a, b)| b.value - a.value)
+    }
+}
+
+/// Measurements for a whole event or its intersection with a calendar day.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Measurements {
+    pub soc: Readings,
+    pub temperature: Readings,
+    /// End minus start. A positive change means the battery gained energy.
+    pub energy_change_kwh: Option<f64>,
+    pub distance_km: Option<f64>,
+}
+
+/// The part of an event on one day. The bounds describe the visible
+/// interval, even if an endpoint value is missing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Portion {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub values: Measurements,
+}
+
+/// A single chronological entry, with all of its visible day portions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub kind: Kind,
+    pub start: Timestamp,
+    pub end: SessionEnd,
+    pub data_loss: bool,
+    pub values: Measurements,
+    pub portions: Vec<Portion>,
+}
+
+#[derive(Clone, Copy)]
+struct Activity {
+    kind: Kind,
+    start: Timestamp,
+    end: SessionEnd,
+}
+
+impl Activity {
+    fn finish(self) -> Option<Timestamp> {
+        match self.end {
+            SessionEnd::Ended(at) => Some(at),
+            SessionEnd::Unknown(_) | SessionEnd::InProgress => None,
+        }
+    }
+
+    fn extent(self, until: Timestamp) -> Timestamp {
+        match self.end {
+            SessionEnd::Ended(at) | SessionEnd::Unknown(at) => at,
+            SessionEnd::InProgress => until,
+        }
+    }
+}
+
+fn activities(gears: &GearInput, charges: &ChargeInput) -> Vec<Activity> {
+    let drives = periods(gears);
+    let starts: Vec<_> = drives.iter().map(|d| d.start).collect();
+    let cut = gears
+        .readings
+        .first()
+        .filter(|_| gears.truncated)
+        .map(|r| r.0);
+    let mut list: Vec<_> = sessions(charges, &starts, cut)
+        .into_iter()
+        .map(|s| Activity {
+            kind: Kind::Charge,
+            start: s.start,
+            end: s.end,
+        })
+        .chain(drives.into_iter().map(|p| Activity {
+            kind: Kind::Drive,
+            start: p.start,
+            end: p.end.map_or(SessionEnd::InProgress, SessionEnd::Ended),
+        }))
+        .collect();
+    list.sort_by_key(|activity| activity.start);
+    list
+}
+
+fn observed(pair: &(Timestamp, f64)) -> Sample {
+    Sample {
+        at: pair.0,
+        value: pair.1,
+    }
+}
+
+fn readings(
+    samples: &Samples,
+    field: ValueField,
+    activity: Activity,
+    from: Timestamp,
+    to: Option<Timestamp>,
+) -> Readings {
+    // At midnight the same recent sample closes one portion and opens
+    // the next. If it is absent we cannot apportion the whole change.
+    let before = samples
+        .between(field, lookback_start(from), from)
+        .last()
+        .filter(|(at, _)| from == activity.start || *at > activity.start)
+        .map(observed);
+    let Some(to) = to else {
+        return Readings {
+            start: before,
+            end: None,
+        };
+    };
+    let inside = samples.between(field, from, to);
+    let start = if activity.kind == Kind::Parked || field == ValueField::OutsideTemp {
+        inside.first().map(observed)
+    } else if activity.kind == Kind::Drive
+        && from == activity.start
+        && matches!(field, ValueField::Odometer | ValueField::EnergyRemaining)
+    {
+        before.or_else(|| inside.first().map(observed))
+    } else {
+        before
+    };
+    let end = inside.last().map(observed).filter(|s| {
+        s.at > from
+            && start.is_none_or(|a| s.at > a.at)
+            && (activity.finish() == Some(to) || s.at >= lookback_start(to))
+    });
+    Readings { start, end }
+}
+
+fn measurements(
+    samples: &Samples,
+    activity: Activity,
+    from: Timestamp,
+    to: Option<Timestamp>,
+) -> Measurements {
+    let pair = |field| readings(samples, field, activity, from, to);
+    let distance_km = if activity.kind == Kind::Drive {
+        pair(ValueField::Odometer)
+            .change()
+            .map(|mi| mi * MILE_IN_KM)
+    } else {
+        None
+    };
+    Measurements {
+        soc: pair(ValueField::Soc),
+        temperature: pair(ValueField::OutsideTemp),
+        energy_change_kwh: pair(ValueField::EnergyRemaining).change(),
+        distance_km,
+    }
+}
+
+/// Derive entries from a bounded read that includes context on either side
+/// of the selected days. The entries are oldest first. Days are successive
+/// half-open intervals. A known missing end is never a measured endpoint.
+#[must_use]
+pub fn entries(
+    gears: &GearInput,
+    charges: &ChargeInput,
+    samples: &Samples,
+    gaps: &[Gap],
+    days: &[(Timestamp, Timestamp)],
+) -> Vec<Entry> {
+    let Some(&(_, until)) = days.last() else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    let mut previous_end = None;
+    for activity in activities(gears, charges) {
+        if let Some(start) = previous_end
+            && start < activity.start
+            && charges.cut_at().is_none_or(|cut| start > cut)
+        {
+            let parked = Activity {
+                kind: Kind::Parked,
+                start,
+                end: SessionEnd::Ended(activity.start),
+            };
+            if let Some(entry) = entry(parked, samples, gaps, days, until)
+                && !entry.data_loss
+            {
+                entries.push(entry);
+            }
+        }
+        previous_end = activity.finish();
+        entries.extend(entry(activity, samples, gaps, days, until));
+    }
+    entries
+}
+
+fn entry(
+    activity: Activity,
+    samples: &Samples,
+    gaps: &[Gap],
+    days: &[(Timestamp, Timestamp)],
+    until: Timestamp,
+) -> Option<Entry> {
+    let end = activity.extent(until);
+    let mut portions = Vec::new();
+    for &(day_start, day_end) in days {
+        let from = day_start.max(activity.start);
+        let to = day_end.min(end);
+        if from >= to {
+            continue;
+        }
+        let measured_end = (to < end || activity.finish().is_some()).then_some(to);
+        portions.push(Portion {
+            from,
+            to,
+            values: measurements(samples, activity, from, measured_end),
+        });
+    }
+    if portions.is_empty() {
+        return None;
+    }
+    let period = Period {
+        start: activity.start,
+        end: Some(end),
+    };
+    Some(Entry {
+        kind: activity.kind,
+        start: activity.start,
+        end: activity.end,
+        data_loss: meets_loss(period, until, gaps),
+        values: measurements(samples, activity, activity.start, activity.finish()),
+        portions,
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,218 @@
+use super::*;
+use crate::battery::gaps::{CountUnit, GapCount, GapKind};
+use crate::charge::{ChargeState, charge_input};
+use crate::consumption::{DriveSample, Gear, gear_input};
+
+use ChargeState::{Charging, Complete, Disconnected, Starting};
+use Gear::{Moving, Park};
+use ValueField::{EnergyRemaining as Energy, Odometer, OutsideTemp, Soc};
+
+// Seconds relative to a supplied calendar boundary.
+fn at(second: i64) -> Timestamp {
+    Timestamp::from_second(second).unwrap()
+}
+
+fn history(
+    shifts: &[(i64, Gear)],
+    states: &[(i64, ChargeState)],
+    readings: &[(i64, ValueField, f64)],
+    gaps: &[Gap],
+    days: &[(i64, i64)],
+) -> Vec<Entry> {
+    let gears = gear_input(
+        Some(Park),
+        shifts.iter().rev().map(|&(s, g)| (at(s), g)).collect(),
+        100,
+    );
+    let charges = charge_input(
+        None,
+        states.iter().rev().map(|&(s, v)| (at(s), v)).collect(),
+        100,
+    );
+    let values: Vec<_> = readings
+        .iter()
+        .map(|&(s, field, value)| DriveSample {
+            at: at(s),
+            field,
+            value,
+        })
+        .collect();
+    let bounds: Vec<_> = days.iter().map(|&(a, b)| (at(a), at(b))).collect();
+    entries(&gears, &charges, &Samples::new(&values), gaps, &bounds)
+}
+
+fn loss(t: i64) -> Gap {
+    Gap {
+        kind: GapKind::QueueFull,
+        from: at(t),
+        to: at(t),
+        count: GapCount {
+            value: 1,
+            of: CountUnit::Records,
+        },
+    }
+}
+
+#[test]
+fn short_moves_stay_visible_and_a_reused_reading_does_not_measure_zero() {
+    let events = history(
+        &[
+            (10, Moving),
+            (11, Moving),
+            (20, Park),
+            (30, Moving),
+            (40, Park),
+        ],
+        &[],
+        &[
+            (0, Odometer, 12.0),
+            (0, Energy, 42.0),
+            (20, Soc, 75.0),
+            (23, OutsideTemp, 3.0),
+            (27, Soc, 74.9),
+            (33, Odometer, 13.0),
+            (34, Energy, 42.0),
+        ],
+        &[],
+        &[(0, 50)],
+    );
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0].kind, Kind::Drive);
+    assert_eq!(events[0].values.distance_km, None);
+    assert_eq!(events[0].values.energy_change_kwh, None);
+    assert_eq!(events[1].kind, Kind::Parked);
+    assert_eq!(events[1].start, at(20));
+    assert_eq!(events[1].end, SessionEnd::Ended(at(30)));
+    assert_eq!(events[1].values.soc.start.unwrap().at, at(20));
+    assert_eq!(events[1].values.soc.end.unwrap().at, at(27));
+    assert_eq!(events[1].values.temperature.start.unwrap().at, at(23));
+    assert_eq!(events[2].values.energy_change_kwh, Some(0.0));
+    assert_eq!(events[2].values.distance_km, Some(MILE_IN_KM));
+}
+
+#[test]
+fn an_overnight_charge_has_one_identity_and_two_measured_parts() {
+    let read = |days: &[(i64, i64)]| {
+        history(
+            &[],
+            &[(-100, Starting), (-80, Charging), (70, Complete)],
+            &[(-90, Energy, 24.0), (-3, Energy, 26.0), (60, Energy, 27.0)],
+            &[],
+            days,
+        )
+    };
+    let whole = read(&[(-120, 0), (0, 120)]);
+    assert_eq!(whole.len(), 1);
+    let event = &whole[0];
+    assert_eq!(event.start, at(-80));
+    assert_eq!(event.values.energy_change_kwh, Some(3.0));
+    assert_eq!(event.portions.len(), 2);
+    assert_eq!(event.portions[0].values.energy_change_kwh, Some(2.0));
+    assert_eq!(event.portions[1].values.energy_change_kwh, Some(1.0));
+    for (i, day) in [(-120, 0), (0, 120)].into_iter().enumerate() {
+        let single = read(&[day]);
+        assert_eq!(single[0].start, event.start);
+        assert_eq!(single[0].end, event.end);
+        assert_eq!(single[0].values, event.values);
+        assert_eq!(single[0].portions, vec![event.portions[i]]);
+    }
+}
+
+#[test]
+fn missing_midnight_sample_does_not_allocate_a_whole_session_to_one_day() {
+    let events = history(
+        &[],
+        &[(-8000, Charging), (400, Complete)],
+        &[(-8000, Energy, 10.0), (399, Energy, 18.0)],
+        &[],
+        &[(-8500, 0), (0, 600)],
+    );
+    assert_eq!(events[0].values.energy_change_kwh, Some(8.0));
+    assert!(
+        events[0]
+            .portions
+            .iter()
+            .all(|p| p.values.energy_change_kwh.is_none())
+    );
+}
+
+#[test]
+fn a_loss_is_not_parking_and_no_event_is_invented_outside_known_bounds() {
+    let events = history(
+        &[(10, Moving), (20, Park), (40, Moving), (60, Park)],
+        &[],
+        &[],
+        &[loss(30), loss(50)],
+        &[(0, 100)],
+    );
+    assert_eq!(events.len(), 2);
+    assert!(!events[0].data_loss);
+    assert!(events[1].data_loss);
+    assert_eq!(history(&[], &[], &[(1, Soc, 30.0)], &[], &[(0, 100)]), []);
+}
+
+#[test]
+fn a_start_reading_alone_cannot_split_a_charge_at_midnight() {
+    let events = history(
+        &[],
+        &[(-90, Charging), (90, Complete)],
+        &[(-90, Energy, 10.0), (89, Energy, 11.0)],
+        &[],
+        &[(-100, 0), (0, 100)],
+    );
+    assert_eq!(events[0].values.energy_change_kwh, Some(1.0));
+    for portion in &events[0].portions {
+        assert_eq!(portion.values.energy_change_kwh, None);
+    }
+}
+
+#[test]
+fn a_gear_cut_during_motion_does_not_invent_a_start_or_parking() {
+    let gears = gear_input(
+        None,
+        vec![
+            (at(40), Park),
+            (at(30), Moving),
+            (at(20), Park),
+            (at(10), Moving),
+            (at(0), Moving),
+        ],
+        4,
+    );
+    let events = entries(
+        &gears,
+        &charge_input(None, vec![], 10),
+        &Samples::default(),
+        &[],
+        &[(at(0), at(50))],
+    );
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].start, at(30));
+    assert_eq!(events[0].end, SessionEnd::Ended(at(40)));
+}
+
+#[test]
+fn top_ups_join_at_one_hour_but_disconnect_and_driving_split_them() {
+    let events = history(
+        &[(3700, Moving), (3710, Park)],
+        &[
+            (10, Charging),
+            (30, Complete),
+            (3630, Charging),
+            (3640, Disconnected),
+            (3650, Charging),
+            (3750, Charging),
+        ],
+        &[],
+        &[],
+        &[(0, 4000)],
+    );
+    let charges: Vec<_> = events.iter().filter(|e| e.kind == Kind::Charge).collect();
+    assert_eq!(charges.len(), 3);
+    assert_eq!(charges[0].start, at(10));
+    assert_eq!(charges[0].end, SessionEnd::Ended(at(3640)));
+    assert_eq!(charges[1].end, SessionEnd::Unknown(at(3700)));
+    assert_eq!(charges[2].end, SessionEnd::InProgress);
+    assert_eq!(charges[2].portions[0].to, at(4000));
+    assert_eq!(charges[2].values.energy_change_kwh, None);
+}

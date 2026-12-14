@@ -473,7 +473,12 @@ impl Samples {
     }
 
     /// The samples of `field` in `[from, to]`.
-    fn between(&self, field: ValueField, from: Timestamp, to: Timestamp) -> &[(Timestamp, f64)] {
+    pub(crate) fn between(
+        &self,
+        field: ValueField,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> &[(Timestamp, f64)] {
         let values = self.of(field);
         let low = values.partition_point(|(at, _)| *at < from);
         let high = values.partition_point(|(at, _)| *at <= to);
