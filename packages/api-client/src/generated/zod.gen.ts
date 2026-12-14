@@ -2,6 +2,18 @@
 
 import * as z from 'zod';
 
+export const zCalendarEnd = z.enum([
+    'ended',
+    'in_progress',
+    'end_unknown'
+]);
+
+export const zCalendarKind = z.enum([
+    'drive',
+    'charge',
+    'parked'
+]);
+
 /**
  * Why a change is unknown.
  */
@@ -232,6 +244,45 @@ export const zDrive = z.object({
     mean_outside_temp: z.number().nullable(),
     mean_speed: z.number().nullable(),
     start: zInstant
+});
+
+export const zEventReading = z.object({
+    at: zInstant,
+    value: z.number()
+});
+
+export const zEventValues = z.object({
+    distance_km: z.number().nullable(),
+    energy_change_kwh: z.number().nullable(),
+    soc_end_percent: zEventReading.nullable(),
+    soc_start_percent: zEventReading.nullable(),
+    temperature_end_c: zEventReading.nullable(),
+    temperature_start_c: zEventReading.nullable()
+});
+
+export const zEventPortion = z.object({
+    from: zInstant,
+    to: zInstant,
+    values: zEventValues
+});
+
+/**
+ * The kind and start identify an event across selected dates.
+ * Whole-event bounds and measurements can extend outside the selection.
+ */
+export const zCalendarEvent = z.object({
+    data_loss: z.boolean(),
+    end: zInstant.nullable(),
+    kind: zCalendarKind,
+    portions: z.array(zEventPortion),
+    start: zInstant,
+    state: zCalendarEnd,
+    values: zEventValues
+});
+
+export const zCalendarJournal = z.object({
+    items: z.array(zCalendarEvent),
+    truncated: z.boolean()
 });
 
 /**
@@ -662,6 +713,7 @@ export const zCalendarView = z.object({
     from: zInstant,
     gaps: zGaps,
     generated_at: zInstant,
+    journal: zCalendarJournal,
     signals: zCalendarSignals,
     to: zInstant,
     vehicle: zVehicle

@@ -12,6 +12,22 @@ fn at(second: i64) -> Timestamp {
     Timestamp::from_second(second).unwrap()
 }
 
+fn entries(
+    gears: &GearInput,
+    charges: &ChargeInput,
+    samples: &Samples,
+    gaps: &[Gap],
+    days: &[(Timestamp, Timestamp)],
+) -> Vec<Entry> {
+    let timeline = Timeline::new(
+        gears,
+        charges,
+        days.first().unwrap().0,
+        days.last().unwrap().1,
+    );
+    timeline.entries(samples, gaps, days)
+}
+
 fn history(
     shifts: &[(i64, Gear)],
     states: &[(i64, ChargeState)],

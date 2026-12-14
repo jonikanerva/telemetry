@@ -65,7 +65,7 @@ pub struct Entry {
     pub portions: Vec<Portion>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Activity {
     kind: Kind,
     start: Timestamp,
@@ -181,42 +181,81 @@ fn measurements(
     }
 }
 
-/// Derive entries from a bounded read that includes context on either side
-/// of the selected days. The entries are oldest first. Days are successive
-/// half-open intervals. A known missing end is never a measured endpoint.
-#[must_use]
-pub fn entries(
-    gears: &GearInput,
-    charges: &ChargeInput,
-    samples: &Samples,
-    gaps: &[Gap],
-    days: &[(Timestamp, Timestamp)],
-) -> Vec<Entry> {
-    let Some(&(_, until)) = days.last() else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
-    let mut previous_end = None;
-    for activity in activities(gears, charges) {
-        if let Some(start) = previous_end
-            && start < activity.start
-            && charges.cut_at().is_none_or(|cut| start > cut)
-        {
-            let parked = Activity {
-                kind: Kind::Parked,
-                start,
-                end: SessionEnd::Ended(activity.start),
-            };
-            if let Some(entry) = entry(parked, samples, gaps, days, until)
-                && !entry.data_loss
+/// State changes give the sample window before any values need to be read.
+/// The extra context only resolves events crossing a calendar boundary.
+#[derive(Debug)]
+pub struct Timeline {
+    activities: Vec<Activity>,
+    pub truncated: bool,
+}
+
+impl Timeline {
+    /// Select overlapping events exactly once. An unknown end cannot
+    /// start a parked period. There is no inferred leading or trailing stay.
+    #[must_use]
+    pub fn new(gears: &GearInput, charges: &ChargeInput, from: Timestamp, to: Timestamp) -> Self {
+        let mut selected = Vec::new();
+        let mut previous_end = None;
+        for activity in activities(gears, charges) {
+            if let Some(start) = previous_end
+                && start < activity.start
+                && start < to
+                && activity.start > from
+                && charges.cut_at().is_none_or(|cut| start > cut)
             {
-                entries.push(entry);
+                selected.push(Activity {
+                    kind: Kind::Parked,
+                    start,
+                    end: SessionEnd::Ended(activity.start),
+                });
+            }
+            if activity.start >= to {
+                break;
+            }
+            previous_end = activity.finish();
+            if activity.extent(to) > from {
+                selected.push(activity);
             }
         }
-        previous_end = activity.finish();
-        entries.extend(entry(activity, samples, gaps, days, until));
+        Self {
+            activities: selected,
+            truncated: gears.truncated || charges.truncated,
+        }
     }
-    entries
+
+    /// Inclusive value window for the selected activities, including
+    /// the pre-start reading used by the drive and charge rules.
+    #[must_use]
+    pub fn sample_window(&self, to: Timestamp) -> Option<(Timestamp, Timestamp)> {
+        let start = self.activities.first()?.start;
+        let end = self
+            .activities
+            .iter()
+            .map(|activity| activity.extent(to))
+            .max()?;
+        Some((lookback_start(start), end))
+    }
+
+    /// Calendar days are adjacent half-open intervals. Never report
+    /// parking across a recorded gap, or invent an endpoint at a cut.
+    #[must_use]
+    pub fn entries(
+        &self,
+        samples: &Samples,
+        gaps: &[Gap],
+        days: &[(Timestamp, Timestamp)],
+    ) -> Vec<Entry> {
+        let Some(&(_, until)) = days.last() else {
+            return Vec::new();
+        };
+        self.activities
+            .iter()
+            .filter_map(|activity| {
+                let item = entry(*activity, samples, gaps, days, until)?;
+                (item.kind != Kind::Parked || !item.data_loss).then_some(item)
+            })
+            .collect()
+    }
 }
 
 fn entry(

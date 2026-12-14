@@ -2392,3 +2392,85 @@ async fn calendar_limits_each_field_without_changing_the_as_of_cut() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calendar_partitions_one_charge_at_local_midnight_and_preserves_the_whole_event() {
+    use telemetry_web_domain::journal::Kind;
+    use telemetry_web_domain::snapshot::summary::derive_summaries;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let start = "2026-11-26T21:40:00Z";
+    let mid = "2026-11-26T21:59:30Z";
+    let end = "2026-11-26T22:30:00Z";
+    let drive = "2026-11-26T23:15:00Z";
+    let park = "2026-11-26T23:30:00Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(10, start, 9, 2.0),
+            row(179, start, 32, 4.0),
+            row(8, start, 5, 50.0),
+            row(158, start, 5, 35.0),
+            row(158, mid, 5, 38.0),
+            row(8, mid, 5, 54.0),
+            row(179, end, 32, 5.0),
+            row(8, end, 5, 61.0),
+            row(158, end, 5, 43.0),
+            row(86, end, 5, -4.0),
+            row(10, drive, 9, 3.0),
+            row(10, "2026-11-26T23:16:00Z", 9, 5.0),
+            row(5, drive, 5, 100.0),
+            row(158, drive, 5, 42.0),
+            row(10, park, 9, 2.0),
+            row(5, park, 5, 106.0),
+            row(158, park, 5, 40.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let first = read_calendar(&mut conn, calendar_period("2026-11-26"))
+            .await
+            .unwrap();
+        let second = read_calendar(&mut conn, calendar_period("2026-11-27"))
+            .await
+            .unwrap();
+        let snapshot = read_rows(&mut conn, at(NOW)).await.unwrap();
+        let summaries = derive_summaries(&snapshot.history).unwrap();
+        assert_eq!(first.signals.soc_percent.as_of.unwrap().value, Some(54.0));
+        assert_eq!(first.journal.items.len(), 1);
+        assert_eq!(second.journal.items.len(), 3);
+        assert!(!first.journal.truncated && !second.journal.truncated);
+        let a = &first.journal.items[0];
+        let b = &second.journal.items[0];
+        assert_eq!(a.kind, Kind::Charge);
+        assert_eq!(a.start, b.start);
+        assert_eq!(a.end, b.end);
+        assert_eq!(a.values, b.values);
+        assert_eq!(a.values.energy_change_kwh, Some(8.0));
+        assert_eq!(
+            a.values.energy_change_kwh,
+            summaries.last_charge.unwrap().energy_added_kwh
+        );
+        assert_eq!(a.portions[0].to, second.period.from);
+        assert_eq!(b.portions[0].from, second.period.from);
+        assert_eq!(a.portions[0].values.energy_change_kwh, Some(3.0));
+        assert_eq!(b.portions[0].values.energy_change_kwh, Some(5.0));
+        assert_eq!(second.journal.items[1].kind, Kind::Parked);
+        assert_eq!(
+            second.journal.items[1].values.temperature.start.unwrap().at,
+            at(end)
+        );
+        let trip = &second.journal.items[2];
+        assert_eq!(trip.kind, Kind::Drive);
+        assert_eq!(trip.values.energy_change_kwh, Some(-2.0));
+        assert_eq!(
+            trip.values.distance_km,
+            summaries
+                .last_drive
+                .unwrap()
+                .drive
+                .distance_mi
+                .map(|mi| mi * telemetry_web_domain::consumption::MILE_IN_KM)
+        );
+    })
+    .await;
+}

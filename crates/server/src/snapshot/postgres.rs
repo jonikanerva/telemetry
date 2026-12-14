@@ -124,7 +124,7 @@ async fn read_history(
     vehicle_id: i16,
     window: Window,
 ) -> Result<History, SourceError> {
-    let charges = read_charges(conn, vehicle_id, window).await?;
+    let charges = read_charges(conn, vehicle_id, window.from(), window.to()).await?;
     let gear_start = gear_from(charges.before, window.from());
     let gears = read_gears(conn, vehicle_id, gear_start, window.to()).await?;
     let drive = last_drive(&gears, window.from());
@@ -170,10 +170,11 @@ async fn read_history(
 
 /// The `DetailedChargeState` readings of the range and the newest reading
 /// before it.
-async fn read_charges(
+pub(crate) async fn read_charges(
     conn: &mut PgConnection,
     vehicle_id: i16,
-    window: Window,
+    from: Timestamp,
+    to: Timestamp,
 ) -> Result<ChargeInput, SourceError> {
     let limit = i64::try_from(MAX_CHARGE_ROWS.saturating_add(1)).unwrap_or(i64::MAX);
     // The SQL filter equals `charge::charge_state`: `value_type` 32 with a
@@ -201,8 +202,8 @@ async fn read_charges(
         "#,
         vehicle_id,
         DETAILED_CHARGE_STATE_FIELD,
-        window.from().to_sqlx() as _,
-        window.to().to_sqlx() as _,
+        from.to_sqlx() as _,
+        to.to_sqlx() as _,
         limit,
     )
     .fetch_all(&mut *conn)

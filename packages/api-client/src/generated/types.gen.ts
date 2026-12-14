@@ -153,6 +153,35 @@ export type CalendarDay = {
     to: Instant;
 };
 
+export type CalendarEnd = 'ended' | 'in_progress' | 'end_unknown';
+
+/**
+ * The kind and start identify an event across selected dates.
+ * Whole-event bounds and measurements can extend outside the selection.
+ */
+export type CalendarEvent = {
+    data_loss: boolean;
+    end: Instant | null;
+    kind: CalendarKind;
+    /**
+     * Only the part intersecting each selected date, oldest first.
+     */
+    portions: Array<EventPortion>;
+    start: Instant;
+    state: CalendarEnd;
+    values: EventValues;
+};
+
+export type CalendarJournal = {
+    items: Array<CalendarEvent>;
+    /**
+     * A cut of the state, value, or loss inputs limits coverage.
+     */
+    truncated: boolean;
+};
+
+export type CalendarKind = 'drive' | 'charge' | 'parked';
+
 export type CalendarLock = {
     created_at: Instant;
     received_at: Instant;
@@ -240,6 +269,10 @@ export type CalendarView = {
      * Observation time of the request, independent of the selected date.
      */
     generated_at: Instant;
+    /**
+     * Distinct activities overlapping the selection, oldest first.
+     */
+    journal: CalendarJournal;
     signals: CalendarSignals;
     /**
      * Exclusive UTC end of the last day, capped at `generated_at`.
@@ -517,6 +550,35 @@ export type DriveState = 'ended' | 'in_progress';
  * Kilowatt-hours.
  */
 export type EnergyUnit = 'kWh';
+
+export type EventPortion = {
+    from: Instant;
+    /**
+     * End of the visible span. For an unknown end this is only an upper bound.
+     */
+    to: Instant;
+    values: EventValues;
+};
+
+export type EventReading = {
+    at: Instant;
+    value: number;
+};
+
+export type EventValues = {
+    /**
+     * Drives only. Missing measurements are null.
+     */
+    distance_km: number | null;
+    /**
+     * Signed end minus start. Consumption uses the opposite sign.
+     */
+    energy_change_kwh: number | null;
+    soc_end_percent: EventReading | null;
+    soc_start_percent: EventReading | null;
+    temperature_end_c: EventReading | null;
+    temperature_start_c: EventReading | null;
+};
 
 /**
  * Counts of rows that are not usable, by reason.

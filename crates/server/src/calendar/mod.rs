@@ -2,6 +2,7 @@
 //! time for the calendar cut and the latest vehicle status.
 
 pub mod dto;
+pub(crate) mod journal;
 pub mod postgres;
 
 use std::{fmt, future::Future, pin::Pin, sync::Arc};
@@ -54,6 +55,7 @@ pub struct Rows {
     pub signals: Signals,
     pub connectivity: Option<ConnectivityRow>,
     pub events: EventSnapshot,
+    pub journal: telemetry_web_domain::battery::Limited<telemetry_web_domain::journal::Entry>,
 }
 
 impl Rows {
@@ -66,6 +68,7 @@ impl Rows {
             signals: Signals::default(),
             connectivity: None,
             events: EventSnapshot::default(),
+            journal: telemetry_web_domain::battery::Limited::default(),
         })
     }
 }

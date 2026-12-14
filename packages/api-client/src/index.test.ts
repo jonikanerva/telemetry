@@ -449,7 +449,25 @@ describe('getCalendar', () => {
   const historical = { created_at: from, received_at: from, value: 0 };
   const latest = { created_at: to, received_at: to, value: 50 };
   const lock = { created_at: from, received_at: from, value: false };
+  const values = {
+    distance_km: null,
+    energy_change_kwh: 0,
+    soc_start_percent: { at: from, value: 50 },
+    soc_end_percent: { at: to, value: 50 },
+    temperature_start_c: null,
+    temperature_end_c: null,
+  };
+  const entry = {
+    kind: 'charge',
+    start: from,
+    end: to,
+    state: 'ended',
+    data_loss: false,
+    values,
+    portions: [{ from, to, values }],
+  };
   const body = {
+    journal: { items: [entry], truncated: false },
     generated_at: '2026-03-30T12:00:00Z',
     from,
     to,
@@ -472,6 +490,17 @@ describe('getCalendar', () => {
     expect(await client.getCalendar(query)).toEqual({ ok: true, data: body });
     expect(requests[0]?.url).toBe(`${BASE_URL}/api/v1/calendar?end=2026-03-29&days=1`);
     expect(requests[0]?.credentials).toBe('same-origin');
+  });
+
+  it('rejects an invalid event end state or a missing measurement flag', async () => {
+    for (const badEntry of [
+      { ...entry, state: 'guessed' },
+      { ...entry, data_loss: undefined },
+    ]) {
+      const bad = { ...body, journal: { ...body.journal, items: [badEntry] } };
+      const { client } = clientWith(() => Promise.resolve(json(200, bad)));
+      expect(await client.getCalendar(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    }
   });
 
   it('rejects invalid sample timestamps and missing coverage information', async () => {
