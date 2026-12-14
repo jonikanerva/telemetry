@@ -110,6 +110,61 @@ export const zHealth = z.object({
  */
 export const zInstant = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/);
 
+export const zCalendarDay = z.object({
+    date: z.iso.date(),
+    from: zInstant,
+    partial: z.boolean(),
+    to: zInstant
+});
+
+export const zCalendarLock = z.object({
+    created_at: zInstant,
+    received_at: zInstant,
+    value: z.boolean().nullable()
+});
+
+/**
+ * `as_of` is the newest row before `to`, even before `from`. `latest` is
+ * the newest row before `generated_at` and only describes current status.
+ * Missing rows are null. Invalid values keep their times and a null value.
+ * History follows `created_at`. A delayed receipt can be later than the period.
+ */
+export const zCalendarLockSeries = z.object({
+    as_of: zCalendarLock.nullable(),
+    history: z.array(zCalendarLock),
+    latest: zCalendarLock.nullable(),
+    truncated: z.boolean()
+});
+
+export const zCalendarSample = z.object({
+    created_at: zInstant,
+    received_at: zInstant,
+    value: z.number().nullable()
+});
+
+/**
+ * `as_of` is the newest row before `to`, even before `from`. `latest` is
+ * the newest row before `generated_at` and only describes current status.
+ * Missing rows are null. Invalid values keep their times and a null value.
+ * History follows `created_at`. A delayed receipt can be later than the period.
+ */
+export const zCalendarSeries = z.object({
+    as_of: zCalendarSample.nullable(),
+    history: z.array(zCalendarSample),
+    latest: zCalendarSample.nullable(),
+    truncated: z.boolean()
+});
+
+export const zCalendarSignals = z.object({
+    charge_limit_percent: zCalendarSeries,
+    energy_remaining_kwh: zCalendarSeries,
+    inside_temp_c: zCalendarSeries,
+    locked: zCalendarLockSeries,
+    odometer_km: zCalendarSeries,
+    outside_temp_c: zCalendarSeries,
+    soc_percent: zCalendarSeries
+});
+
 /**
  * The change of the capacity over the range.
  *
@@ -602,6 +657,16 @@ export const zVehicle = z.object({
     last_received_at: zInstant.nullable()
 });
 
+export const zCalendarView = z.object({
+    days: z.array(zCalendarDay),
+    from: zInstant,
+    gaps: zGaps,
+    generated_at: zInstant,
+    signals: zCalendarSignals,
+    to: zInstant,
+    vehicle: zVehicle
+});
+
 /**
  * The body of a successful `GET /api/v1/snapshot`.
  */
@@ -621,6 +686,20 @@ export const zGetBatteryQuery = z.object({
  * The battery view of the range.
  */
 export const zGetBatteryResponse = zBatteryView;
+
+export const zGetCalendarQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ])
+});
+
+/**
+ * Calendar observations, including empty days, and current vehicle status.
+ */
+export const zGetCalendarResponse = zCalendarView;
 
 export const zGetConsumptionQuery = z.object({
     range: zRangeKey

@@ -5,7 +5,7 @@
 //! | Path | Response |
 //! | ---- | -------- |
 //! | `GET /health` | [`crate::health`] |
-//! | `/api/v1/...` | [`crate::auth::router`], [`crate::battery::router`], [`crate::consumption::router`], and [`crate::snapshot::router`] |
+//! | `/api/v1/...` | [`crate::auth::router`], [`crate::battery::router`], [`crate::calendar::router`], [`crate::consumption::router`], and [`crate::snapshot::router`] |
 //! | other `/api` and `/api/...` | 404 problem `not_found`, every method |
 //! | `GET /assets/...` | A file of `$WEB_STATIC_DIR/assets`, with a `.gz` sibling for `Accept-Encoding: gzip`; `Cache-Control: public, max-age=31536000, immutable`. A missing file is a 404 problem, never `index.html`. |
 //! | `GET /robots.txt` | `User-agent: *` and `Disallow: /` |
@@ -34,7 +34,7 @@
 //!
 //! [`AppState`] is the state of the API handlers. It holds the version and
 //! one field for each API slice: `auth` ([`crate::auth::State`]),
-//! `battery` ([`crate::battery::State`]), `consumption`, and `snapshot`.
+//! `battery` ([`crate::battery::State`]), `consumption`, `snapshot`, and `calendar`.
 //! Each slice defines its state type
 //! and its `FromRef<AppState>` implementation in its own module, so a
 //! handler takes `State<auth::State>` or `State<battery::State>`. A slice
@@ -69,7 +69,7 @@ use tracing::{Instrument, info, info_span, warn};
 use crate::config::{Config, StaticFiles, Version};
 use crate::openapi;
 use crate::problem::{PROBLEM_CONTENT_TYPE, Problem, ProblemCode, code_for_status};
-use crate::{auth, battery, consumption, snapshot};
+use crate::{auth, battery, calendar, consumption, snapshot};
 
 /// The longest time that a request can take before the 503 problem
 /// `timeout`.
@@ -121,6 +121,8 @@ pub struct AppState {
     pub consumption: consumption::State,
     /// The state of the snapshot API.
     pub snapshot: snapshot::State,
+    /// The state of the calendar API.
+    pub calendar: calendar::State,
 }
 
 impl AppState {
@@ -132,6 +134,7 @@ impl AppState {
         battery: battery::State,
         consumption: consumption::State,
         snapshot: snapshot::State,
+        calendar: calendar::State,
     ) -> Self {
         Self {
             version,
@@ -139,6 +142,7 @@ impl AppState {
             battery,
             consumption,
             snapshot,
+            calendar,
         }
     }
 
@@ -146,13 +150,14 @@ impl AppState {
     /// configuration.
     #[must_use]
     pub fn from_config(config: &Config) -> Self {
-        let (battery, consumption, snapshot) = battery::State::new(&config.battery);
+        let (battery, consumption, snapshot, calendar) = battery::State::new(&config.battery);
         Self::new(
             config.version.clone(),
             auth::State::new(&config.auth),
             battery,
             consumption,
             snapshot,
+            calendar,
         )
     }
 
@@ -161,26 +166,28 @@ impl AppState {
     #[cfg(feature = "test-server")]
     #[must_use]
     pub fn for_test_server(config: &Config) -> Self {
-        let (battery, consumption, snapshot) = battery::test_state(&config.battery);
+        let (battery, consumption, snapshot, calendar) = battery::test_state(&config.battery);
         Self::new(
             config.version.clone(),
             auth::test_state(&config.auth),
             battery,
             consumption,
             snapshot,
+            calendar,
         )
     }
 
     /// The state of the unit tests of the router.
     #[cfg(test)]
     pub(crate) fn for_unit_tests(version: Version) -> Self {
-        let (battery, consumption, snapshot) = battery::unit_test_state();
+        let (battery, consumption, snapshot, calendar) = battery::unit_test_state();
         Self::new(
             version,
             auth::unit_test_state(),
             battery,
             consumption,
             snapshot,
+            calendar,
         )
     }
 

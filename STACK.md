@@ -601,6 +601,7 @@ alternatives").
 ## 10. Time & timezones
 
 - **Instant:** Jiff `Timestamp`; PostgreSQL `timestamptz` when persisted; validated RFC 3339 UTC with `Z` on the wire. Define the supported precision and range.
+- **Calendar:** the web server embeds the builder's IANA `/usr/share/zoneinfo/Europe/Helsinki` TZif at compile time. Rebuild with updated builder tzdata to refresh it. Jiff resolves each local midnight separately with its compatible rule (earlier on overlap, forward by the gap). Calendar days include their start and exclude the next midnight or today's observation time. Rolling reports retain elapsed-hour ranges.
 - **Duration:** `SignedDuration` for elapsed quantities and `Span` for calendar arithmetic. Never silently treat calendar months or days as fixed seconds. Measure elapsed time with a monotonic clock.
 - **Tests:** pass fixed time into the functions under test; use an injectable process clock where needed. Test the relevant precision, expiry, and retry cases. The Jiff SQLx wrapper conversion needs round-trip evidence.
 

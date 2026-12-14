@@ -20,7 +20,7 @@ use utoipa_axum::routes;
 use crate::app::AppState;
 use crate::health::{self, Health, HealthStatus};
 use crate::problem::{Problem, ProblemCode};
-use crate::{auth, battery, consumption, snapshot};
+use crate::{auth, battery, calendar, consumption, snapshot};
 
 /// The version of the API contract. It changes only with an incompatible
 /// change of the contract, not with the crate version.
@@ -44,11 +44,7 @@ struct ApiDoc;
 /// The routes of the contract: `/health` and the API under [`API_BASE`].
 #[must_use]
 pub fn documented_router() -> OpenApiRouter<AppState> {
-    documented_router_with(
-        battery::router()
-            .merge(consumption::router())
-            .merge(snapshot::router()),
-    )
+    documented_router_with(battery::router())
 }
 
 /// The routes of the contract with `slice` in the place of the battery
@@ -60,9 +56,13 @@ pub(crate) fn documented_router_with(slice: OpenApiRouter<AppState>) -> OpenApiR
     // which has none; an empty licence object is not useful.
     document.info.license = None;
     document.info.contact = None;
+    let data = slice
+        .merge(calendar::router())
+        .merge(consumption::router())
+        .merge(snapshot::router());
     let mut router = OpenApiRouter::with_openapi(document)
         .routes(routes!(health::health))
-        .nest(API_BASE, auth::router().merge(slice));
+        .nest(API_BASE, auth::router().merge(data));
     // The guard answers before any handler; its answers go into the
     // document for every API operation (`auth::responses`).
     auth::responses::declare_guard_responses(router.get_openapi_mut());

@@ -289,13 +289,14 @@ pub(crate) async fn router_with(
     let dir = TempDir::new();
     dir.write("index.html", b"<meta content=\"__TELEMETRY_VERSION__\">");
     let files = StaticFiles::load(dir.path()).unwrap();
-    let (battery, consumption, _) = crate::battery::unit_test_state();
+    let (battery, consumption, _, calendar) = crate::battery::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         battery,
         consumption,
         State::with_source(source),
+        calendar,
     );
     let router = app::router(state, &files);
     let login = Request::builder()

@@ -17,7 +17,8 @@
 //!   263 `NominalFullPackEnergyKwh`, 86 `OutsideTemp`; the consumption
 //!   view also reads 10 `Gear` and 5 `Odometer`, and the snapshot the
 //!   fields of its allowlist and, for its summaries, also 179
-//!   `DetailedChargeState`; other fields are ignored), `created_at`,
+//!   `DetailedChargeState`. The calendar reads the seven fields of
+//!   `calendar::FIELDS`. Other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
@@ -122,7 +123,7 @@ impl FakeSource {
     }
 
     async fn read(&self, request: &SourceRequest) -> Result<Snapshot, SourceError> {
-        let scenario = self.scenario(request).await?;
+        let scenario = self.scenario(request.scenario.as_deref()).await?;
         snapshot(&scenario, request).map_err(|reason| {
             warn!(reason, "scenario_invalid");
             SourceError::Internal("scenario_invalid")
@@ -133,7 +134,7 @@ impl FakeSource {
         &self,
         request: &SourceRequest,
     ) -> Result<telemetry_web_domain::consumption::Snapshot, SourceError> {
-        let scenario = self.scenario(request).await?;
+        let scenario = self.scenario(request.scenario.as_deref()).await?;
         consumption_snapshot(&scenario, request).map_err(|reason| {
             warn!(reason, "scenario_invalid");
             SourceError::Internal("scenario_invalid")
@@ -142,13 +143,11 @@ impl FakeSource {
 
     /// The scenario of a request after its delay, or the error of its
     /// fault.
-    async fn scenario(&self, request: &SourceRequest) -> Result<Scenario, SourceError> {
-        let scenario = load(self.dir.as_deref(), request.scenario.as_deref())
-            .await
-            .map_err(|reason| {
-                warn!(reason, "scenario_invalid");
-                SourceError::Internal("scenario_invalid")
-            })?;
+    async fn scenario(&self, name: Option<&str>) -> Result<Scenario, SourceError> {
+        let scenario = load(self.dir.as_deref(), name).await.map_err(|reason| {
+            warn!(reason, "scenario_invalid");
+            SourceError::Internal("scenario_invalid")
+        })?;
         if scenario.delay_ms > 0 {
             tokio::time::sleep(Duration::from_millis(u64::from(scenario.delay_ms))).await;
         }
@@ -176,6 +175,35 @@ impl ConsumptionSource for FakeSource {
     }
 }
 
+impl crate::calendar::CalendarSource for FakeSource {
+    fn calendar<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a> {
+        Box::pin(async move {
+            use telemetry_web_domain::{battery::gaps::events_between, calendar::Signals};
+            let scenario = self.scenario(request.scenario.as_deref()).await?;
+            let period = request.period(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(vehicle_id) = facts.vehicles else {
+                return crate::calendar::Rows::empty(period, facts.vehicles);
+            };
+            let rows: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| s.vehicle_id == vehicle_id)
+                .map(|s| (s.field, signal_row(s)))
+                .collect();
+            Ok(crate::calendar::Rows {
+                signals: Signals::from_rows(&period, &rows),
+                events: events_between(period.from, period.to, &facts.events),
+                connectivity: facts.connectivity,
+                period,
+            })
+        })
+    }
+}
+
 impl SnapshotSource for FakeSource {
     fn snapshot_rows<'a>(&'a self, scenario: Option<&'a str>) -> RowsFuture<'a> {
         Box::pin(async move {
@@ -185,7 +213,7 @@ impl SnapshotSource for FakeSource {
                 key: telemetry_web_domain::snapshot::summary::HISTORY_RANGE,
                 scenario: scenario.map(str::to_owned),
             };
-            let scenario = self.scenario(&request).await?;
+            let scenario = self.scenario(scenario).await?;
             snapshot_rows(&scenario, &request).map_err(|reason| {
                 warn!(reason, "scenario_invalid");
                 SourceError::Internal("scenario_invalid")
@@ -336,9 +364,14 @@ fn uuid(text: &str) -> Result<u128, &'static str> {
         .map_err(|_| "bad_uuid")
 }
 
-/// The snapshot of a scenario, through the reference rules.
-fn snapshot(scenario: &Scenario, request: &SourceRequest) -> Result<Snapshot, &'static str> {
-    let window = Window::ending_at(request.key, scenario.now.timestamp()).map_err(|_| "bad_now")?;
+/// Validated vehicle, event, and connection facts shared by both range types.
+struct Facts {
+    vehicles: VehicleCount,
+    events: Vec<EventRow>,
+    connectivity: Option<ConnectivityRow>,
+}
+
+fn facts(scenario: &Scenario) -> Result<Facts, &'static str> {
     let vehicles = match scenario.vehicles.as_slice() {
         [] => VehicleCount::None,
         [id] => VehicleCount::One(*id),
@@ -363,15 +396,36 @@ fn snapshot(scenario: &Scenario, request: &SourceRequest) -> Result<Snapshot, &'
         if !scenario.vehicles.contains(&row.vehicle_id) {
             return Err("unknown_vehicle");
         }
-        connectivity.push((
-            row.vehicle_id,
-            ConnectivityRow {
-                connection_id: uuid(&row.connection_id)?,
-                created_at: row.created_at.timestamp(),
-                status: row.status,
-            },
-        ));
+        connectivity.push(ConnectivityRow {
+            connection_id: uuid(&row.connection_id)?,
+            created_at: row.created_at.timestamp(),
+            status: row.status,
+        });
     }
+    Ok(Facts {
+        vehicles,
+        events,
+        connectivity: newest_connectivity(&connectivity, scenario.now.timestamp()),
+    })
+}
+
+fn signal_row(signal: &SignalJson) -> SignalRow<'_> {
+    SignalRow {
+        times: RowTimes {
+            created_at: signal.created_at.timestamp(),
+            received_at: signal.received_at.timestamp(),
+        },
+        value: raw(signal),
+    }
+}
+
+fn snapshot(scenario: &Scenario, request: &SourceRequest) -> Result<Snapshot, &'static str> {
+    let window = Window::ending_at(request.key, scenario.now.timestamp()).map_err(|_| "bad_now")?;
+    let Facts {
+        vehicles,
+        events,
+        connectivity,
+    } = facts(scenario)?;
     let VehicleCount::One(vehicle_id) = vehicles else {
         return Ok(Snapshot {
             window,
@@ -388,19 +442,7 @@ fn snapshot(scenario: &Scenario, request: &SourceRequest) -> Result<Snapshot, &'
             .signals
             .iter()
             .filter(|signal| signal.vehicle_id == vehicle_id && signal.field == field.number())
-            .map(|signal| SignalRow {
-                times: RowTimes {
-                    created_at: signal.created_at.timestamp(),
-                    received_at: signal.received_at.timestamp(),
-                },
-                value: RawValue {
-                    value_type: signal.value_type,
-                    int_value: signal.int_value,
-                    float_value: signal.float_value.map(FloatJson::value),
-                    text_value: signal.text_value.as_deref(),
-                    bool_value: signal.bool_value,
-                },
-            })
+            .map(signal_row)
             .collect()
     };
     let mut tiles = PerField::default();
@@ -413,12 +455,6 @@ fn snapshot(scenario: &Scenario, request: &SourceRequest) -> Result<Snapshot, &'
             .map_err(|_| "count")?,
     };
     let events = select_events(&window, &events);
-    let vehicle_connectivity: Vec<ConnectivityRow> = connectivity
-        .into_iter()
-        .filter(|(id, _)| *id == vehicle_id)
-        .map(|(_, row)| row)
-        .collect();
-    let connectivity = newest_connectivity(&vehicle_connectivity, window.to());
     Ok(Snapshot {
         window,
         vehicles,
@@ -807,6 +843,31 @@ mod tests {
         FakeSource::new(Some(dir.path().to_path_buf()))
             .read(&request("case"))
             .await
+    }
+
+    #[tokio::test]
+    async fn calendar_uses_the_scenario_clock_and_keeps_invalid_observations() {
+        use crate::calendar::{CalendarSource, Request};
+        let dir = TempDir::new();
+        dir.write("case.json", SCENARIO.as_bytes());
+        let source = FakeSource::new(Some(dir.path().to_path_buf()));
+        let mut request = Request {
+            end: "2026-11-27".parse().unwrap(),
+            days: 1,
+            scenario: Some("case".to_owned()),
+        };
+        let today = source.calendar(&request).await.unwrap();
+        assert_eq!(today.period.to.to_string(), "2026-11-27T12:00:00Z");
+        let soc = today.signals.soc_percent;
+        assert_eq!(soc.history.len(), 3);
+        assert_eq!(soc.history[0].value, Some(80.5));
+        assert_eq!(soc.history[1].value, None);
+        assert_eq!(soc.as_of.unwrap().value, None);
+        assert_eq!(today.events.losses.items, Vec::new());
+        request.end = "2026-11-26".parse().unwrap();
+        let yesterday = source.calendar(&request).await.unwrap();
+        assert_eq!(yesterday.signals.soc_percent.as_of, None);
+        assert_eq!(yesterday.signals.soc_percent.latest, soc.latest);
     }
 
     #[test]

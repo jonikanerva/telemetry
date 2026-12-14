@@ -46,7 +46,7 @@ const ROUTES: [&str; 3] = [
     "/api/v1/consumption?range=7d",
 ];
 
-/// A source of the three APIs that answers with data and counts calls.
+/// A source that answers with data and counts calls.
 #[derive(Debug, Default)]
 struct Counting {
     calls: AtomicUsize,
@@ -65,6 +65,52 @@ impl ConsumptionSource for Counting {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let snapshot = crate::consumption::tests::snapshot(request.key);
         Box::pin(async move { Ok(snapshot) })
+    }
+}
+
+impl crate::calendar::CalendarSource for Counting {
+    fn calendar<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            use telemetry_web_domain::battery::{RawValue, RowTimes, SignalRow};
+            let now = "2026-03-30T12:00:00Z".parse().unwrap();
+            let period = request.period(now)?;
+            let sample = |date: &str, value| {
+                let at = date.parse().unwrap();
+                (
+                    8,
+                    SignalRow {
+                        times: RowTimes {
+                            created_at: at,
+                            received_at: at,
+                        },
+                        value: RawValue {
+                            value_type: 5,
+                            float_value: Some(value),
+                            int_value: None,
+                            text_value: None,
+                            bool_value: None,
+                        },
+                    },
+                )
+            };
+            let signals = telemetry_web_domain::calendar::Signals::from_rows(
+                &period,
+                &[
+                    sample("2026-03-29T20:59:59Z", 50.0),
+                    sample("2026-03-29T21:00:00Z", 75.0),
+                ],
+            );
+            Ok(crate::calendar::Rows {
+                period,
+                signals,
+                connectivity: None,
+                events: telemetry_web_domain::battery::EventSnapshot::default(),
+            })
+        })
     }
 }
 
@@ -113,10 +159,9 @@ impl App {
             crate::battery::State::with_source(source.clone()),
             crate::consumption::State::with_source(source.clone()),
             crate::snapshot::State::with_source(source.clone()),
+            crate::calendar::State::with_source(source.clone()),
         );
-        let mut slice = crate::battery::router()
-            .merge(crate::consumption::router())
-            .merge(crate::snapshot::router());
+        let mut slice = crate::battery::router();
         if probe {
             slice = slice.merge(probe_router());
         }
@@ -559,4 +604,76 @@ async fn a_token_of_new_agent_token_opens_the_snapshot() {
         ))
         .await;
     assert_eq!(reply.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn calendar_requires_a_session_even_with_a_valid_agent_token() {
+    let app = App::with_token();
+    let uri = "/api/v1/calendar?end=2026-03-29&days=1";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.content_type, "application/json");
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(app.calls(), 1);
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref": "#/components/schemas/CalendarView"}),
+    );
+    assert_eq!(
+        reply.body["days"],
+        json!([{
+            "date": "2026-03-29", "from": "2026-03-28T22:00:00Z",
+            "to": "2026-03-29T21:00:00Z", "partial": false,
+        }])
+    );
+    let soc = &reply.body["signals"]["soc_percent"];
+    assert_eq!(soc["history"], json!([soc["as_of"]]));
+    assert_eq!(soc["as_of"]["value"], 50.0);
+    assert_eq!(soc["latest"]["value"], 75.0);
+    assert_eq!(
+        reply.body["vehicle"]["last_received_at"],
+        "2026-03-29T21:00:00Z"
+    );
+}
+
+#[tokio::test]
+async fn calendar_rejects_bad_queries_and_future_days_with_a_problem() {
+    let app = App::with_token();
+    let cookie = app.login().await;
+    for query in [
+        "end=2026-03-31&days=1",
+        "end=2026-02-29&days=7",
+        "end=20260329&days=30",
+        "end=2026-03-29T10:00:00&days=1",
+        "end=2026-03-29&days=2",
+        "end=2026-03-29&days=7&days=1",
+        "end=2026-03-29&days=7&range=24h",
+        "days=7",
+        "end=2026-03-29",
+    ] {
+        let uri = format!("/api/v1/calendar?{query}");
+        let reply = app.send(request("GET", &uri, &[("cookie", &cookie)])).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(reply.content_type, PROBLEM_CONTENT_TYPE);
+        assert_eq!(reply.body["code"], "invalid_request");
+    }
+    for count in [7, 30] {
+        let uri = format!("/api/v1/calendar?end=2026-03-30&days={count}");
+        let reply = app.send(request("GET", &uri, &[("cookie", &cookie)])).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.body["days"].as_array().unwrap().len(), count);
+        assert_eq!(reply.body["to"], "2026-03-30T12:00:00Z");
+        assert_eq!(reply.body["days"][count - 1]["partial"], true);
+    }
 }

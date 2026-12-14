@@ -10,7 +10,7 @@
 //! - [`problem`]: the public error contract (RFC 9457 problem details).
 //! - [`health`]: `GET /health`.
 //! - [`openapi`]: the documented routes and the `OpenAPI` export.
-//! - [`auth`], [`battery`], [`consumption`], and [`snapshot`]: the API
+//! - [`auth`], [`battery`], [`calendar`], [`consumption`], and [`snapshot`]: the API
 //!   routes under `/api/v1`.
 //! - [`wire`]: wire types that several API modules share.
 //! - [`logging`]: JSON logs with an allowlist of fields.
@@ -30,6 +30,7 @@
 pub mod app;
 pub mod auth;
 pub mod battery;
+pub mod calendar;
 pub mod cli;
 pub mod config;
 pub mod consumption;

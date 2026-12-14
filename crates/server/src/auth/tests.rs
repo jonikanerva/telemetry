@@ -197,8 +197,15 @@ impl App {
         );
         dir.write("assets/app.js", b"x");
         let static_files = StaticFiles::load(dir.path()).unwrap();
-        let (battery, consumption, snapshot) = crate::battery::unit_test_state();
-        let app_state = AppState::new(Version::unknown(), state, battery, consumption, snapshot);
+        let (battery, consumption, snapshot, calendar) = crate::battery::unit_test_state();
+        let app_state = AppState::new(
+            Version::unknown(),
+            state,
+            battery,
+            consumption,
+            snapshot,
+            calendar,
+        );
         // The production assembly (`app::build_with_api` with the routes of
         // the contract), with a counting route at the mount point of the
         // battery API, where slice S3 mounts `battery::router()`.
@@ -212,13 +219,7 @@ impl App {
             })
             .post(|| async { "changed" }),
         );
-        // The consumption and snapshot APIs are mounted as in production;
-        // their sources are never reached without a session.
-        let api = crate::openapi::documented_router_with(
-            slice
-                .merge(crate::consumption::router())
-                .merge(crate::snapshot::router()),
-        );
+        let api = crate::openapi::documented_router_with(slice);
         let router = build_with_api(app_state, &static_files, Router::new(), api);
         Self {
             _dir: dir,

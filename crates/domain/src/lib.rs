@@ -13,6 +13,7 @@
 //! change of the sources does not change the ingest image.
 
 pub mod battery;
+pub mod calendar;
 pub mod charge;
 pub mod consumption;
 pub mod snapshot;

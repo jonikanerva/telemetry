@@ -184,8 +184,7 @@ impl PostgresSource {
     }
 
     /// The bounds of a read around `reader`, which gets the time of the
-    /// read (microsecond precision). The battery, the consumption, and the
-    /// snapshot reads share the read slots.
+    /// read (microsecond precision). All data APIs share the read slots.
     pub(crate) async fn read_at<T>(
         &self,
         reader: impl AsyncFnOnce(Timestamp) -> Result<T, SourceError>,
@@ -360,7 +359,7 @@ pub async fn read_snapshot_with(
 
     let (tiles, mut series) = read_tiles(&mut tx, vehicle_id, window).await?;
     read_buckets(&mut tx, vehicle_id, window, &mut series).await?;
-    let events = read_events(&mut tx, window).await?;
+    let events = read_events(&mut tx, window.from(), window.to()).await?;
     commit(tx).await?;
     Ok(Snapshot {
         window,
@@ -624,7 +623,8 @@ async fn read_buckets(
 /// than its limit, so the snapshot can say that the limit cut it.
 pub(crate) async fn read_events(
     conn: &mut PgConnection,
-    window: Window,
+    from: Timestamp,
+    to: Timestamp,
 ) -> Result<EventSnapshot, SourceError> {
     let gap_limit = i64::try_from(MAX_GAPS + 1).unwrap_or(i64::MAX);
     let restart_limit = i64::try_from(MAX_RESTARTS + 1).unwrap_or(i64::MAX);
@@ -655,8 +655,8 @@ pub(crate) async fn read_events(
             LIMIT $4
         )
         "#,
-        window.from().to_sqlx() as _,
-        window.to().to_sqlx() as _,
+        from.to_sqlx() as _,
+        to.to_sqlx() as _,
         gap_limit,
         restart_limit,
     )
@@ -960,6 +960,16 @@ mod tests {
             })
             .await;
         assert_eq!(third.unwrap_err(), SourceError::Busy);
+        assert_eq!(started.elapsed(), PERMIT_WAIT);
+        // Calendar requests share the same two slots and wait limit.
+        let calendar = crate::calendar::Request {
+            end: "2026-03-29".parse().unwrap(),
+            days: 7,
+            scenario: None,
+        };
+        let started = tokio::time::Instant::now();
+        let result = crate::calendar::CalendarSource::calendar(&*source, &calendar).await;
+        assert_eq!(result.unwrap_err(), SourceError::Busy);
         assert_eq!(started.elapsed(), PERMIT_WAIT);
         release.send(true).unwrap();
         for read in [first, second] {

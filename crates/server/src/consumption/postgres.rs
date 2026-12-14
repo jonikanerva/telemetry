@@ -97,7 +97,7 @@ pub async fn read_consumption_with(
         });
     };
     let (tiles, _series) = read_tiles(&mut tx, vehicle_id, window).await?;
-    let events = read_events(&mut tx, window).await?;
+    let events = read_events(&mut tx, window.from(), window.to()).await?;
     let gears = read_gears(&mut tx, vehicle_id, window.from(), window.to()).await?;
     let windows = sample_windows(&periods(&gears));
     let samples = read_samples(
