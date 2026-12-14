@@ -960,6 +960,28 @@ fn a_cut_of_the_charge_rows_never_gives_another_start() {
 }
 
 #[test]
+fn starting_before_a_gear_cut_can_still_belong_to_an_earlier_charge() {
+    let input = charges(
+        ChargeBefore::Nothing,
+        &[
+            ("2026-12-06T09:30:00Z", CHARGING),
+            ("2026-12-06T09:55:00Z", COMPLETE),
+            ("2026-12-06T09:58:00Z", STARTING),
+            ("2026-12-06T10:02:00Z", CHARGING),
+            ("2026-12-06T10:07:00Z", COMPLETE),
+        ],
+    );
+    let cut = at("2026-12-06T10:00:00Z");
+    // A drive in the short pause could have been cut.
+    assert_eq!(sessions(&input, &[], Some(cut)), []);
+    // A known drive start at the cut ends the earlier session.
+    assert_eq!(
+        sessions(&input, &[cut], Some(cut)),
+        [ended("2026-12-06T10:02:00Z", "2026-12-06T10:07:00Z")]
+    );
+}
+
+#[test]
 fn a_cut_of_the_gear_rows_never_joins_two_sessions() {
     // Two intervals 30 minutes apart with a drive between them, then
     // MAX_GEAR_ROWS later Park readings.

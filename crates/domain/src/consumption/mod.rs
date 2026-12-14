@@ -151,9 +151,9 @@ impl ValueField {
 pub enum Before {
     /// No reading exists before.
     Nothing,
-    /// The newest reading before the range.
+    /// The reading immediately before the retained rows.
     Reading(Gear),
-    /// The row limit cut the read: the earlier readings are not known.
+    /// The row limit cut a drive whose start is unknown.
     Cut,
 }
 
@@ -171,9 +171,8 @@ pub struct GearInput {
 /// Applies the row limit `max` to the readings of the range.
 ///
 /// `newest_first` holds at most `max + 1` readings of the range, newest
-/// first; `before` is the newest reading before the range. When
-/// `newest_first` has more than `max` readings, the oldest are left out
-/// and the start is [`Before::Cut`].
+/// first; `before` is the newest reading before the range. At the limit,
+/// the extra row can still prove that the first retained shift left Park.
 #[must_use]
 pub fn gear_input(
     before: Option<Gear>,
@@ -181,14 +180,15 @@ pub fn gear_input(
     max: usize,
 ) -> GearInput {
     let truncated = newest_first.len() > max;
+    let before = match newest_first.get(max) {
+        Some((_, Gear::Park)) => Before::Reading(Gear::Park),
+        Some((_, Gear::Moving)) => Before::Cut,
+        None => before.map_or(Before::Nothing, Before::Reading),
+    };
     newest_first.truncate(max);
     newest_first.reverse();
     GearInput {
-        before: match (truncated, before) {
-            (true, _) => Before::Cut,
-            (false, Some(gear)) => Before::Reading(gear),
-            (false, None) => Before::Nothing,
-        },
+        before,
         readings: newest_first,
         truncated,
     }

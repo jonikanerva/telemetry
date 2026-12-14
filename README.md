@@ -255,8 +255,11 @@ curl -sS --fail-with-body -H "Authorization: Bearer $AGENT_TOKEN" \
 The snapshot holds the newest value of each snapshot field and the
 summaries `last_drive` and `last_charge`: the last drive and the last
 charge session that start in the 720 hours before the answer. A summary
-is `null` when no drive or session starts in that range. Distances are
-in km, energy in kWh, and the charge level in percent.
+is `null` when no drive or session starts in that range. The snapshot
+keeps the newest 20,000 Gear readings and 20,000 charge state readings.
+If a row limit leaves the start unknown, the summary can be `null` even
+when the 720-hour range contains readings. Distances are in km, energy
+in kWh, and the charge level in percent.
 
 The battery and consumption routes need a range, for example
 `/api/v1/battery?range=24h` and `/api/v1/consumption?range=7d`. A
