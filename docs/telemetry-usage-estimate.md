@@ -9,15 +9,15 @@ budget that the estimate is checked against.
 
 | Month (profile below)                     | Signals | Usage of the config | Storage |
 | ----------------------------------------- | ------: | ------------------: | ------: |
-| Planning month                            | 499,765 |            3.33 USD |   56 MB |
-| Road-trip month                           | 878,488 |            5.86 USD |   98 MB |
-| Awake all month                           | 796,022 |            5.31 USD |   89 MB |
-| Extreme: road trip, awake all other hours | 1,152,430 |          7.68 USD |  129 MB |
-| Noise case of the extreme month (below)   | 1,408,990 |          9.39 USD |  157 MB |
+| Planning month                            | 502,375 |            3.35 USD |   56 MB |
+| Road-trip month                           | 882,472 |            5.88 USD |   99 MB |
+| Awake all month                           | 798,633 |            5.32 USD |   89 MB |
+| Extreme: road trip, awake all other hours | 1,156,414 |          7.71 USD |  129 MB |
+| Noise case of the extreme month (below)   | 1,412,974 |          9.42 USD |  158 MB |
 
 These numbers are a bound under the assumptions of "Model", not a
-maximum. The highest modelled month without the noise case is 7.68 USD.
-The noise case of the extreme month is 9.39 USD. ADR 0018 counts the noise
+maximum. The highest modelled month without the noise case is 7.71 USD.
+The noise case of the extreme month is 9.42 USD. ADR 0018 counts the noise
 case in the highest modelled month.
 
 The owner's Home Assistant uses the same Tesla application. The owner read
@@ -25,7 +25,7 @@ its usage on the Tesla dashboard as about 1 to 2 EUR each month (owner
 reading, 28 November 2026; not a measurement of this project). With at
 most 2.5 USD for Home Assistant, the planning, road-trip, and awake months
 stay inside the monthly discount of 10 USD. The extreme month is about
-10.18 USD, and its noise case about 11.89 USD. Both are inside the agreed
+10.21 USD, and its noise case about 11.92 USD. Both are inside the agreed
 paid overage (ADR 0018) and far below the billing limit of 20 EUR.
 
 ## Billing rules
@@ -56,7 +56,11 @@ Quotes from the Tesla developer pages, read on 28 November 2026:
   "System Behavior"): "The event collector gathers data in 500 millisecond
   buckets." A field is sent when "interval_seconds has elapsed since the
   field was last emitted and the field's value has changed". A value that
-  does not change costs nothing.
+  does not change can still be sent as a companion field.
+- [Tesla's 17 August 2026 announcement](https://developer.tesla.com/docs/fleet-api/announcements)
+  documents `include_fields` from firmware 2026.26.6 (client 1.3.0).
+  Companions travel in the same payload even when unchanged. Their
+  independent publication timers continue to run.
 - `minimum_delta` (<https://developer.tesla.com/docs/fleet-api/announcements>,
   2025-01-09): "The amount a field's value must change before it is
   considered changed." "Only numeric fields are supported." The same
@@ -143,11 +147,17 @@ case).
   `Gear` counts 10 each hour of driving, the turn signals 60, and the high
   beams 20.
 - A vehicle configuration field (3600 s) counts 0 each hour.
-- Each connection sends every field once: 201 signals. Tesla documents
+- Each `Gear` publication includes `Odometer`, `EnergyRemaining` and
+  `Soc` to align readings at drive boundaries. Each `DetailedChargeState`
+  publication includes `EnergyRemaining` and `Soc` for charge boundaries.
+  Count every publication, including intermediate states: 3 × 10 extra
+  signals per driving hour and 2 × 2 per AC or DC charging hour.
+- Allow 206 signals per connection: 201 fields plus all five companions,
+  even if startup combines them with existing readings. Tesla documents
   that the vehicle sends fields "on vehicle startup"; a full send at each
   connection is an assumption.
 - Monthly signals = Σ (signals each hour of the state × hours of the
-  state) + 201 × connections. Usage = signals / 150,000 USD.
+  state) + 206 × connections. Usage = signals / 150,000 USD.
 
 Signals each hour of a state:
 
@@ -157,7 +167,8 @@ Signals each hour of a state:
 | Battery and charging (45) |     274 |         246 |         190 |         138.5 |
 | States and settings (111) |     408 |         196 |         196 |          85.5 |
 | Driving dynamics (25)     |   8,192 |          60 |          60 |             0 |
-| **Total (201)**           | **11,813** | **1,033** | **1,158** |       **513** |
+| Included fields           |      30 |           4 |           4 |             0 |
+| **Total (201)**           | **11,843** | **1,037** | **1,162** |       **513** |
 | Noise case: added         |       0 |         612 |         612 |           372 |
 
 Profiles (hours each month; assumptions, not measurements):
@@ -174,9 +185,12 @@ charges of 6 hours each week, and one fast charge. "Awake all month" and
 "Extreme" fill every other hour of a 30-day month with awake, parked time,
 for example with Sentry Mode on.
 
-Planning month: 11,813 × 30 + 1,033 × 52 + 1,158 × 0.5 + 513 × 60 +
-201 × 300 = 354,390 + 53,716 + 579 + 30,780 + 60,300 = 499,765 signals,
-or 3.33 USD.
+Planning month: 11,843 × 30 + 1,037 × 52 + 1,162 × 0.5 + 513 × 60 +
+206 × 300 = 355,290 + 53,924 + 581 + 30,780 + 61,800 = 502,375 signals,
+or 3.35 USD. The companions add 2,610 signals in this profile and 3,984
+in the extreme profile. Round fractional monthly counts up to whole signals.
+The noise case exceeds the 8 USD delegated limit of ADR 0018. The owner
+approved this specific change on 14 December 2026.
 
 Noise case: sensor noise changes `GpsHeading` and `GpsAccuracyMeters` at
 each interval in every awake hour that is not driving (372 signals an
@@ -185,19 +199,19 @@ hour), and `DiVBatF` and `DiVBatR` at each interval while the car charges
 accelerations (0.5 m/s²) and of `DiVBat*` (1 V) is larger than the noise
 of a car that stands still. GPS heading and accuracy can jump more than
 their deltas when the car stands still, so the case counts them in full.
-Extreme month: 1,152,430 + 612 × 46 + 372 × 614 = 1,408,990 signals, or
-9.39 USD. Without the delta assumption (the accelerations and `DiVBat*`
+Extreme month: 1,156,414 + 612 × 46 + 372 × 614 = 1,412,974 signals, or
+9.42 USD. Without the delta assumption (the accelerations and `DiVBat*`
 also at each interval in every awake hour that is not driving), the
-extreme month is 2,506,750 signals, or 16.71 USD.
+extreme month is 2,510,734 signals, or 16.74 USD.
 
 Sensitivity:
 
 - Connections: 150, 300, or 600 connections in the planning month give
-  469,615, 499,765, or 560,065 signals.
+  471,475, 502,375, or 564,175 signals.
 - The driving-dynamics group is 69 % of the driving rate. At 10 s instead
   of 5 s for its 7 fields at 5 s, the planning month falls by 75,600
   signals (0.50 USD).
-- Driving dominates: each extra hour of driving adds 11,813 signals
+- Driving dominates: each extra hour of driving adds 11,843 signals
   (0.08 USD).
 
 ### State classes
@@ -378,7 +392,7 @@ limit.
 - The model counts the driving-dynamics fields at 0 outside driving. The
   noise case above counts the GPS fields in every awake hour; without
   the `minimum_delta` assumption of that case, the extreme month is
-  16.71 USD, or about 19.2 USD with Home Assistant. That is still below
+  16.74 USD, or about 19.2 USD with Home Assistant. That is still below
   the billing limit of 20 EUR in both readings of the limit.
 - The model counts each event field at 2 signals an hour. An event field
   that in fact changes at each interval of 1 s can send up to 3,600

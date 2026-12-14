@@ -342,7 +342,13 @@ suspends the API also for Home Assistant (ADR 0018).
    is `true`.
 6. Read `GET /api/1/vehicles/{vin}/fleet_telemetry_errors`. The list must
    be empty.
-7. Check that rows with new field numbers arrive in `raw.vehicle_signal`.
+7. Check new field numbers in `raw.vehicle_signal` when adding fields.
+   For `include_fields`, compare timestamps after sync. Look for
+   `Odometer`, `EnergyRemaining`, and `Soc` with each `Gear` publication,
+   and `EnergyRemaining` and `Soc` with each `DetailedChargeState`
+   publication. Check both ends of a drive and a charge. Distinguish
+   invalid markers from usable values. A trigger that has not fired yet
+   leaves that check pending.
 
 ### Roll back
 
@@ -360,7 +366,7 @@ them and how to compare them with the dashboard.
 
 - After two days: read the usage on the dashboard, and run statements 1
   to 3 and 8. The usage since the send must stay near the planning month
-  of the usage estimate (3.33 USD for a full month). If it grows much
+  of the usage estimate (3.35 USD for a full month). If it grows much
   faster, roll back and report it.
 - After one week: compare the connections and the connected time of the
   week before and the week after the send (statements 4 and 5). The car
