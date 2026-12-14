@@ -115,7 +115,7 @@ export function ScatterChart({ title, xLabel, yLabel, points, summary }: Scatter
             height={HEIGHT}
             role="img"
             aria-label={title}
-            onPointerDown={(event) => {
+            onClick={(event) => {
               // Select the nearest drive without requiring a precise tap on a small dot.
               const rect = event.currentTarget.getBoundingClientRect();
               let distance = Infinity;
@@ -192,8 +192,10 @@ export function ScatterChart({ title, xLabel, yLabel, points, summary }: Scatter
                 cx={geometry.x.at(point.x)}
                 cy={geometry.y.at(point.y)}
                 r={5}
-                onPointerEnter={() => {
-                  setSelectedId(point.id);
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse' && event.buttons === 0) {
+                    setSelectedId(point.id);
+                  }
                 }}
               >
                 <title>{point.label}</title>

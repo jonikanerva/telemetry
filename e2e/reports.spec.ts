@@ -100,3 +100,54 @@ test.describe('phone', () => {
     expect(await cspViolations(page)).toEqual([]);
   });
 });
+
+// Use native touch events so the browser decides whether to cancel
+// the pointer stream and take over the vertical scroll.
+test.describe('chart scrolling', () => {
+  test.use({ viewport: { width: 320, height: 740 }, hasTouch: true });
+  for (const report of [
+    { route: 'battery', scenario: 'data', title: 'Varaustaso', readout: 'chart-readout', unit: '%' },
+    {
+      route: 'consumption',
+      scenario: 'consumption-data',
+      title: 'Kulutus ja ulkolämpötila',
+      readout: 'scatter-readout',
+      unit: 'Wh/km',
+    },
+  ]) {
+    test(`scrolling over ${report.route} preserves the previous selection`, async ({ page, baseURL }) => {
+      await page
+        .context()
+        .addCookies([{ name: 'telemetry_test_scenario', value: report.scenario, url: baseURL ?? '' }]);
+      await page.goto(`/${report.route}?range=7d`);
+      const chart = page.getByRole('figure', { name: report.title });
+      const plot = chart.getByRole('img');
+      const readout = chart.getByTestId(report.readout);
+      await chart.getByRole('slider').press('End');
+      await expect(readout).toContainText(report.unit);
+      const selected = await readout.innerText();
+      await plot.evaluate((svg) => {
+        svg.scrollIntoView({ block: 'center' });
+      });
+      const start = await page.evaluate(() => window.scrollY);
+      const target = report.route === 'battery' ? plot : chart.getByTestId('scatter-point').first();
+      const finger = await target.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      });
+      const session = await page.context().newCDPSession(page);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: finger.x, y: finger.y - 100 }],
+      });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
+      await expect(readout).toHaveText(selected);
+      await plot.tap();
+      await expect(readout).not.toHaveText(selected);
+      await expect(readout).toContainText(report.unit);
+    });
+  }
+});
