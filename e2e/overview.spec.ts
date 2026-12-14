@@ -241,3 +241,36 @@ test('a failed refresh preserves the open journal and recovers with its filter',
   await expect(rows).toHaveCount(2);
   await expect(page).toHaveURL(/kind=drive/);
 });
+
+test('show the measured day of a charge whose end is unknown', async ({ page, baseURL }) => {
+  // The next drive bounds the charge without supplying an actual end.
+  await page
+    .context()
+    .addCookies([{ name: 'telemetry_test_scenario', value: 'charge-missing-end', url: baseURL ?? '' }]);
+  await page.goto('/?end=2026-11-23&days=7&kind=charge');
+  await expect(page.locator('[data-day="2026-11-23"]')).toContainText('+6 kWh');
+  const row = page.locator('.journal-row');
+  await expect(row).toContainText('Loppu tuntematon');
+  await row.click();
+  const details = page.locator('.journal-detail');
+  await expect(details.locator('.journal-values')).toContainText('Loppu tuntematon');
+  await expect(
+    details.locator('.journal-values div').filter({ hasText: 'Akun energiamuutos' }).locator('dd'),
+  ).toHaveText('–');
+  await expect(details.locator('.journal-portion')).toContainText('23.11.2026');
+  await expect(details.locator('.journal-portion')).toContainText('+6 kWh');
+});
+
+test.describe('journal row toggle', () => {
+  test.use({ viewport: { width: 320, height: 740 }, hasTouch: true });
+  test('tapping a row twice returns focus to that row', async ({ page }) => {
+    await page.goto('/?end=2026-11-24&days=1&kind=drive');
+    const row = page.locator('.journal-row').last();
+    await row.tap();
+    await expect(page.locator('.journal-detail')).toContainText('22 s');
+    await row.tap();
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    await expect(row).toBeFocused();
+    await expect(page).toHaveURL(/kind=drive/);
+  });
+});

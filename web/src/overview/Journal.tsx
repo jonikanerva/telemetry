@@ -73,7 +73,7 @@ function EventDetails({ event, days }: { readonly event: CalendarEvent; readonly
   // substitute the clipped upper bound for a missing event end.
   const split =
     event.portions.length > 1 ||
-    (event.state === 'in_progress' && days[0]?.partial === false) ||
+    (event.end === null && days[0]?.partial === false) ||
     event.portions[0]?.from !== event.start ||
     (event.end !== null && event.portions[0].to !== event.end);
   return (
@@ -151,7 +151,8 @@ function EntryRow({ event, days }: { readonly event: CalendarEvent; readonly day
         aria-expanded={expanded}
         aria-controls={expanded ? id : undefined}
         onClick={() => {
-          setExpanded(!expanded);
+          if (expanded) close();
+          else setExpanded(true);
         }}
       >
         <span className={event.kind}>
