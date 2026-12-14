@@ -440,3 +440,72 @@ describe('getConsumption', () => {
     expect(await client.getConsumption('7d')).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
   });
 });
+
+describe('getCalendar', () => {
+  const query = { end: '2026-03-29', days: '1' } as const;
+  const from = '2026-03-28T22:00:00Z';
+  const to = '2026-03-29T21:00:00Z';
+  const empty = { as_of: null, latest: null, history: [], truncated: false };
+  const historical = { created_at: from, received_at: from, value: 0 };
+  const latest = { created_at: to, received_at: to, value: 50 };
+  const lock = { created_at: from, received_at: from, value: false };
+  const body = {
+    generated_at: '2026-03-30T12:00:00Z',
+    from,
+    to,
+    days: [{ date: query.end, from, to, partial: false }],
+    vehicle: { connection: { state: 'none' }, last_received_at: to, freshness: 'not_expected' },
+    gaps: { items: [], truncated: false },
+    signals: {
+      soc_percent: { as_of: historical, latest, history: [historical], truncated: true },
+      charge_limit_percent: empty,
+      energy_remaining_kwh: empty,
+      inside_temp_c: empty,
+      outside_temp_c: empty,
+      odometer_km: empty,
+      locked: { as_of: lock, latest: { ...lock, value: null }, history: [lock], truncated: false },
+    },
+  };
+
+  it('sends local dates with the session and preserves current, historical, missing, and invalid readings', async () => {
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, body)));
+    expect(await client.getCalendar(query)).toEqual({ ok: true, data: body });
+    expect(requests[0]?.url).toBe(`${BASE_URL}/api/v1/calendar?end=2026-03-29&days=1`);
+    expect(requests[0]?.credentials).toBe('same-origin');
+  });
+
+  it('rejects invalid sample timestamps and missing coverage information', async () => {
+    for (const series of [
+      { ...empty, as_of: { ...historical, created_at: '2026-03-29T00:00:00+02:00' } },
+      { ...empty, truncated: undefined },
+    ]) {
+      const bad = { ...body, signals: { ...body.signals, soc_percent: series } };
+      const { client } = clientWith(() => Promise.resolve(json(200, bad)));
+      expect(await client.getCalendar(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    }
+  });
+
+  it('reports an impossible local date before fetch without triggering a network retry', async () => {
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, body)));
+    const result = await client.getCalendar({ end: '2026-02-29', days: '7' });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: 'problem', problem: { status: 400, code: 'invalid_request' } },
+    });
+    expect(requests).toHaveLength(0);
+    expect(!result.ok && isRetryable(result.error)).toBe(false);
+  });
+
+  it('keeps an invalid selection and a failed read distinct from empty history', async () => {
+    for (const [status, code] of [
+      [400, 'invalid_request'],
+      [503, 'database_unavailable'],
+    ] as const) {
+      const { client } = clientWith(() => Promise.resolve(problem(status, code)));
+      expect(await client.getCalendar(query)).toMatchObject({
+        ok: false,
+        error: { kind: 'problem', problem: { status, code } },
+      });
+    }
+  });
+});

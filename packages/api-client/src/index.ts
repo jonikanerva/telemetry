@@ -29,6 +29,7 @@ import { createClient, createConfig } from './generated/client/index.js';
 import type { Client } from './generated/client/index.js';
 import {
   getBattery as generatedGetBattery,
+  getCalendar as generatedGetCalendar,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -41,6 +42,13 @@ import type {
   BatteryStatus,
   BatteryTiles,
   BatteryView,
+  CalendarDay,
+  CalendarLock,
+  CalendarLockSeries,
+  CalendarSample,
+  CalendarSeries,
+  CalendarSignals,
+  CalendarView,
   CapacityChange,
   CapacityTile,
   ChangeUnknownReason,
@@ -56,6 +64,7 @@ import type {
   GapCount,
   GapKind,
   Gaps,
+  GetCalendarData,
   Health,
   Point,
   ProblemCode,
@@ -68,7 +77,15 @@ import type {
   UnitSource,
   UnitSymbol,
 } from './generated/types.gen.js';
-import { zBatteryView, zConsumptionView, zHealth, zProblem, zSession } from './generated/zod.gen.js';
+import {
+  zBatteryView,
+  zCalendarView,
+  zConsumptionView,
+  zGetCalendarQuery,
+  zHealth,
+  zProblem,
+  zSession,
+} from './generated/zod.gen.js';
 
 export type {
   BatteryCharts,
@@ -76,6 +93,13 @@ export type {
   BatteryStatus,
   BatteryTiles,
   BatteryView,
+  CalendarDay,
+  CalendarLock,
+  CalendarLockSeries,
+  CalendarSample,
+  CalendarSeries,
+  CalendarSignals,
+  CalendarView,
   CapacityChange,
   CapacityTile,
   ChangeUnknownReason,
@@ -103,6 +127,9 @@ export type {
   UnitSource,
   UnitSymbol,
 };
+
+/** Local end date and calendar day count, as declared by the server. */
+export type CalendarQuery = GetCalendarData['query'];
 
 /** A validated problem body: the output type of the generated schema. */
 export type Problem = ReturnType<typeof zProblem.parse>;
@@ -159,6 +186,8 @@ export type ApiClient = {
   readonly login: (password: string, options?: RequestOptions) => Promise<ApiResult<Session>>;
   /** DELETE /api/v1/session: a logout. Success means status 204. */
   readonly logout: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
+  /** Helsinki calendar history and current vehicle status. Requires a browser session. */
+  readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
   /** GET /api/v1/battery?range=<range>: the battery view of one range. */
   readonly getBattery: (range: RangeKey, options?: RequestOptions) => Promise<ApiResult<BatteryView>>;
   /** GET /api/v1/consumption?range=<range>: the drives of one range. */
@@ -183,6 +212,7 @@ type Parsed<T> = { readonly success: true; readonly data: T } | { readonly succe
 const healthBody: Success<Health> = { kind: 'json', schema: zHealth };
 const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
+const calendarBody: Success<CalendarView> = { kind: 'json', schema: zCalendarView };
 const consumptionBody: Success<ConsumptionView> = { kind: 'json', schema: zConsumptionView };
 const noContent: Success<undefined> = { kind: 'no_content', value: undefined };
 
@@ -271,6 +301,26 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, noContent, async (signal) => generatedLogout({ client, signal })),
     getBattery: async (range, request = {}) =>
       run(request.signal, batteryBody, async (signal) => generatedGetBattery({ client, signal, query: { range } })),
+    getCalendar: async (query, request = {}) => {
+      // The SDK rejects malformed dates before fetch. Give that local
+      // failure the same non-retryable classification as the server.
+      if (!zGetCalendarQuery.safeParse(query).success) {
+        return {
+          ok: false,
+          error: {
+            kind: 'problem',
+            problem: {
+              type: 'about:blank',
+              title: 'Bad Request',
+              status: 400,
+              code: 'invalid_request',
+              detail: 'The client rejected an invalid calendar selection before sending the request.',
+            },
+          },
+        };
+      }
+      return run(request.signal, calendarBody, async (signal) => generatedGetCalendar({ client, signal, query }));
+    },
     getConsumption: async (range, request = {}) =>
       run(request.signal, consumptionBody, async (signal) =>
         generatedGetConsumption({ client, signal, query: { range } }),

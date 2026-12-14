@@ -244,23 +244,25 @@ pub fn loss_order(
 /// - Restarts: the `started` rows with `occurred_at` in the window.
 #[must_use]
 pub fn select_events(window: &Window, all: &[EventRow]) -> EventSnapshot {
+    events_between(window.from(), window.to(), all)
+}
+
+/// Recorded losses and restart markers for either kind of half-open range.
+#[must_use]
+pub fn events_between(from: Timestamp, to: Timestamp, all: &[EventRow]) -> EventSnapshot {
     let mut losses: Vec<EventRow> = all
         .iter()
         .filter(|row| {
             row.is_loss()
-                && row
-                    .last_received_at
-                    .is_some_and(|last| last >= window.from())
-                && row
-                    .first_received_at
-                    .is_some_and(|first| first < window.to())
+                && row.last_received_at.is_some_and(|last| last >= from)
+                && row.first_received_at.is_some_and(|first| first < to)
         })
         .cloned()
         .collect();
     losses.sort_by(|a, b| loss_order(a).cmp(&loss_order(b)));
     let mut restarts: Vec<Timestamp> = all
         .iter()
-        .filter(|row| row.kind == EventKind::Started && window.contains(row.occurred_at))
+        .filter(|row| row.kind == EventKind::Started && (from..to).contains(&row.occurred_at))
         .map(|row| row.occurred_at)
         .collect();
     restarts.sort();

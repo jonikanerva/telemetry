@@ -76,6 +76,7 @@ pub async fn get_battery(
 #[must_use]
 pub fn problem(error: SourceError) -> Problem {
     Problem::new(match error {
+        SourceError::InvalidRequest => ProblemCode::InvalidRequest,
         SourceError::Unavailable(_) => ProblemCode::DatabaseUnavailable,
         SourceError::Busy => ProblemCode::ServiceBusy,
         SourceError::Timeout(_) => ProblemCode::Timeout,

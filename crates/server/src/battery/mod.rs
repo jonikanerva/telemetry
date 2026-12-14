@@ -41,7 +41,7 @@ use self::postgres::{DatabaseOptions, PostgresSource};
 use self::source::BatterySource;
 use crate::app::AppState;
 use crate::config::{ConfigError, Vars};
-use crate::{consumption, snapshot};
+use crate::{calendar, consumption, snapshot};
 
 /// The variable of the database URL of the role `telemetry_web`.
 pub const DATABASE_URL: &str = "DATABASE_URL";
@@ -108,17 +108,17 @@ pub struct State {
 }
 
 impl State {
-    /// The states of `serve`: the battery, the consumption, and the
-    /// snapshot APIs share one source, so they share its read slots.
+    /// All data APIs share one source and its read slots.
     #[must_use]
-    pub fn new(config: &Config) -> (Self, consumption::State, snapshot::State) {
+    pub fn new(config: &Config) -> (Self, consumption::State, snapshot::State, calendar::State) {
         match config {
             Config::Database(options) => {
                 let source = Arc::new(PostgresSource::new((**options).clone()));
                 (
                     Self::with_source(source.clone()),
                     consumption::State::with_source(source.clone()),
-                    snapshot::State::with_source(source),
+                    snapshot::State::with_source(source.clone()),
+                    calendar::State::with_source(source),
                 )
             }
             #[cfg(feature = "test-server")]
@@ -127,7 +127,8 @@ impl State {
                 (
                     Self::with_source(source.clone()),
                     consumption::State::with_source(source.clone()),
-                    snapshot::State::with_source(source),
+                    snapshot::State::with_source(source.clone()),
+                    calendar::State::with_source(source),
                 )
             }
         }
@@ -156,19 +157,22 @@ impl FromRef<AppState> for State {
 /// without `DATABASE_URL`, else the database.
 #[cfg(feature = "test-server")]
 #[must_use]
-pub fn test_state(config: &Config) -> (State, consumption::State, snapshot::State) {
+pub fn test_state(
+    config: &Config,
+) -> (State, consumption::State, snapshot::State, calendar::State) {
     State::new(config)
 }
 
 /// The states of the unit tests of the router (`crate::app`): a source
 /// that is never reached in those tests answers `internal_error`.
 #[cfg(test)]
-pub(crate) fn unit_test_state() -> (State, consumption::State, snapshot::State) {
+pub(crate) fn unit_test_state() -> (State, consumption::State, snapshot::State, calendar::State) {
     let source = Arc::new(tests::Unreachable);
     (
         State::with_source(source.clone()),
         consumption::State::with_source(source.clone()),
-        snapshot::State::with_source(source),
+        snapshot::State::with_source(source.clone()),
+        calendar::State::with_source(source),
     )
 }
 

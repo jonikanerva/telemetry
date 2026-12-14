@@ -89,6 +89,103 @@
         }
       }
     },
+    "/api/v1/calendar": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Read Helsinki calendar days ending on the selected date. Requires a\nbrowser session. An agent token cannot read this route.",
+        "operationId": "getCalendar",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Number of calendar days, including the selected end date.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar observations, including empty days, and current vehicle status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query, future date, start before year 0001, or multiple session cookies (invalid_request).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data breaks an assumption or an unexpected failure occurred.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable, the server is busy, or the request timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/consumption": {
       "get": {
         "tags": [
@@ -752,6 +849,251 @@
           }
         ],
         "description": "The body of a successful `GET /api/v1/battery`."
+      },
+      "CalendarDay": {
+        "type": "object",
+        "required": [
+          "date",
+          "from",
+          "to",
+          "partial"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Europe/Helsinki local date."
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Inclusive UTC start."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "True for today, including when observed exactly at local midnight."
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Exclusive UTC end."
+          }
+        }
+      },
+      "CalendarLock": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "received_at",
+          "value"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "received_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "CalendarLockSeries": {
+        "type": "object",
+        "description": "`as_of` is the newest row before `to`, even before `from`. `latest` is\nthe newest row before `generated_at` and only describes current status.\nMissing rows are null. Invalid values keep their times and a null value.\nHistory follows `created_at`. A delayed receipt can be later than the period.",
+        "required": [
+          "as_of",
+          "latest",
+          "history",
+          "truncated"
+        ],
+        "properties": {
+          "as_of": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CalendarLock",
+                "description": "Newest row before the selected exclusive end. May predate the range."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarLock"
+            },
+            "description": "Actual rows in [from, to), oldest first. No interpolation or carry-in."
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CalendarLock",
+                "description": "Newest row before `generated_at`. For current status only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Older rows omitted when more than 20,000 rows fall in this range."
+          }
+        }
+      },
+      "CalendarSample": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "received_at",
+          "value"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "received_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "CalendarSeries": {
+        "type": "object",
+        "description": "`as_of` is the newest row before `to`, even before `from`. `latest` is\nthe newest row before `generated_at` and only describes current status.\nMissing rows are null. Invalid values keep their times and a null value.\nHistory follows `created_at`. A delayed receipt can be later than the period.",
+        "required": [
+          "as_of",
+          "latest",
+          "history",
+          "truncated"
+        ],
+        "properties": {
+          "as_of": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CalendarSample",
+                "description": "Newest row before the selected exclusive end. May predate the range."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarSample"
+            },
+            "description": "Actual rows in [from, to), oldest first. No interpolation or carry-in."
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CalendarSample",
+                "description": "Newest row before `generated_at`. For current status only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Older rows omitted when more than 20,000 rows fall in this range."
+          }
+        }
+      },
+      "CalendarSignals": {
+        "type": "object",
+        "required": [
+          "soc_percent",
+          "energy_remaining_kwh",
+          "charge_limit_percent",
+          "inside_temp_c",
+          "outside_temp_c",
+          "odometer_km",
+          "locked"
+        ],
+        "properties": {
+          "charge_limit_percent": {
+            "$ref": "#/components/schemas/CalendarSeries"
+          },
+          "energy_remaining_kwh": {
+            "$ref": "#/components/schemas/CalendarSeries"
+          },
+          "inside_temp_c": {
+            "$ref": "#/components/schemas/CalendarSeries"
+          },
+          "locked": {
+            "$ref": "#/components/schemas/CalendarLockSeries"
+          },
+          "odometer_km": {
+            "$ref": "#/components/schemas/CalendarSeries",
+            "description": "Converted from the vehicle's miles."
+          },
+          "outside_temp_c": {
+            "$ref": "#/components/schemas/CalendarSeries",
+            "description": "Assumed degrees Celsius, as in the battery report."
+          },
+          "soc_percent": {
+            "$ref": "#/components/schemas/CalendarSeries",
+            "description": "Usable state of charge (Soc)."
+          }
+        }
+      },
+      "CalendarView": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "from",
+          "to",
+          "days",
+          "vehicle",
+          "signals",
+          "gaps"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarDay"
+            },
+            "description": "Every Europe/Helsinki calendar day, oldest first, including empty days."
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Inclusive UTC start of the first day."
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps",
+            "description": "Entire recorded loss intervals overlapping the selected period.\nA truncated list cannot prove uninterrupted coverage."
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Observation time of the request, independent of the selected date."
+          },
+          "signals": {
+            "$ref": "#/components/schemas/CalendarSignals"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Exclusive UTC end of the last day, capped at `generated_at`."
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/Vehicle",
+            "description": "Current connectivity and freshness at `generated_at`, from the latest\nobservations of these seven signals."
+          }
+        }
       },
       "CapacityChange": {
         "oneOf": [

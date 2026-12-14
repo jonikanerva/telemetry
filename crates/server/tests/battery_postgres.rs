@@ -2252,3 +2252,143 @@ async fn a_loss_inside_a_summary_marks_it_after_500_older_losses() {
         .await;
     }
 }
+
+fn calendar_period(end: &str) -> telemetry_web_domain::calendar::Period {
+    telemetry_web_server::calendar::Request {
+        end: end.parse().unwrap(),
+        days: 1,
+        scenario: None,
+    }
+    .period(at(NOW))
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calendar_reads_historical_and_current_values_as_the_web_role() {
+    use telemetry_web_domain::calendar::Signals;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let start = "2026-10-24T21:00:00Z";
+    let end = "2026-10-25T22:00:00Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(8, "2026-10-24T20:59:59Z", 5, 65.0),
+            row(8, start, 5, 60.0),
+            // Both occurrences of 03:30 on the autumn transition.
+            row(8, "2026-10-25T00:30:00Z", 5, 58.0),
+            row(8, "2026-10-25T01:30:00Z", 1, 57.0),
+            row(8, "2026-10-25T21:59:59.999999Z", 5, 55.0),
+            row(8, end, 5, 80.0),
+            row(8, NOW, 5, 99.0),
+            row(158, start, 5, 42.0),
+            row(38, "2026-10-24T08:00:00Z", 2, 70.0),
+            row(85, start, 5, 20.0),
+            row(86, start, 5, -2.0),
+            row(86, end, 10, 0.0),
+            row(5, start, 5, 1000.0),
+            Signal {
+                bool_value: Some(false),
+                ..bare(59, at(start), 6)
+            },
+            row(59, end, 10, 0.0),
+            row(4, start, 5, 70.0),
+        ],
+        connectivity: vec![ConnectivityRow {
+            connection_id: R1,
+            created_at: at("2026-11-27T11:10:00Z"),
+            status: 2,
+        }],
+        events: vec![
+            EventRow {
+                run_id: R1,
+                occurred_at: at(start),
+                kind: EventKind::ZmqShortfall,
+                reason: None,
+                dropped_count: Some(2),
+                first_received_at: Some(at(start) - SignedDuration::from_secs(30)),
+                last_received_at: Some(at(start)),
+            },
+            EventRow {
+                run_id: R1,
+                occurred_at: at(end),
+                kind: EventKind::RecordsDropped,
+                reason: Some("queue_full".to_owned()),
+                dropped_count: Some(1),
+                first_received_at: Some(at(end)),
+                last_received_at: Some(at(end)),
+            },
+        ],
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, rows: Rows| {
+        let period = calendar_period("2026-10-25");
+        let all: Vec<_> = rows.signals.iter().map(|s| (s.field, s.raw())).collect();
+        let expected = Signals::from_rows(&period, &all);
+        let read = read_calendar(&mut conn, period).await.unwrap();
+        assert_eq!(read.connectivity, Some(rows.connectivity[0]));
+        assert_eq!(read.events.losses.items, rows.events[..1]);
+        let signals = read.signals;
+        assert_eq!(signals, expected);
+        let soc = signals.soc_percent;
+        assert_eq!(soc.history.len(), 4);
+        assert_eq!(soc.history[0].times.created_at, at(start));
+        assert_eq!(soc.as_of.unwrap().value, Some(55.0));
+        assert_eq!(soc.latest.unwrap().value, Some(80.0));
+        assert_eq!(
+            signals.energy_remaining_kwh.as_of.unwrap().value,
+            Some(42.0)
+        );
+        assert_eq!(signals.charge_limit_percent.history, Vec::new());
+        assert_eq!(
+            signals.charge_limit_percent.as_of.unwrap().value,
+            Some(70.0)
+        );
+        assert_eq!(signals.inside_temp_c.as_of.unwrap().value, Some(20.0));
+        assert_eq!(signals.outside_temp_c.as_of.unwrap().value, Some(-2.0));
+        assert_eq!(signals.outside_temp_c.latest.unwrap().value, None);
+        assert_eq!(signals.odometer_km.as_of.unwrap().value, Some(1609.344));
+        assert_eq!(signals.locked.as_of.unwrap().value, Some(false));
+        assert_eq!(signals.locked.latest.unwrap().value, None);
+
+        let empty = read_calendar(&mut conn, calendar_period("2026-10-20"))
+            .await
+            .unwrap();
+        assert_eq!(empty.signals.soc_percent.history, Vec::new());
+        assert_eq!(empty.signals.soc_percent.as_of, None);
+        assert_eq!(empty.signals.soc_percent.latest.unwrap().value, Some(80.0));
+        assert_eq!(empty.events.losses.items, Vec::new());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calendar_limits_each_field_without_changing_the_as_of_cut() {
+    use telemetry_web_domain::calendar::MAX_HISTORY;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let period = calendar_period("2026-11-27");
+    let start = period.from;
+    let mut signals: Vec<_> = (0..=i64::try_from(MAX_HISTORY).unwrap())
+        .map(|s| float(Field::Soc, start + SignedDuration::from_secs(s), 60.0))
+        .collect();
+    signals.push(float(Field::EnergyRemaining, start, 42.0));
+    signals.push(float(Field::Soc, period.to, 99.0));
+    let rows = Rows {
+        vehicles: 1,
+        signals,
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _rows: Rows| {
+        let read = read_calendar(&mut conn, period).await.unwrap();
+        let soc = read.signals.soc_percent;
+        assert_eq!(soc.history.len(), MAX_HISTORY);
+        assert!(soc.truncated);
+        assert_eq!(
+            soc.history[0].times.created_at,
+            start + SignedDuration::from_secs(1)
+        );
+        assert_eq!(soc.as_of.unwrap().value, Some(60.0));
+        assert_eq!(soc.latest, soc.as_of);
+        assert!(!read.signals.energy_remaining_kwh.truncated);
+        assert_eq!(read.signals.energy_remaining_kwh.history.len(), 1);
+    })
+    .await;
+}

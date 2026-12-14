@@ -19,6 +19,9 @@ pub struct SourceRequest {
 /// Why a source gives no snapshot. Each variant maps to one problem code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SourceError {
+    /// The selection is invalid at the time of the read.
+    #[error("invalid request")]
+    InvalidRequest,
     /// The database cannot be reached, or it refuses work for a reason
     /// that can pass (`database_unavailable`).
     #[error("database unavailable: {0}")]

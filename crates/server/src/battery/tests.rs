@@ -39,6 +39,15 @@ impl BatterySource for Unreachable {
     }
 }
 
+impl crate::calendar::CalendarSource for Unreachable {
+    fn calendar<'a>(
+        &'a self,
+        _: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+}
+
 impl crate::snapshot::SnapshotSource for Unreachable {
     fn snapshot_rows<'a>(&'a self, _scenario: Option<&'a str>) -> crate::snapshot::RowsFuture<'a> {
         Box::pin(async { Err(SourceError::Internal("unreachable")) })
@@ -225,13 +234,14 @@ async fn send_with(
         throttle: ThrottleLimits::DEFAULT,
         agent: None,
     });
-    let (_, consumption, snapshot) = super::unit_test_state();
+    let (_, consumption, snapshot, calendar) = super::unit_test_state();
     let state = AppState::new(
         Version::unknown(),
         auth,
         State::with_source(source.clone()),
         consumption,
         snapshot,
+        calendar,
     );
     let router = app::router(state, &files);
 
@@ -641,7 +651,7 @@ async fn another_method_is_405_and_never_reaches_the_source() {
 }
 
 /// Each variant of `SourceError` with its status, code, and `Retry-After`,
-/// written out by hand. The statuses and codes are the 500 and 503
+/// written out by hand. The statuses and codes are the 400, 500, and 503
 /// responses of `GET /api/v1/battery` in `contract/openapi.json`.
 #[test]
 fn the_problem_mapping_is_complete() {
@@ -649,13 +659,15 @@ fn the_problem_mapping_is_complete() {
 
     // A new variant does not compile here until this test lists it.
     let listed = |error: &SourceError| match error {
-        SourceError::Unavailable(_)
+        SourceError::InvalidRequest
+        | SourceError::Unavailable(_)
         | SourceError::Busy
         | SourceError::Timeout(_)
         | SourceError::Contract(_)
         | SourceError::Internal(_) => (),
     };
     for (error, status, code, retry_after) in [
+        (SourceError::InvalidRequest, 400, "invalid_request", None),
         (
             SourceError::Unavailable("connect_refused"),
             503,

@@ -134,6 +134,124 @@ export type BatteryView = {
     tiles: BatteryTiles;
 };
 
+export type CalendarDay = {
+    /**
+     * Europe/Helsinki local date.
+     */
+    date: string;
+    /**
+     * Inclusive UTC start.
+     */
+    from: Instant;
+    /**
+     * True for today, including when observed exactly at local midnight.
+     */
+    partial: boolean;
+    /**
+     * Exclusive UTC end.
+     */
+    to: Instant;
+};
+
+export type CalendarLock = {
+    created_at: Instant;
+    received_at: Instant;
+    value: boolean | null;
+};
+
+/**
+ * `as_of` is the newest row before `to`, even before `from`. `latest` is
+ * the newest row before `generated_at` and only describes current status.
+ * Missing rows are null. Invalid values keep their times and a null value.
+ * History follows `created_at`. A delayed receipt can be later than the period.
+ */
+export type CalendarLockSeries = {
+    as_of: CalendarLock | null;
+    /**
+     * Actual rows in [from, to), oldest first. No interpolation or carry-in.
+     */
+    history: Array<CalendarLock>;
+    latest: CalendarLock | null;
+    /**
+     * Older rows omitted when more than 20,000 rows fall in this range.
+     */
+    truncated: boolean;
+};
+
+export type CalendarSample = {
+    created_at: Instant;
+    received_at: Instant;
+    value: number | null;
+};
+
+/**
+ * `as_of` is the newest row before `to`, even before `from`. `latest` is
+ * the newest row before `generated_at` and only describes current status.
+ * Missing rows are null. Invalid values keep their times and a null value.
+ * History follows `created_at`. A delayed receipt can be later than the period.
+ */
+export type CalendarSeries = {
+    as_of: CalendarSample | null;
+    /**
+     * Actual rows in [from, to), oldest first. No interpolation or carry-in.
+     */
+    history: Array<CalendarSample>;
+    latest: CalendarSample | null;
+    /**
+     * Older rows omitted when more than 20,000 rows fall in this range.
+     */
+    truncated: boolean;
+};
+
+export type CalendarSignals = {
+    charge_limit_percent: CalendarSeries;
+    energy_remaining_kwh: CalendarSeries;
+    inside_temp_c: CalendarSeries;
+    locked: CalendarLockSeries;
+    /**
+     * Converted from the vehicle's miles.
+     */
+    odometer_km: CalendarSeries;
+    /**
+     * Assumed degrees Celsius, as in the battery report.
+     */
+    outside_temp_c: CalendarSeries;
+    /**
+     * Usable state of charge (Soc).
+     */
+    soc_percent: CalendarSeries;
+};
+
+export type CalendarView = {
+    /**
+     * Every Europe/Helsinki calendar day, oldest first, including empty days.
+     */
+    days: Array<CalendarDay>;
+    /**
+     * Inclusive UTC start of the first day.
+     */
+    from: Instant;
+    /**
+     * Entire recorded loss intervals overlapping the selected period.
+     * A truncated list cannot prove uninterrupted coverage.
+     */
+    gaps: Gaps;
+    /**
+     * Observation time of the request, independent of the selected date.
+     */
+    generated_at: Instant;
+    signals: CalendarSignals;
+    /**
+     * Exclusive UTC end of the last day, capped at `generated_at`.
+     */
+    to: Instant;
+    /**
+     * Current connectivity and freshness at `generated_at`, from the latest
+     * observations of these seven signals.
+     */
+    vehicle: Vehicle;
+};
+
 /**
  * The change of the capacity over the range.
  *
@@ -1038,6 +1156,56 @@ export type GetBatteryResponses = {
 };
 
 export type GetBatteryResponse = GetBatteryResponses[keyof GetBatteryResponses];
+
+export type GetCalendarData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.
+         */
+        end: string;
+        /**
+         * Number of calendar days, including the selected end date.
+         */
+        days: '1' | '7' | '30';
+    };
+    url: '/api/v1/calendar';
+};
+
+export type GetCalendarErrors = {
+    /**
+     * Invalid query, future date, start before year 0001, or multiple session cookies (invalid_request).
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request body is larger than the limit.
+     */
+    413: Problem;
+    /**
+     * Stored data breaks an assumption or an unexpected failure occurred.
+     */
+    500: Problem;
+    /**
+     * The database is unavailable, the server is busy, or the request timed out.
+     */
+    503: Problem;
+};
+
+export type GetCalendarError = GetCalendarErrors[keyof GetCalendarErrors];
+
+export type GetCalendarResponses = {
+    /**
+     * Calendar observations, including empty days, and current vehicle status.
+     */
+    200: CalendarView;
+};
+
+export type GetCalendarResponse = GetCalendarResponses[keyof GetCalendarResponses];
 
 export type GetConsumptionData = {
     body?: never;
