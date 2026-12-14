@@ -17,7 +17,7 @@ import './chart.css';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import type { Gap, Point, Series } from 'telemetry-web-api-client';
+import type { CalendarKind, Gap, Point, Series } from 'telemetry-web-api-client';
 
 import {
   formatDateTimeNear,
@@ -47,6 +47,8 @@ const MARKER_LIMIT = 60;
 const MARGIN = { left: 44, right: 12, top: 10, bottom: 26 } as const;
 
 export type TimeSeriesChartProps = {
+  /** Visible day portions, on the same UTC scale as the observations. */
+  readonly activities?: readonly { kind: CalendarKind; from: string; to: string; label: string }[];
   readonly title: string;
   readonly subtitle: string;
   readonly series: Series;
@@ -272,6 +274,23 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
                 {fi.chartNoDataInRange}
               </text>
             ) : null}
+            {props.activities?.map(({ kind, from, to, label }) => {
+              const x = geometry.x.at(Date.parse(from));
+              const y = geometry.plot.top + geometry.plot.height - (kind === 'drive' ? 13 : kind === 'charge' ? 8 : 3);
+              return (
+                <line
+                  key={kind + from}
+                  className={`chart-activity ${kind}`}
+                  data-testid="chart-activity"
+                  x1={x}
+                  x2={geometry.x.at(Date.parse(to))}
+                  y1={y}
+                  y2={y}
+                >
+                  <title>{label}</title>
+                </line>
+              );
+            })}
             {geometry.areas.map((area) => (
               <rect
                 key={`gap${area.gap.from}${area.gap.to}${area.gap.kind}`}
@@ -379,6 +398,12 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
           <LegendSwatch kind="gap" />
           {fi.chartLegendGap}
         </li>
+        {Array.from(new Set(props.activities?.map((a) => a.kind))).map((kind) => (
+          <li key={kind}>
+            <span className={`activity-swatch ${kind}`} />
+            {fi.kind[kind]}
+          </li>
+        ))}
         {props.restarts === null ? null : (
           <li>
             <LegendSwatch kind="restart" />

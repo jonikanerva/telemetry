@@ -13,6 +13,7 @@ import { formatClock, formatDate, formatDayMonth, formatDateTime, formatNumber }
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import { DayView } from './DayView.js';
+import { Journal } from './Journal.js';
 import { DayRows } from './DayRows.js';
 import type { Selection } from './selection.js';
 import { CarPanel, Totals } from './Summary.js';
@@ -40,7 +41,7 @@ export function OverviewPage({ current, today }: SelectionProps) {
             <ul>
               {([1, 7, 30] as const).map((count) => (
                 <li key={count}>
-                  <Link to="/" search={{ end, days: count }} className="range-link">
+                  <Link to="/" search={{ ...current, days: count }} className="range-link">
                     {fi.calendarDays[count]}
                   </Link>
                 </li>
@@ -68,7 +69,7 @@ export function OverviewPage({ current, today }: SelectionProps) {
           title={state.kind === 'unavailable' ? fi.unavailableTitle : fi.staleUsableTitle}
         />
       ) : null}
-      {'view' in state ? <OverviewData view={state.view} /> : null}
+      {'view' in state ? <OverviewData view={state.view} current={current} /> : null}
     </section>
   );
 }
@@ -77,7 +78,7 @@ function DateSelector({ current, today }: SelectionProps) {
   const navigate = useNavigate({ from: '/' });
   const input = useRef<HTMLInputElement>(null);
   const choose = (end: string) => {
-    if (end !== '' && end <= today && end !== current.end) void navigate({ search: { end, days: current.days } });
+    if (end !== '' && end <= today && end !== current.end) void navigate({ search: { ...current, end } });
   };
   const step = (direction: number) => {
     const field = input.current;
@@ -123,7 +124,7 @@ function DateSelector({ current, today }: SelectionProps) {
   );
 }
 
-function OverviewData({ view }: { readonly view: CalendarView }) {
+function OverviewData({ view, current }: { readonly view: CalendarView; readonly current: Selection }) {
   const last = view.days.at(-1);
   const single = view.days.length === 1;
   const cut = view.journal.truncated || view.gaps.truncated || Object.values(view.signals).some((s) => s.truncated);
@@ -148,7 +149,12 @@ function OverviewData({ view }: { readonly view: CalendarView }) {
       ) : null}
       {!hasHistory(view) ? <div className="notice notice-info">{fi.emptyHistory}</div> : null}
       <Totals view={view} />
-      {single && last !== undefined ? <DayView view={view} day={last} /> : <DayRows view={view} />}
+      {single && last !== undefined ? (
+        <DayView view={view} day={last} kind={current.kind} />
+      ) : (
+        <DayRows view={view} current={current} />
+      )}
+      <Journal key={view.from + String(current.days)} view={view} current={current} />
     </>
   );
 }

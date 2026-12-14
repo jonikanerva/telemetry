@@ -5,6 +5,7 @@ import { DISPLAY_TIME_ZONE, formatClock, formatDayMonth } from '../format/format
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import { batteryRange, clockMinute, dayEvents, measured, partTime } from './view-state.js';
+import type { Selection } from './selection.js';
 import type { DayEvent } from './view-state.js';
 
 const weekday = new Intl.DateTimeFormat('fi-FI', { weekday: 'short', timeZone: DISPLAY_TIME_ZONE });
@@ -45,7 +46,7 @@ function Track({ day, events }: { readonly day: CalendarDay; readonly events: Da
   );
 }
 
-export function DayRows({ view }: { readonly view: CalendarView }) {
+export function DayRows({ view, current }: { readonly view: CalendarView; readonly current: Selection }) {
   return (
     <section className="events day-rows" aria-labelledby="period-events">
       <div className="period-heading">
@@ -77,7 +78,7 @@ export function DayRows({ view }: { readonly view: CalendarView }) {
             className="day-row day-link"
             key={day.date}
             to="/"
-            search={{ end: day.date, days: 1 }}
+            search={{ ...current, end: day.date, days: 1 }}
             data-day={day.date}
           >
             <span className="day-label">
