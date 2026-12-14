@@ -16,7 +16,8 @@
       "interval_seconds": 3600
     },
     "Gear": {
-      "interval_seconds": 1
+      "interval_seconds": 1,
+      "include_fields": ["Odometer", "EnergyRemaining", "Soc"]
     },
     "VehicleSpeed": {
       "interval_seconds": 2
@@ -29,7 +30,8 @@
       "interval_seconds": 30
     },
     "DetailedChargeState": {
-      "interval_seconds": 1
+      "interval_seconds": 1,
+      "include_fields": ["EnergyRemaining", "Soc"]
     },
     "FastChargerPresent": {
       "interval_seconds": 1
