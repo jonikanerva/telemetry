@@ -1,6 +1,9 @@
 //! Calendar days and observed samples for the dashboard. Rolling reports
 //! keep their fixed elapsed hours in `battery::Window`.
 
+mod summary;
+pub use summary::{Summary, summary};
+
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 
 use crate::battery::value::{Extracted, extract};

@@ -1,17 +1,30 @@
-// The start page `/`, a child of the protected layout. The battery view is
-// the start page: `/` opens `/battery` with the default range, without a
-// new history entry. The protected layout checks the session first, so a
-// request without a session opens the login page with `/` as the target.
+// Canonicalise the selection only after the parent has checked the session.
+// A reload and Back then restore the date even after local midnight.
 import { createRoute, redirect } from '@tanstack/react-router';
-
-import { DEFAULT_RANGE } from '../battery/range.js';
+import { OverviewPage } from '../overview/OverviewPage.js';
+import { validateSelection, todayInHelsinki } from '../overview/selection.js';
 import { protectedRoute } from './protected.js';
 
 export const indexRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/',
-  beforeLoad: () => {
-    // `throw: true` makes TanStack Router throw the redirect itself.
-    redirect({ to: '/battery', search: { range: DEFAULT_RANGE }, replace: true, throw: true });
+  validateSearch: validateSelection,
+  beforeLoad: ({ location }) => {
+    // Router merges the validated keys over the original search. Inspect
+    // the raw input so dropped values cannot survive that merge.
+    const search = validateSelection(location.search);
+    const today = todayInHelsinki(Date.now());
+    const end = search.end !== undefined && search.end <= today ? search.end : today;
+    const days = search.days ?? 7;
+    if (search.end !== end || search.days !== days || Object.keys(location.search).length !== 2) {
+      redirect({ to: '/', search: { end, days }, replace: true, throw: true });
+    }
+    return { current: { end, days }, today };
   },
+  component: Overview,
 });
+
+function Overview() {
+  const { current, today } = indexRoute.useRouteContext();
+  return <OverviewPage current={current} today={today} />;
+}

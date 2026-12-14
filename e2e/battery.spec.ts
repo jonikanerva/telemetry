@@ -38,8 +38,8 @@ function batteryRequests(page: Page): Request[] {
 test('data: status line, chart with a recorded loss and a restart, and the lists', async ({ page, baseURL }) => {
   const foreign = recordForeignRequests(page, baseURL ?? '');
   await setScenario(page, baseURL, 'data');
-  // The start page opens the battery view with the default range.
-  await page.goto('/');
+  // A direct battery link keeps its default range.
+  await page.goto('/battery');
   await expect(page).toHaveURL(/\/battery\?range=7d$/);
   const view = page.locator('section.battery');
   await expect(view).toHaveAttribute('data-state', 'data');

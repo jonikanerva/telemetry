@@ -119,3 +119,29 @@ fn a_cut_retains_the_newest_observations_and_reports_incomplete_history() {
     assert_eq!(soc.history.last(), soc.as_of.as_ref());
     assert_eq!(soc.as_of.unwrap().value, Some(0.0));
 }
+
+#[test]
+fn summary_uses_only_distinct_usable_samples_inside_the_selected_day() {
+    let day = period("2026-11-25", 1, NOW).unwrap();
+    let mut rows = vec![
+        number(day.from, 0.0),
+        number(day.from + SignedDuration::from_secs(30), 0.0),
+        number(day.to, 80.0),
+    ];
+    rows.extend(rows.clone().into_iter().map(|(_, row)| (ODOMETER, row)));
+    let signals = Signals::from_rows(&day, &rows);
+    let one = summary(
+        &signals,
+        &[],
+        day.from,
+        day.from + SignedDuration::from_secs(30),
+    );
+    assert_eq!(one.first_soc_percent, Some(0.0));
+    assert_eq!(one.last_soc_percent, None);
+    assert_eq!(one.odometer_change_km, None);
+    assert_eq!(one.drive_kwh, None);
+    assert_eq!(one.wh_per_km, None);
+    let two = summary(&signals, &[], day.from, day.to);
+    assert_eq!(two.last_soc_percent, Some(0.0));
+    assert_eq!(two.odometer_change_km, Some(0.0));
+}

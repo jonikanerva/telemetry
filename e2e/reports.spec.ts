@@ -16,13 +16,14 @@ test.beforeEach(async ({ page, request, baseURL }) => {
 test('keyboard order follows the header, range, refresh and chart', async ({ page }) => {
   await page.goto('/battery?range=30d');
   const nav = page.getByRole('navigation', { name: 'Näkymät' });
-  await expect(nav.getByRole('link')).toHaveText(['Akku', 'Kulutus']);
+  await expect(nav.getByRole('link')).toHaveText(['Yleiskatsaus', 'Akku', 'Kulutus']);
   await expect(nav.getByRole('link', { name: 'Akku' })).toHaveAttribute('aria-current', 'page');
   const range = page.getByRole('navigation', { name: 'Aikaväli' });
   await expect(range.getByRole('link', { name: '30 pv' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'Siirry sisältöön' }).focus();
   for (const control of [
     page.getByRole('button', { name: 'Kirjaudu ulos' }),
+    nav.getByRole('link', { name: 'Yleiskatsaus' }),
     nav.getByRole('link', { name: 'Akku' }),
     nav.getByRole('link', { name: 'Kulutus' }),
     ...(await range.getByRole('link').all()),
@@ -71,7 +72,7 @@ test.describe('phone', () => {
   });
 
   test('tap the range, both charts and navigation without page overflow', async ({ page, baseURL }) => {
-    await page.goto('/');
+    await page.goto('/battery?range=7d');
     const nav = page.getByRole('navigation', { name: 'Näkymät' });
     const soc = page.getByRole('figure', { name: 'Varaustaso' });
     const illustration = page.locator('.battery-overview img');

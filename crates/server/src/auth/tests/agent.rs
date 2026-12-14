@@ -636,8 +636,12 @@ async fn calendar_requires_a_session_even_with_a_valid_agent_token() {
         json!([{
             "date": "2026-03-29", "from": "2026-03-28T22:00:00Z",
             "to": "2026-03-29T21:00:00Z", "partial": false,
+            "totals": reply.body["totals"],
         }])
     );
+    assert_eq!(reply.body["totals"]["first_soc_percent"], 50.0);
+    assert!(reply.body["totals"]["last_soc_percent"].is_null());
+    assert!(reply.body["totals"]["driving_seconds"].is_null());
     let soc = &reply.body["signals"]["soc_percent"];
     assert_eq!(soc["history"], json!([soc["as_of"]]));
     assert_eq!(soc["as_of"]["value"], 50.0);

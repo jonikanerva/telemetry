@@ -29,6 +29,10 @@ export function RootLayout() {
         </div>
         {session === undefined ? null : (
           <nav className="app-nav" aria-label={fi.navLabel}>
+            <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className="app-nav-link">
+              <Icon name="overview" />
+              {fi.overview}
+            </Link>
             <Link
               to="/battery"
               search={{ range: DEFAULT_RANGE }}

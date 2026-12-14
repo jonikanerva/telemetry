@@ -6,8 +6,8 @@
 // - `/logout` (routes/logout.tsx): public; the page after a logout that
 //   the server did not confirm.
 // - `protected` (routes/protected.tsx): a pathless layout that checks the
-//   session. Its children: `/` (routes/index.tsx, a redirect to
-//   `/battery`), `/battery` (routes/battery.tsx, with battery/, chart/,
+//   session. Its children: `/` (routes/index.tsx, the calendar overview),
+//   `/battery` (routes/battery.tsx, with battery/, chart/,
 //   and format/), and `/consumption` (routes/consumption.tsx, with
 //   consumption/).
 import type { QueryClient } from '@tanstack/react-query';
