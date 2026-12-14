@@ -2254,9 +2254,13 @@ async fn a_loss_inside_a_summary_marks_it_after_500_older_losses() {
 }
 
 fn calendar_period(end: &str) -> telemetry_web_domain::calendar::Period {
+    journal_range(end, 1)
+}
+
+fn journal_range(end: &str, days: u8) -> telemetry_web_domain::calendar::Period {
     telemetry_web_server::calendar::Request {
         end: end.parse().unwrap(),
-        days: 1,
+        days,
         scenario: None,
     }
     .period(at(NOW))
@@ -2470,6 +2474,175 @@ async fn calendar_partitions_one_charge_at_local_midnight_and_preserves_the_whol
                 .drive
                 .distance_mi
                 .map(|mi| mi * telemetry_web_domain::consumption::MILE_IN_KM)
+        );
+    })
+    .await;
+}
+
+fn journal_gap(t: Timestamp) -> EventRow {
+    EventRow {
+        run_id: R1,
+        occurred_at: t,
+        kind: EventKind::ZmqShortfall,
+        reason: None,
+        dropped_count: Some(1),
+        first_received_at: Some(t),
+        last_received_at: Some(t),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journal_open_charge_yesterday_has_the_same_portion_and_loss_as_the_week() {
+    use telemetry_web_domain::charge::SessionEnd;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-11-26T21:40:00Z", 32, 4.0),
+            row(158, "2026-11-26T21:40:00Z", 5, 35.0),
+            row(158, "2026-11-26T21:59:30Z", 5, 38.0),
+        ],
+        events: vec![journal_gap(at("2026-11-26T22:05:00Z"))],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let day = read_calendar(&mut conn, calendar_period("2026-11-26"))
+            .await
+            .unwrap();
+        let week = read_calendar(&mut conn, journal_range("2026-11-27", 7))
+            .await
+            .unwrap();
+        let one = &day.journal.items[0];
+        let many = &week.journal.items[0];
+        assert_eq!(one.end, SessionEnd::InProgress);
+        assert_eq!(one.values.energy_change_kwh, None);
+        assert_eq!(one.portions[0].values.energy_change_kwh, Some(3.0));
+        assert_eq!(one.portions[0], many.portions[0]);
+        assert!(one.data_loss && many.data_loss);
+        assert_eq!(day.events.losses.items, []);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journal_history_limit_cannot_replace_the_start_with_a_stale_predecessor() {
+    use telemetry_web_domain::calendar::MAX_HISTORY;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let period = journal_range("2026-11-27", 30);
+    let midnight = period.from;
+    let mut rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            float(
+                Field::EnergyRemaining,
+                midnight - SignedDuration::from_secs(300),
+                50.0,
+            ),
+            float(
+                Field::EnergyRemaining,
+                midnight + SignedDuration::from_secs(60),
+                45.0,
+            ),
+            bare(179, midnight + SignedDuration::from_secs(300), 32).with_value(4.0),
+            bare(179, midnight + SignedDuration::from_secs(900), 32).with_value(5.0),
+            float(
+                Field::EnergyRemaining,
+                midnight + SignedDuration::from_secs(900),
+                47.0,
+            ),
+        ],
+        ..Rows::default()
+    };
+    let next = period.days[1].from;
+    rows.signals
+        .extend((0..i64::try_from(MAX_HISTORY).unwrap()).map(|i| {
+            float(
+                Field::EnergyRemaining,
+                next + SignedDuration::from_secs(i),
+                48.0,
+            )
+        }));
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let day = read_calendar(&mut conn, calendar_period("2026-10-29"))
+            .await
+            .unwrap();
+        let month = read_calendar(&mut conn, period).await.unwrap();
+        assert!(month.signals.energy_remaining_kwh.truncated);
+        assert_eq!(day.journal.items[0].values.energy_change_kwh, Some(2.0));
+        assert_eq!(month.journal.items[0].values.energy_change_kwh, Some(2.0));
+        assert_eq!(month.journal.items[0], day.journal.items[0]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journal_keeps_a_drive_separator_before_the_state_context() {
+    use telemetry_web_domain::journal::Kind;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-10-27T21:00:00Z", 32, 4.0),
+            row(10, "2026-10-27T21:20:00Z", 9, 5.0),
+            row(10, "2026-10-27T21:30:00Z", 9, 2.0),
+            row(179, "2026-11-27T06:00:00Z", 32, 3.0),
+            row(179, "2026-11-27T06:02:00Z", 32, 4.0),
+            row(179, "2026-11-27T06:10:00Z", 32, 5.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        for days in [1, 7] {
+            let view = read_calendar(&mut conn, journal_range("2026-11-27", days))
+                .await
+                .unwrap();
+            let charge = view
+                .journal
+                .items
+                .iter()
+                .find(|e| e.kind == Kind::Charge)
+                .unwrap();
+            assert_eq!(charge.start, at("2026-11-27T06:02:00Z"));
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn journal_context_loss_limit_cannot_hide_a_selected_loss_or_confirm_parking() {
+    use telemetry_web_domain::battery::gaps::MAX_GAPS;
+    use telemetry_web_domain::journal::Kind;
+    use telemetry_web_server::calendar::postgres::read_calendar;
+    let mut rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-11-26T21:00:00Z", 32, 4.0),
+            row(179, "2026-11-26T22:10:00Z", 32, 5.0),
+            row(10, "2026-11-26T22:55:00Z", 9, 5.0),
+            row(10, "2026-11-26T23:00:00Z", 9, 2.0),
+        ],
+        ..Rows::default()
+    };
+    rows.events.extend(
+        (0..i64::try_from(MAX_GAPS).unwrap())
+            .map(|i| journal_gap(at("2026-11-26T21:00:00Z") + SignedDuration::from_secs(i))),
+    );
+    rows.events.push(journal_gap(at("2026-11-26T22:15:00Z")));
+    rows.events.push(journal_gap(at("2026-11-26T22:56:00Z")));
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let view = read_calendar(&mut conn, calendar_period("2026-11-27"))
+            .await
+            .unwrap();
+        assert_eq!(view.events.losses.items.len(), 2);
+        assert!(view.journal.truncated);
+        assert!(!view.journal.items.iter().any(|e| e.kind == Kind::Parked));
+        assert!(
+            view.journal
+                .items
+                .iter()
+                .find(|e| e.kind == Kind::Drive)
+                .unwrap()
+                .data_loss
         );
     })
     .await;

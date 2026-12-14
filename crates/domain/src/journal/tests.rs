@@ -24,6 +24,7 @@ fn entries(
         charges,
         days.first().unwrap().0,
         days.last().unwrap().1,
+        days.last().unwrap().1,
     );
     timeline.entries(samples, gaps, days)
 }
@@ -231,4 +232,57 @@ fn top_ups_join_at_one_hour_but_disconnect_and_driving_split_them() {
     assert_eq!(charges[2].end, SessionEnd::InProgress);
     assert_eq!(charges[2].portions[0].to, at(4000));
     assert_eq!(charges[2].values.energy_change_kwh, None);
+}
+
+#[test]
+fn parking_shares_the_last_observation_before_midnight() {
+    let shifts = [(-4000, Moving), (-3600, Park), (3300, Moving), (3500, Park)];
+    let values = [
+        (-3600, Energy, 50.0),
+        (-60, Energy, 49.0),
+        (60, Energy, 48.0),
+        (3300, Energy, 47.0),
+    ];
+    let events = history(&shifts, &[], &values, &[], &[(-3600, 0), (0, 3300)]);
+    let parked = &events[0];
+    assert_eq!(parked.kind, Kind::Parked);
+    assert_eq!(parked.values.energy_change_kwh, Some(-3.0));
+    assert_eq!(parked.portions[0].values.energy_change_kwh, Some(-1.0));
+    assert_eq!(parked.portions[1].values.energy_change_kwh, Some(-2.0));
+    let missing = history(&shifts, &[], &values[2..], &[], &[(0, 3300)]);
+    assert_eq!(missing[0].portions[0].values.energy_change_kwh, None);
+}
+
+#[test]
+fn the_value_cut_only_invalidates_measurements_that_need_the_missing_prefix() {
+    let shifts = gear_input(
+        Some(Park),
+        vec![
+            (at(5040), Park),
+            (at(5000), Moving),
+            (at(60), Park),
+            (at(10), Moving),
+        ],
+        10,
+    );
+    let mut timeline = Timeline::new(
+        &shifts,
+        &charge_input(None, vec![], 1),
+        at(0),
+        at(6000),
+        at(6000),
+    );
+    timeline.limit_values(at(20));
+    let samples = Samples::new(&[(30, 10.0), (59, 9.0), (5000, 8.0), (5040, 7.0)].map(
+        |(s, value)| DriveSample {
+            field: Energy,
+            at: at(s),
+            value,
+        },
+    ));
+    let entries = timeline.entries(&samples, &[], &[(at(0), at(6000))]);
+    assert!(timeline.truncated);
+    assert_eq!(entries[0].values.energy_change_kwh, None);
+    assert_eq!(entries[0].portions[0].values.energy_change_kwh, None);
+    assert_eq!(entries[2].values.energy_change_kwh, Some(-1.0));
 }

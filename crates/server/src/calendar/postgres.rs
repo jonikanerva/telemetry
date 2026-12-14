@@ -7,6 +7,7 @@ use jiff_sqlx::ToSqlx;
 use sqlx::{Connection, PgConnection};
 use telemetry_web_domain::battery::{RawValue, RowTimes, SignalRow, VehicleCount};
 use telemetry_web_domain::calendar::{FIELDS, MAX_HISTORY, Period, Signals};
+use telemetry_web_domain::charge::gear_from;
 
 use super::{CalendarFuture, CalendarSource, Request, Rows, journal};
 use crate::battery::postgres::{
@@ -49,42 +50,50 @@ pub async fn read_calendar(conn: &mut PgConnection, period: Period) -> Result<Ro
     let events = read_events(&mut tx, period.from, period.to).await?;
     let (from, to) = journal::context(&period);
     let charges = read_charges(&mut tx, vehicle_id, from, to).await?;
-    let gears = read_gears(&mut tx, vehicle_id, from, to).await?;
-    let mut timeline = Timeline::new(&gears, &charges, period.from, period.to);
-    let mut losses = None;
-    if let Some((start, end)) = timeline.sample_window(period.to) {
-        // The calendar already holds the in-range samples. Query only the
-        // missing edges for lookback and for events crossing midnight.
+    let gears = read_gears(&mut tx, vehicle_id, gear_from(charges.before, from), to).await?;
+    let mut timeline = Timeline::new(&gears, &charges, period.from, period.to, to);
+    let context = if let Some((start, end)) = journal::extended_window(&timeline, &period) {
+        Some(read_events(&mut tx, start, end).await?)
+    } else {
+        None
+    };
+    if let Some((start, end)) = timeline.sample_window() {
         let tick = SignedDuration::from_micros(1);
-        let mut edges = Vec::new();
-        if start < period.from {
-            edges.push((start, period.from - tick));
+        let last = end.min(period.now - tick);
+        let mut windows = Vec::new();
+        if signals.odometer_km.truncated
+            || signals.energy_remaining_kwh.truncated
+            || signals.soc_percent.truncated
+            || signals.outside_temp_c.truncated
+        {
+            // A field with a cut can no longer join safely to a pre-range
+            // reading. Recover the event values in one bounded, continuous read.
+            values.clear();
+            windows.push((start, last));
+        } else {
+            // Reuse the calendar samples and read only the missing edges.
+            if start < period.from {
+                windows.push((start, period.from - tick));
+            }
+            if last >= period.to {
+                windows.push((period.to, last));
+            }
         }
-        if end >= period.to && period.to < period.now {
-            edges.push((period.to, end.min(period.now - tick)));
-        }
-        if !edges.is_empty() {
-            let extra = read_samples(
-                &mut tx,
-                vehicle_id,
-                &edges,
-                &ValueField::ALL,
-                MAX_DRIVE_SAMPLES,
-            )
-            .await?;
-            values.extend(extra.samples);
-            timeline.truncated |= extra.cut_at.is_some();
-            losses = Some(read_events(&mut tx, start, (end + tick).min(period.now)).await?);
+        let extra = read_samples(
+            &mut tx,
+            vehicle_id,
+            &windows,
+            &ValueField::ALL,
+            MAX_DRIVE_SAMPLES,
+        )
+        .await?;
+        values.extend(extra.samples);
+        if let Some(cut) = extra.cut_at {
+            timeline.limit_values(cut);
         }
     }
     commit(tx).await?;
-    let journal = journal::derive(
-        &period,
-        &timeline,
-        &values,
-        losses.as_ref().unwrap_or(&events),
-        &signals,
-    )?;
+    let journal = journal::derive(&period, &timeline, &values, &events, context.as_ref())?;
     Ok(Rows {
         period,
         signals,

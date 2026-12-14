@@ -141,7 +141,9 @@ fn readings(
         };
     };
     let inside = samples.between(field, from, to);
-    let start = if activity.kind == Kind::Parked || field == ValueField::OutsideTemp {
+    let start = if from == activity.start
+        && (activity.kind == Kind::Parked || field == ValueField::OutsideTemp)
+    {
         inside.first().map(observed)
     } else if activity.kind == Kind::Drive
         && from == activity.start
@@ -186,6 +188,9 @@ fn measurements(
 #[derive(Debug)]
 pub struct Timeline {
     activities: Vec<Activity>,
+    /// Observation cut of the state read, not the selected date boundary.
+    observed_to: Timestamp,
+    value_cut: Option<Timestamp>,
     pub truncated: bool,
 }
 
@@ -193,7 +198,13 @@ impl Timeline {
     /// Select overlapping events exactly once. An unknown end cannot
     /// start a parked period. There is no inferred leading or trailing stay.
     #[must_use]
-    pub fn new(gears: &GearInput, charges: &ChargeInput, from: Timestamp, to: Timestamp) -> Self {
+    pub fn new(
+        gears: &GearInput,
+        charges: &ChargeInput,
+        from: Timestamp,
+        to: Timestamp,
+        observed_to: Timestamp,
+    ) -> Self {
         let mut selected = Vec::new();
         let mut previous_end = None;
         for activity in activities(gears, charges) {
@@ -213,25 +224,34 @@ impl Timeline {
                 break;
             }
             previous_end = activity.finish();
-            if activity.extent(to) > from {
+            if activity.extent(observed_to) > from {
                 selected.push(activity);
             }
         }
         Self {
             activities: selected,
+            observed_to,
+            value_cut: None,
             truncated: gears.truncated || charges.truncated,
         }
+    }
+
+    /// The bounded value read retains the newest rows. A change that
+    /// might depend on a missing predecessor must remain unknown.
+    pub fn limit_values(&mut self, cut: Timestamp) {
+        self.value_cut = Some(cut);
+        self.truncated = true;
     }
 
     /// Inclusive value window for the selected activities, including
     /// the pre-start reading used by the drive and charge rules.
     #[must_use]
-    pub fn sample_window(&self, to: Timestamp) -> Option<(Timestamp, Timestamp)> {
+    pub fn sample_window(&self) -> Option<(Timestamp, Timestamp)> {
         let start = self.activities.first()?.start;
         let end = self
             .activities
             .iter()
-            .map(|activity| activity.extent(to))
+            .map(|activity| activity.extent(self.observed_to))
             .max()?;
         Some((lookback_start(start), end))
     }
@@ -245,13 +265,17 @@ impl Timeline {
         gaps: &[Gap],
         days: &[(Timestamp, Timestamp)],
     ) -> Vec<Entry> {
-        let Some(&(_, until)) = days.last() else {
-            return Vec::new();
-        };
         self.activities
             .iter()
             .filter_map(|activity| {
-                let item = entry(*activity, samples, gaps, days, until)?;
+                let item = entry(
+                    *activity,
+                    samples,
+                    gaps,
+                    days,
+                    self.observed_to,
+                    self.value_cut,
+                )?;
                 (item.kind != Kind::Parked || !item.data_loss).then_some(item)
             })
             .collect()
@@ -264,7 +288,15 @@ fn entry(
     gaps: &[Gap],
     days: &[(Timestamp, Timestamp)],
     until: Timestamp,
+    cut: Option<Timestamp>,
 ) -> Option<Entry> {
+    let measured = |from, to| {
+        if cut.is_some_and(|at| lookback_start(from) <= at) {
+            Measurements::default()
+        } else {
+            measurements(samples, activity, from, to)
+        }
+    };
     let end = activity.extent(until);
     let mut portions = Vec::new();
     for &(day_start, day_end) in days {
@@ -277,7 +309,7 @@ fn entry(
         portions.push(Portion {
             from,
             to,
-            values: measurements(samples, activity, from, measured_end),
+            values: measured(from, measured_end),
         });
     }
     if portions.is_empty() {
@@ -292,7 +324,7 @@ fn entry(
         start: activity.start,
         end: activity.end,
         data_loss: meets_loss(period, until, gaps),
-        values: measurements(samples, activity, activity.start, activity.finish()),
+        values: measured(activity.start, activity.finish()),
         portions,
     })
 }
