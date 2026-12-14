@@ -78,7 +78,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
   const [width, setWidth] = useState(0);
   // The selection is the time of a point, so a new series drops it.
   const [selectedAt, setSelectedAt] = useState<string | null>(null);
-  const pointerKind = useRef<string>('mouse');
+  const drag = useRef<{ id: number; previous: string | null } | null>(null);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -183,17 +183,30 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
             role="img"
             aria-label={title}
             onPointerDown={(event) => {
-              pointerKind.current = event.pointerType;
-              selectAt(event);
+              if (event.isPrimary && event.pointerType !== 'mouse') {
+                drag.current = { id: event.pointerId, previous: selectedAt };
+              }
             }}
             onPointerMove={(event) => {
-              pointerKind.current = event.pointerType;
-              if (event.pointerType === 'mouse' || event.buttons !== 0) {
+              if (event.pointerType === 'mouse' || drag.current?.id === event.pointerId) {
                 selectAt(event);
               }
             }}
-            onPointerLeave={() => {
-              if (pointerKind.current === 'mouse') {
+            onPointerUp={(event) => {
+              if (event.pointerType === 'mouse' || drag.current?.id === event.pointerId) {
+                drag.current = null;
+                selectAt(event);
+              }
+            }}
+            onPointerCancel={(event) => {
+              // A vertical pan cancels the tentative horizontal inspection.
+              if (drag.current?.id === event.pointerId) {
+                setSelectedAt(drag.current.previous);
+                drag.current = null;
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === 'mouse') {
                 setSelected(-1);
               }
             }}

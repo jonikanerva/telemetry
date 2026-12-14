@@ -50,12 +50,19 @@ const TEXT_PAIRS: [string, string][] = [
   ['color-notice-text', 'color-notice-bg'],
   ['color-error-text', 'color-error-bg'],
   ['color-info-text', 'color-info-bg'],
+  ['color-link', 'color-surface'],
+  ['color-gap-hatch', 'color-surface'],
+  ['color-gap-hatch', 'color-bg'],
   ['color-warning-text', 'color-warning-bg'],
   ['color-button-text', 'color-button-bg'],
   ['color-chart-axis-text', 'color-bg'],
+  ['color-chart-axis-text', 'color-surface'],
 ];
 
 const GRAPHIC_PAIRS: [string, string][] = [
+  ['color-chart-primary', 'color-surface'],
+  ['color-chart-secondary', 'color-surface'],
+  ['color-focus', 'color-surface'],
   ['color-chart-primary', 'color-bg'],
   ['color-chart-secondary', 'color-bg'],
   ['color-chart-primary', 'color-gap-fill'],

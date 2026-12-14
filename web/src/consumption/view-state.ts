@@ -115,20 +115,27 @@ export function driveCells(drive: Drive, generatedAtMs: number): string[] {
   ];
 }
 
-/** The sentences of the totals of the range. */
+/** These totals cover only ended drives with a consumption value. */
+export function consumptionMetrics({ totals }: ConsumptionView) {
+  if (totals.consumption === null) {
+    return [];
+  }
+  return [
+    { label: fi.averageConsumption, value: valueText(totals.consumption, 0), unit: 'Wh/km' },
+    { label: fi.includedDistance, value: valueText(km(totals.distance), 1), unit: 'km' },
+    { label: fi.energyUsed, value: valueText(totals.energy_used, 1), unit: 'kWh' },
+    {
+      label: fi.includedDrives,
+      value: String(totals.drives - totals.drives_without_consumption),
+      unit: `/ ${String(totals.drives)}`,
+    },
+  ];
+}
+
+/** The coverage notes accompanying the totals. */
 export function totalsText(view: ConsumptionView): string[] {
   const totals = view.totals;
   const sentences: string[] = [];
-  if (totals.consumption !== null) {
-    sentences.push(
-      fi.totalsLine(
-        totals.drives - totals.drives_without_consumption,
-        valueText(km(totals.distance), 1),
-        valueText(totals.energy_used, 1),
-        valueText(totals.consumption, 0),
-      ),
-    );
-  }
   if (totals.drives_without_consumption > 0) {
     sentences.push(fi.totalsUnknown(totals.drives_without_consumption));
   }

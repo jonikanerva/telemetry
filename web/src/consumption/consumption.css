@@ -1,19 +1,74 @@
-/* The consumption view (ConsumptionPage.tsx). The head, the notices, and
-   the range selector use the classes of battery.css. */
-.consumption-totals p {
-  margin: 0 0 var(--space-1);
+.consumption-totals,
+.losses {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
 }
 
-.consumption-totals p:first-child {
-  font-size: 1.125rem;
+.losses {
+  margin-top: -0.625rem;
+  color: var(--color-gap-hatch);
+  font-weight: 550;
+}
+
+.consumption-totals p {
+  margin: 0;
+}
+.consumption-totals p + p {
+  margin-top: var(--space-1);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.metrics > div + div {
+  padding-left: var(--panel-padding);
+  border-left: 1px solid var(--color-border-subtle);
+}
+
+.metrics dd {
+  margin: 0;
+  font-size: clamp(1.375rem, 3.7vw, 2.125rem);
   font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: -0.045em;
+}
+
+.metrics > div:first-child dd {
+  color: var(--color-link);
+}
+
+.metrics dd span {
+  font-size: 0.55em;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.consumption-totals .metrics + p {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-3);
+}
+
+.drives td:first-child {
+  min-width: 10.5rem;
 }
 
 .consumption-table-title {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: 1.0625rem;
+  margin-bottom: var(--space-3);
 }
 
-.consumption .table-scroll td {
-  font-variant-numeric: tabular-nums;
+@media (max-width: 40rem) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-3);
+  }
+  .metrics > div:nth-child(odd) {
+    border: none;
+    padding: 0;
+  }
 }

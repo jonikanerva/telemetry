@@ -2,6 +2,7 @@
 // this object and contain no literal user-visible strings. A text with a
 // value is a function of that value.
 export const fi = {
+  model: 'Model Y',
   appName: 'Telemetria',
   skipToContent: 'Siirry sisältöön',
   footerTimeZone: 'Ajat ovat Suomen aikaa (Europe/Helsinki).',
@@ -42,6 +43,9 @@ export const fi = {
   navConsumption: 'Kulutus',
 
   // The battery view (battery/).
+  energyRemaining: 'Akussa',
+  nominalCapacity: 'Nimelliskapasiteetti',
+  newerUnusable: 'Uudempi mittaus ei kelpaa.',
   batteryTitle: 'Akku',
   batteryLoading: 'Haetaan akun tietoja…',
   refreshing: 'Päivitetään…',
@@ -137,6 +141,10 @@ export const fi = {
   staleUsableTitle: 'Päivitys epäonnistui',
 
   // The consumption view (consumption/).
+  averageConsumption: 'Keskikulutus',
+  includedDistance: 'Matka laskennassa',
+  energyUsed: 'Akusta',
+  includedDrives: 'Ajoja mukana',
   consumptionTitle: 'Kulutus',
   consumptionLoading: 'Haetaan ajoja…',
   noDrivesTitle: 'Ei ajoja valitulla aikavälillä.',
@@ -145,8 +153,6 @@ export const fi = {
   driveOngoing: 'käynnissä',
   drivesTitle: 'Ajot',
   driveColumns: ['Alkoi', 'Kesto', 'Matka (km)', 'Energia (kWh)', 'Wh/km', 'Ulkolämpö (°C)', 'Keskinopeus (km/h)'],
-  totalsLine: (drives: number, km: string, kwh: string, whPerKm: string) =>
-    `${String(drives)} ${drives === 1 ? 'ajo' : 'ajoa'}: ${km} km, ${kwh} kWh, ${whPerKm} Wh/km.`,
   totalsUnknown: (count: number) =>
     count === 1
       ? '1 ajolla ei ole kulutusarvoa (matka tai energia puuttuu, tai matka on alle 1 km), eikä se ole mukana summissa.'
@@ -163,7 +169,7 @@ export const fi = {
   scatterTempAxis: 'Ulkolämpötila, °C',
   scatterSpeedTitle: 'Kulutus ja keskinopeus',
   scatterSpeedAxis: 'Keskinopeus, km/h',
-  scatterCursorHint: 'Valitse ajo osoittimella tai nuolinäppäimillä.',
+  scatterCursorHint: 'Valitse ajo osoittimella, kosketuksella tai nuolinäppäimillä.',
   scatterEmpty: 'Ei ajoja, joilla on tämä tieto.',
   scatterDataLoss: (count: number) =>
     count === 1

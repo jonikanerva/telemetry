@@ -16,14 +16,15 @@
 .chart-subtitle {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
-/* The readout has a fixed height, so a selection moves no content. */
+/* Reserve room for a two-line selection. */
 .chart-readout {
   margin: var(--space-1) 0;
-  min-height: 2.75rem;
-  font-size: 0.875rem;
+  min-height: 2.375rem;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -68,6 +69,7 @@
   display: block;
   overflow: visible;
   /* A horizontal drag moves the cursor; a vertical drag scrolls the page. */
+  cursor: crosshair;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -87,7 +89,7 @@
 
 .chart-empty-text {
   fill: var(--color-text-muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-family: var(--font-body);
 }
 
@@ -115,12 +117,25 @@
 }
 
 .chart-focus-dot {
-  stroke: var(--color-bg);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.scatter-loss {
+  fill: var(--color-surface);
+  stroke: var(--color-gap-hatch);
+  stroke-width: 3;
+}
+
+.scatter-focus {
+  fill: none;
+  pointer-events: none;
+  stroke: var(--color-chart-crosshair);
   stroke-width: 2;
 }
 
 .chart-restart {
-  stroke: var(--color-chart-crosshair);
+  stroke: var(--color-chart-secondary);
   stroke-width: 2;
 }
 
@@ -167,12 +182,25 @@
 }
 
 .chart-summary {
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: 0.75rem;
   margin-top: var(--space-2);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .chart-summary p {
   margin: 0;
+}
+
+.chart-frame-scatter + .chart-summary p + p::before {
+  content: '';
+  display: inline-block;
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border: 2px solid var(--color-gap-hatch);
+  border-radius: 50%;
+  margin-right: var(--space-1);
 }
 
 .chart-table {
@@ -180,8 +208,9 @@
 }
 
 .chart-table summary {
-  display: inline-flex;
-  align-items: center;
+  width: fit-content;
+  padding-block: 0.75rem;
+  font-weight: 550;
   min-height: var(--target-min);
   color: var(--color-link);
   cursor: pointer;
@@ -197,24 +226,29 @@
 .table-scroll table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
 .table-scroll th,
 .table-scroll td {
-  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+  padding: 0.625rem var(--space-3) 0.625rem var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .table-scroll th {
   position: sticky;
   top: 0;
   background: var(--color-bg);
+  white-space: nowrap;
   color: var(--color-text-muted);
   font-weight: 600;
+}
+
+.table-scroll tbody tr:hover {
+  background: var(--color-bg);
 }
 
 .table-break td {

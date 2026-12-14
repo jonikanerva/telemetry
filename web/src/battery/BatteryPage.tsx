@@ -10,9 +10,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { BatteryView, RangeKey } from 'telemetry-web-api-client';
 
 import { fi } from '../i18n/fi.js';
+import { ReportHeader } from '../shell/ReportHeader.js';
 import { batteryQuery } from './battery-query.js';
 import { DataBody, LoadingBody } from './BatteryBody.js';
-import { RangeSelector } from './RangeSelector.js';
 import { refreshStatus, toBatteryViewState } from './view-state.js';
 import type { BatteryViewState, FailureReason } from './view-state.js';
 
@@ -22,75 +22,51 @@ export function BatteryPage({ range }: { readonly range: RangeKey }) {
 
   return (
     <section className="battery" aria-labelledby="battery-title" data-state={state.kind}>
-      <div className="battery-head">
-        <h1 id="battery-title">{fi.batteryTitle}</h1>
-        <div className="battery-refresh">
-          {/* The one live region of the view: the outcome of each fetch (view-state.ts). */}
-          <p className="battery-fetched" role="status" data-testid="fetched-at">
-            {refreshStatus(state, query.isFetching)}
-          </p>
-          {/* `aria-disabled`, not `disabled`: a disabled button loses the
-              focus (WebKit moves it to the body), and the outcome would then
-              reach a keyboard user without the focus on the control. */}
-          <button
-            type="button"
-            className="battery-refresh-button"
-            aria-disabled={query.isFetching ? true : undefined}
-            onClick={() => {
-              if (query.isFetching) {
-                return;
-              }
-              void query.refetch();
-            }}
-          >
-            {fi.refresh}
-          </button>
-        </div>
-      </div>
-      <StateBody state={state} range={range} />
+      <ReportHeader
+        page="battery"
+        range={range}
+        status={refreshStatus(state, query.isFetching)}
+        fetching={query.isFetching}
+        refresh={() => {
+          void query.refetch();
+        }}
+      />
+      <StateBody state={state} />
     </section>
   );
 }
 
-function StateBody({ state, range }: { readonly state: BatteryViewState; readonly range: RangeKey }) {
+function StateBody({ state }: { readonly state: BatteryViewState }) {
   switch (state.kind) {
     case 'loading':
-      return <LoadingBody range={range} />;
+      return <LoadingBody />;
     case 'unavailable':
-      return (
-        <>
-          <FailureNotice reason={state.reason} title={fi.unavailableTitle} />
-          <RangeSelector current={range} />
-        </>
-      );
+      return <FailureNotice reason={state.reason} title={fi.unavailableTitle} />;
     case 'stale_usable':
       return (
         <>
           <FailureNotice reason={state.reason} title={fi.staleUsableTitle} />
-          <ViewBody view={state.view} range={range} />
+          <ViewBody view={state.view} />
         </>
       );
     case 'no_data_yet':
     case 'data':
-      return <ViewBody view={state.view} range={range} />;
+      return <ViewBody view={state.view} />;
     default:
       return null;
   }
 }
 
-function ViewBody({ view, range }: { readonly view: BatteryView; readonly range: RangeKey }) {
+function ViewBody({ view }: { readonly view: BatteryView }) {
   if (view.state === 'no_data_yet') {
     return (
-      <>
-        <div className="notice notice-info" data-testid="no-data-yet">
-          <p className="notice-title">{fi.noDataYetTitle}</p>
-          <p>{fi.noDataYetBody}</p>
-        </div>
-        <RangeSelector current={range} />
-      </>
+      <div className="notice notice-info" data-testid="no-data-yet">
+        <p className="notice-title">{fi.noDataYetTitle}</p>
+        <p>{fi.noDataYetBody}</p>
+      </div>
     );
   }
-  return <DataBody view={view} range={range} />;
+  return <DataBody view={view} />;
 }
 
 // Not a live region: the status line above announces the outcome

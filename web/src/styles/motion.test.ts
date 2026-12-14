@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import appCss from './app.css?raw';
 import tokensCss from './tokens.css?raw';
 import batteryCss from '../battery/battery.css?raw';
+import consumptionCss from '../consumption/consumption.css?raw';
 import chartCss from '../chart/chart.css?raw';
 
 describe('motion', () => {
@@ -15,6 +16,7 @@ describe('motion', () => {
     ['app.css', appCss],
     ['tokens.css', tokensCss],
     ['battery.css', batteryCss],
+    ['consumption.css', consumptionCss],
     ['chart.css', chartCss],
   ])('%s defines no animation and no transition', (_name, css) => {
     expect(css.length).toBeGreaterThan(0);

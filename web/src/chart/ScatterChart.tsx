@@ -22,6 +22,7 @@ export type ScatterPoint = {
   readonly y: number;
   /** The readout of the point, for the cursor and the screen reader. */
   readonly label: string;
+  readonly marked: boolean;
 };
 
 export type ScatterChartProps = {
@@ -108,7 +109,30 @@ export function ScatterChart({ title, xLabel, yLabel, points, summary }: Scatter
       </p>
       <div className="chart-frame chart-frame-scatter" ref={frameRef}>
         {geometry === null ? null : (
-          <svg className="chart-svg" width={width} height={HEIGHT} role="img" aria-label={title}>
+          <svg
+            className="chart-svg"
+            width={width}
+            height={HEIGHT}
+            role="img"
+            aria-label={title}
+            onClick={(event) => {
+              // Select the nearest drive without requiring a precise tap on a small dot.
+              const rect = event.currentTarget.getBoundingClientRect();
+              let distance = Infinity;
+              let nearest = null;
+              for (const point of ordered) {
+                const d = Math.hypot(
+                  event.clientX - rect.left - geometry.x.at(point.x),
+                  event.clientY - rect.top - geometry.y.at(point.y),
+                );
+                if (d < distance) {
+                  distance = d;
+                  nearest = point.id;
+                }
+              }
+              setSelectedId(nearest);
+            }}
+          >
             {(empty ? [] : geometry.yTicks).map((value) => (
               <g key={`y${String(value)}`}>
                 <line
@@ -163,25 +187,22 @@ export function ScatterChart({ title, xLabel, yLabel, points, summary }: Scatter
             {ordered.map((point) => (
               <circle
                 key={point.id}
-                className="chart-marker chart-marker-primary"
+                className={point.marked ? 'scatter-loss' : 'chart-marker-primary'}
                 data-testid="scatter-point"
                 cx={geometry.x.at(point.x)}
                 cy={geometry.y.at(point.y)}
-                r={4}
-                onPointerEnter={() => {
-                  setSelectedId(point.id);
+                r={5}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse' && event.buttons === 0) {
+                    setSelectedId(point.id);
+                  }
                 }}
               >
                 <title>{point.label}</title>
               </circle>
             ))}
             {selected === undefined ? null : (
-              <circle
-                className="chart-focus-dot chart-marker-primary"
-                cx={geometry.x.at(selected.x)}
-                cy={geometry.y.at(selected.y)}
-                r={7}
-              />
+              <circle className="scatter-focus" cx={geometry.x.at(selected.x)} cy={geometry.y.at(selected.y)} r={10} />
             )}
           </svg>
         )}

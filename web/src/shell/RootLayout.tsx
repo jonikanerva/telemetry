@@ -7,6 +7,7 @@ import { LogoutButton } from '../auth/LogoutButton.js';
 import { useSession } from '../auth/session-snapshot.js';
 import { DEFAULT_RANGE } from '../battery/range.js';
 import { fi } from '../i18n/fi.js';
+import { Icon } from './Icon.js';
 import { ReloadBanner } from './ReloadBanner.js';
 
 export function RootLayout() {
@@ -18,7 +19,14 @@ export function RootLayout() {
         {fi.skipToContent}
       </a>
       <header className="app-header">
-        <span className="app-name">{fi.appName}</span>
+        <div className="app-bar">
+          <span className="app-name">
+            <Icon name="pulse" />
+            {fi.appName}
+            {session === undefined ? null : <span className="vehicle-name">{fi.model}</span>}
+          </span>
+          {session === undefined ? null : <LogoutButton />}
+        </div>
         {session === undefined ? null : (
           <nav className="app-nav" aria-label={fi.navLabel}>
             <Link
@@ -27,6 +35,7 @@ export function RootLayout() {
               activeOptions={{ includeSearch: false }}
               className="app-nav-link"
             >
+              <Icon name="battery" />
               {fi.navBattery}
             </Link>
             <Link
@@ -35,11 +44,11 @@ export function RootLayout() {
               activeOptions={{ includeSearch: false }}
               className="app-nav-link"
             >
+              <Icon name="consumption" />
               {fi.navConsumption}
             </Link>
           </nav>
         )}
-        {session === undefined ? null : <LogoutButton />}
       </header>
       <ReloadBanner />
       <main id="main" className="app-main" tabIndex={-1}>

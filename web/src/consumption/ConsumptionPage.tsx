@@ -9,15 +9,16 @@ import { useQuery } from '@tanstack/react-query';
 import type { ConsumptionView, Drive, RangeKey } from 'telemetry-web-api-client';
 
 import { FailureNotice } from '../battery/BatteryPage.js';
-import { RangeSelector } from '../battery/RangeSelector.js';
 import { ScatterChart } from '../chart/ScatterChart.js';
 import type { ScatterPoint } from '../chart/ScatterChart.js';
 import { formatDateTimeNear, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
+import { ReportHeader } from '../shell/ReportHeader.js';
 import { consumptionQuery } from './consumption-query.js';
 import {
   consumptionStatusLine,
   lossesLine,
+  consumptionMetrics,
   noDrivesText,
   scatterSummary,
   driveCells,
@@ -33,27 +34,15 @@ export function ConsumptionPage({ range }: { readonly range: RangeKey }) {
   const state = toConsumptionViewState(query);
   return (
     <section className="battery consumption" aria-labelledby="consumption-title" data-state={state.kind}>
-      <div className="battery-head">
-        <h1 id="consumption-title">{fi.consumptionTitle}</h1>
-        <div className="battery-refresh">
-          <p className="battery-fetched" role="status" data-testid="fetched-at">
-            {refreshStatus(state, query.isFetching)}
-          </p>
-          <button
-            type="button"
-            className="battery-refresh-button"
-            aria-disabled={query.isFetching ? true : undefined}
-            onClick={() => {
-              if (!query.isFetching) {
-                void query.refetch();
-              }
-            }}
-          >
-            {fi.refresh}
-          </button>
-        </div>
-      </div>
-      <RangeSelector current={range} to="/consumption" />
+      <ReportHeader
+        page="consumption"
+        range={range}
+        status={refreshStatus(state, query.isFetching)}
+        fetching={query.isFetching}
+        refresh={() => {
+          void query.refetch();
+        }}
+      />
       <StateBody state={state} />
     </section>
   );
@@ -99,12 +88,14 @@ function StatusLine({ view }: { readonly view: ConsumptionView }) {
       <p className="status-line" data-testid="status-line" data-freshness={view.status?.freshness ?? 'none'}>
         {consumptionStatusLine(view)}
       </p>
-      {losses === null ? null : <p data-testid="losses-line">{losses}</p>}
+      {losses === null ? null : (
+        <p className="losses" data-testid="losses-line">
+          {losses}
+        </p>
+      )}
     </>
   );
 }
-
-type MarkedPoint = ScatterPoint & { readonly marked: boolean };
 
 function DataBody({ view }: { readonly view: ConsumptionView }) {
   const generatedAtMs = Date.parse(view.generated_at);
@@ -113,8 +104,8 @@ function DataBody({ view }: { readonly view: ConsumptionView }) {
     const text = `${formatDateTimeNear(Date.parse(drive.start), generatedAtMs)}: ${formatNumber(wh, 0)} Wh/km, ${other}`;
     return drive.data_loss ? `${text} (${fi.driveDataLoss})` : text;
   };
-  const byTemp: MarkedPoint[] = [];
-  const bySpeed: MarkedPoint[] = [];
+  const byTemp: ScatterPoint[] = [];
+  const bySpeed: ScatterPoint[] = [];
   for (const drive of view.drives) {
     if (drive.consumption === null) {
       continue;
@@ -138,11 +129,24 @@ function DataBody({ view }: { readonly view: ConsumptionView }) {
       });
     }
   }
-  const ended = view.drives.filter((drive) => drive.end !== null).length;
+  const metrics = consumptionMetrics(view);
+  const ended = view.totals.drives;
   return (
     <div className="consumption-body" data-testid="consumption-data" data-partial={hasUnknownValues(view)}>
       <StatusLine view={view} />
       <div className="consumption-totals" data-testid="totals">
+        {metrics.length === 0 ? null : (
+          <dl className="metrics">
+            {metrics.map(({ label, value, unit }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {value} <span>{unit}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {totalsText(view).map((sentence) => (
           <p key={sentence}>{sentence}</p>
         ))}
@@ -163,29 +167,31 @@ function DataBody({ view }: { readonly view: ConsumptionView }) {
           summary={scatterSummary(bySpeed.length, ended, bySpeed.filter((p) => p.marked).length)}
         />
       </div>
-      <h2 className="consumption-table-title">{fi.drivesTitle}</h2>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label={fi.drivesTitle}>
-        <table data-testid="drives-table">
-          <thead>
-            <tr>
-              {fi.driveColumns.map((column) => (
-                <th key={column} scope="col">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {view.drives.map((drive) => (
-              <tr key={drive.start}>
-                {driveCells(drive, generatedAtMs).map((cell, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- the columns have a fixed order.
-                  <td key={index}>{cell}</td>
+      <div className="drives">
+        <h2 className="consumption-table-title">{fi.drivesTitle}</h2>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label={fi.drivesTitle}>
+          <table data-testid="drives-table">
+            <thead>
+              <tr>
+                {fi.driveColumns.map((column) => (
+                  <th key={column} scope="col">
+                    {column}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {view.drives.map((drive) => (
+                <tr key={drive.start}>
+                  {driveCells(drive, generatedAtMs).map((cell, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- the columns have a fixed order.
+                    <td key={index}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
