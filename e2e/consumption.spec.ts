@@ -37,7 +37,12 @@ test('data: the drives, the totals, and the charts', async ({ page, baseURL }) =
 
   // The sums cover the three drives with a Wh/km value: 62,5 mi =
   // 100,6 km and 18,9 kWh; 18 900 Wh / 100,584 km = 187,9 Wh/km.
-  await expect(page.getByTestId('totals')).toContainText('3 ajoa: 100,6 km, 18,9 kWh, 188 Wh/km.');
+  await expect(page.getByTestId('totals').getByRole('definition')).toHaveText([
+    '188 Wh/km',
+    '100,6 km',
+    '18,9 kWh',
+    '3 / 4',
+  ]);
   await expect(page.getByTestId('totals')).toContainText('1 ajolla ei ole kulutusarvoa');
   // The recorded loss on 25.11. marks that drive; the car is asleep.
   await expect(page.getByTestId('totals')).toContainText('1 ajo on merkitty: datan menetys ajon aikana');

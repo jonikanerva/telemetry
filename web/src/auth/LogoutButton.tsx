@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from 'telemetry-web-api-client';
 
 import { fi } from '../i18n/fi.js';
+import { Icon } from '../shell/Icon.js';
 import { performLogout } from './logout.js';
 
 export function LogoutButton() {
@@ -35,6 +36,7 @@ export function LogoutButton() {
         });
       }}
     >
+      <Icon name="logout" />
       {pending ? fi.logoutPending : fi.logout}
     </button>
   );

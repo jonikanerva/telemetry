@@ -1,87 +1,81 @@
-/*
- * Design tokens. The light scheme is the default; the dark scheme follows
- * the setting of the operating system. There is no theme toggle.
- * Contrast rule (WCAG 2.2 AA), checked by web/src/styles/tokens.test.ts:
- * text 4.5:1 against its background; chart lines, markers, the gap
- * hatch, borders of controls, and the focus ring 3:1 against the page
- * background. The grid lines and the placeholder blocks are decoration: the table and the readout hold their values.
- */
+/* Contrast pairs for both system themes are checked in tokens.test.ts. */
 :root {
   color-scheme: light dark;
-
-  --color-bg: #ffffff;
-  --color-surface: #f3f4f6;
-  --color-text: #1a1a1a;
-  --color-text-muted: #4b5563;
-  --color-border: #6b7280;
-  --color-border-subtle: #d1d5db;
-  --color-link: #0b57d0;
-  --color-focus: #0b57d0;
+  --color-bg: #f3f6f8;
+  --color-surface: #ffffff;
+  --color-text: #122335;
+  --color-text-muted: #526576;
+  --color-border: #758492;
+  --color-border-subtle: #d8e1e7;
+  --color-link: #006a58;
+  --color-focus: #1166b1;
   --color-notice-bg: #fff4ce;
-  --color-notice-text: #1a1a1a;
+  --color-warning-bg: #fff4ce;
+  --color-warning-text: #34230b;
+  --color-notice-text: #34230b;
   --color-error-bg: #fde7e9;
   --color-error-text: #7a0010;
-  --color-info-bg: #e8f0fe;
-  --color-info-text: #1a1a1a;
-  --color-warning-bg: #fff4ce;
-  --color-warning-text: #1a1a1a;
-  --color-button-bg: #0b57d0;
+  --color-info-bg: #e1edf9;
+  --color-info-text: #122335;
+  --color-button-bg: #006a58;
   --color-button-text: #ffffff;
 
-  --color-chart-primary: #0b57d0;
-  --color-chart-secondary: #00796b;
-  --color-chart-grid: #e5e7eb;
-  --color-chart-axis-text: #4b5563;
-  --color-chart-crosshair: #4b5563;
-  --color-gap-hatch: #6b7280;
-  --color-gap-fill: #eceef1;
-  --color-status-connected: #1e7e34;
-  --color-status-offline: #6b7280;
-  --color-placeholder: #eceef1;
+  --color-chart-primary: #007963;
+  --color-chart-secondary: #246eb5;
+  --color-chart-grid: #dde6ec;
+  --color-chart-axis-text: #526576;
+  --color-chart-crosshair: #526576;
+  --color-gap-hatch: #915000;
+  --color-gap-fill: #fff2df;
+  --color-status-connected: #007963;
+  --color-status-offline: #687986;
+  --color-placeholder: #e4ebef;
 
   --focus-ring: 3px solid var(--color-focus);
   --focus-offset: 2px;
 
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
-  --radius: 0.375rem;
+  --radius: 0.625rem;
+  --panel-radius: 1rem;
+  --panel-padding: clamp(0.9375rem, 2.25vw, 1.5625rem);
   --target-min: 2.75rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #121212;
-    --color-surface: #1f2937;
-    --color-text: #f0f0f0;
-    --color-text-muted: #b6bcc6;
-    --color-border: #9ca3af;
-    --color-border-subtle: #374151;
-    --color-link: #8ab4f8;
-    --color-focus: #8ab4f8;
+    --color-bg: #0d1219;
+    --color-surface: #151e28;
+    --color-text: #eef4f7;
+    --color-text-muted: #abbac8;
+    --color-border: #8596a7;
+    --color-border-subtle: #2e3945;
+    --color-link: #72e3c2;
+    --color-focus: #b8d7fc;
     --color-notice-bg: #3d3200;
+    --color-warning-bg: #3d3200;
+    --color-warning-text: #f0f0f0;
     --color-notice-text: #f0f0f0;
     --color-error-bg: #4a0d14;
     --color-error-text: #ffd6db;
-    --color-info-bg: #10243f;
-    --color-info-text: #f0f0f0;
-    --color-warning-bg: #3d3200;
-    --color-warning-text: #f0f0f0;
-    --color-button-bg: #8ab4f8;
-    --color-button-text: #121212;
+    --color-info-bg: #192f47;
+    --color-info-text: #eef4f7;
+    --color-button-bg: #72e3c2;
+    --color-button-text: #0d1219;
 
-    --color-chart-primary: #8ab4f8;
-    --color-chart-secondary: #4fd1c5;
-    --color-chart-grid: #2b3038;
-    --color-chart-axis-text: #b6bcc6;
-    --color-chart-crosshair: #b6bcc6;
-    --color-gap-hatch: #9ca3af;
-    --color-gap-fill: #24282f;
-    --color-status-connected: #6fdc8c;
-    --color-status-offline: #9ca3af;
-    --color-placeholder: #24282f;
+    --color-chart-primary: #72e3c2;
+    --color-chart-secondary: #83bafa;
+    --color-chart-grid: #2d3946;
+    --color-chart-axis-text: #abbac8;
+    --color-chart-crosshair: #abbac8;
+    --color-gap-hatch: #f1bc72;
+    --color-gap-fill: #382d20;
+    --color-status-connected: #72e3c2;
+    --color-status-offline: #abbac8;
+    --color-placeholder: #1d2732;
   }
 }

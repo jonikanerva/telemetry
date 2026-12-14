@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { QuerySnapshot } from '../view-state.js';
 import {
+  consumptionMetrics,
   consumptionStatusLine,
   lossesLine,
   noDrivesText,
@@ -170,8 +171,13 @@ describe('display values', () => {
       },
       truncated: true,
     });
+    expect(consumptionMetrics(body)).toEqual([
+      { label: 'Keskikulutus', value: '199', unit: 'Wh/km' },
+      { label: 'Matka laskennassa', value: '20,1', unit: 'km' },
+      { label: 'Akusta', value: '4,0', unit: 'kWh' },
+      { label: 'Ajoja mukana', value: '1', unit: '/ 2' },
+    ]);
     expect(totalsText(body)).toEqual([
-      '1 ajo: 20,1 km, 4,0 kWh, 199 Wh/km.',
       '1 ajolla ei ole kulutusarvoa (matka tai energia puuttuu, tai matka on alle 1 km), eikä se ole mukana summissa.',
       'Käynnissä oleva ajo ei ole mukana summissa.',
       'Aikavälillä on enemmän dataa kuin yksi haku lukee: vanhimmat ajot puuttuvat.',

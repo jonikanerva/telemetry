@@ -9,10 +9,10 @@ import { RANGE_KEYS } from './range.js';
 
 export function RangeSelector({
   current,
-  to = '/battery',
+  to,
 }: {
   readonly current: RangeKey;
-  readonly to?: '/battery' | '/consumption';
+  readonly to: '/battery' | '/consumption';
 }) {
   return (
     <nav className="range-selector" aria-label={fi.rangeLabel}>

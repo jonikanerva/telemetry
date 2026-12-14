@@ -1,18 +1,13 @@
-// The body of the battery view with data: the status line, the range
-// selector, the chart of the charge level, the chart of the capacity, the
-// recorded losses, and the starts of the ingest process. Also the
-// placeholder of the loading state, which keeps the same layout so that
-// the arrival of the data moves no content.
-import type { CapacityChange, Gap, RangeKey } from 'telemetry-web-api-client';
+import type { CapacityChange, Gap, Reading } from 'telemetry-web-api-client';
 
 import { TimeSeriesChart } from '../chart/TimeSeriesChart.js';
 import { formatDateTimeNear, formatDuration, formatNumber, formatSigned, unitSymbol } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
-import { RangeSelector } from './RangeSelector.js';
+import vehicle from './vehicle.svg';
 import { statusLine } from './view-state.js';
 import type { AvailableView } from './view-state.js';
 
-export function DataBody({ view, range }: { readonly view: AvailableView; readonly range: RangeKey }) {
+export function DataBody({ view }: { readonly view: AvailableView }) {
   const generatedAtMs = Date.parse(view.generated_at);
   const fromMs = Date.parse(view.range.from);
   const toMs = Date.parse(view.range.to);
@@ -27,10 +22,17 @@ export function DataBody({ view, range }: { readonly view: AvailableView; readon
       data-connection={view.status.connection.state}
       data-gaps={gaps.length}
     >
-      <p className="status-line" data-testid="status-line">
-        {statusLine(view)}
-      </p>
-      <RangeSelector current={range} />
+      <div className="battery-overview">
+        <Measurement label={fi.chartSocTitle} reading={view.tiles.soc} reference={generatedAtMs} />
+        <img src={vehicle} width="510" height="207" alt="" />
+        <div className="battery-energy">
+          <Measurement label={fi.energyRemaining} reading={view.tiles.energy_remaining} reference={generatedAtMs} />
+          <Measurement label={fi.nominalCapacity} reading={capacity.reading} reference={generatedAtMs} />
+        </div>
+        <p className="status-line" data-testid="status-line">
+          {statusLine(view)}
+        </p>
+      </div>
       <div className="battery-charts">
         <TimeSeriesChart
           title={fi.chartSocTitle}
@@ -63,8 +65,42 @@ export function DataBody({ view, range }: { readonly view: AvailableView; readon
           size="small"
         />
       </div>
-      <GapList gaps={gaps} truncated={view.gaps.truncated} generatedAtMs={generatedAtMs} />
-      <RestartList restarts={restarts} truncated={view.restarts.truncated} generatedAtMs={generatedAtMs} />
+      <div className="event-lists">
+        <GapList gaps={gaps} truncated={view.gaps.truncated} generatedAtMs={generatedAtMs} />
+        <RestartList restarts={restarts} truncated={view.restarts.truncated} generatedAtMs={generatedAtMs} />
+      </div>
+    </div>
+  );
+}
+
+function Measurement({
+  label,
+  reading,
+  reference,
+}: {
+  readonly label: string;
+  readonly reading: Reading;
+  readonly reference: number;
+}) {
+  return (
+    <div className="measurement">
+      <span>{label}</span>
+      {reading.state === 'missing' ? (
+        <strong>{fi.unknownValue}</strong>
+      ) : (
+        <>
+          <strong>
+            {formatNumber(reading.value)} <span>{unitSymbol(reading.unit.symbol)}</span>
+          </strong>
+          {reading.unit.symbol === 'percent' ? (
+            <svg className="charge-bar" aria-hidden="true" viewBox="0 0 100 4" preserveAspectRatio="none">
+              <rect width={reading.value} height="4" fill="currentColor" />
+            </svg>
+          ) : null}
+          <small>{formatDateTimeNear(Date.parse(reading.measured_at), reference)}</small>
+          {reading.newer_unusable_at === null ? null : <small>{fi.newerUnusable}</small>}
+        </>
+      )}
     </div>
   );
 }
@@ -154,19 +190,12 @@ function RestartList({
   );
 }
 
-/**
- * The placeholder of the loading state: the same blocks as the data,
- * without values. The range selector stays usable while the data loads.
- */
-export function LoadingBody({ range }: { readonly range: RangeKey }) {
+export function LoadingBody() {
   return (
-    <div className="battery-body battery-placeholder">
-      <div className="status-line status-line-placeholder" aria-hidden="true" />
-      <RangeSelector current={range} />
-      <div className="battery-charts" aria-hidden="true">
-        <div className="chart-placeholder chart-placeholder-large" />
-        <div className="chart-placeholder chart-placeholder-small" />
-      </div>
+    <div className="battery-body" aria-hidden="true">
+      <div className="chart-placeholder overview-placeholder" />
+      <div className="chart-placeholder chart-placeholder-large" />
+      <div className="chart-placeholder chart-placeholder-small" />
     </div>
   );
 }

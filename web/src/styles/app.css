@@ -9,13 +9,19 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-body);
-  line-height: 1.5;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  width: min(92.4%, 73.75rem);
+  margin: auto;
+  padding-top: var(--space-3);
 }
 
 a {
@@ -40,30 +46,72 @@ a {
   top: var(--space-2);
 }
 
-.app-header,
-.app-footer {
-  padding: var(--space-3);
-  background: var(--color-surface);
+h1,
+h2 {
+  margin: 0;
+  font-weight: 620;
+  line-height: 1.2;
 }
 
-.app-header {
+h1 {
+  font-size: clamp(1.5rem, 3.8vw, 2rem);
+  letter-spacing: -0.043em;
+}
+
+h2 {
+  font-size: 1.0625rem;
+  letter-spacing: -0.022em;
+}
+
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+
+.app-bar,
+.app-name,
+.app-nav-link,
+.report-controls,
+.report-header,
+.refresh,
+.logout-button {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
   align-items: center;
+  gap: var(--space-2);
+}
+
+.app-bar,
+.report-header {
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .app-name {
-  font-weight: 700;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.app-name .icon {
+  width: 1.8125rem;
+  height: 1.8125rem;
+  color: var(--color-chart-primary);
+}
+
+.vehicle-name {
+  padding-left: 0.75rem;
+  margin-left: var(--space-1);
+  border-left: 1px solid var(--color-border-subtle);
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font-weight: 450;
+  letter-spacing: 0;
 }
 
 .app-main {
   flex: 1;
-  padding: var(--space-3);
-  max-width: 60rem;
-  width: 100%;
-  margin: 0 auto;
+  padding-block: 1.375rem var(--space-4);
 }
 
 .app-main:focus {
@@ -71,8 +119,10 @@ a {
 }
 
 .app-footer {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-block: var(--space-3);
   color: var(--color-text-muted);
-  font-size: 0.875rem;
+  font-size: 0.75rem;
 }
 
 .app-footer p {
@@ -131,6 +181,12 @@ code {
 /* The login page (auth/LoginFormView.tsx). */
 .login {
   max-width: 24rem;
+  margin: 6vh auto;
+}
+
+.login h1,
+.logout-failure h1 {
+  margin-bottom: var(--space-4);
 }
 
 .login-form {
@@ -147,13 +203,15 @@ code {
 }
 
 .login-form input {
+  min-width: 0;
+  font-size: 1rem;
   min-height: var(--target-min);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-bg);
   color: var(--color-text);
-  font: inherit;
+  font-family: inherit;
 }
 
 .login-form input[aria-invalid='true'] {
@@ -174,36 +232,166 @@ code {
   margin: 0 0 var(--space-3);
 }
 
-/* The logout button of the header (auth/LogoutButton.tsx): a secondary
-   action, so it uses the page colours instead of the primary fill. */
-.logout-button {
-  background: var(--color-bg);
-  color: var(--color-text);
+.logout-button,
+.refresh {
+  font-size: 0.8125rem;
+  font-weight: 550;
+  background: transparent;
+  color: var(--color-text-muted);
+  border-color: transparent;
+  padding-inline: var(--space-2);
 }
 
 .retry-button {
   margin-top: var(--space-3);
 }
 
-/* The navigation of the header (shell/RootLayout.tsx). */
 .app-nav {
   display: flex;
-  margin-right: auto;
-  gap: var(--space-2);
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .app-nav-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-min);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius);
-  color: var(--color-text);
+  min-height: 3rem;
+  padding: 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-weight: 550;
   text-decoration: none;
+  position: relative;
 }
 
-.app-nav-link[aria-current='page'] {
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+.app-nav-link[aria-current='page'],
+.app-nav-link:hover {
+  color: var(--color-text);
+}
+
+.app-nav-link[aria-current='page'] .icon {
+  color: var(--color-chart-primary);
+}
+.app-nav-link[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--color-chart-primary);
+  border-radius: 3px 3px 0 0;
+}
+
+.report-header p {
+  margin: var(--space-1) 0 0;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.refresh {
+  color: var(--color-text);
+  border-color: var(--color-border-subtle);
+  padding-inline: 0.875rem;
+}
+
+.range-selector ul {
+  display: flex;
+  margin: 0;
+  padding: 3px;
+  background: color-mix(in srgb, var(--color-text) 5%, var(--color-bg));
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius);
+  list-style: none;
+}
+
+.range-selector li {
+  flex: 1;
+}
+
+.range-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--color-text-muted);
+  border-radius: 0.4375rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.logout-button:hover,
+.refresh:hover,
+.range-link:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.range-link[aria-current='page'] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 700;
+  box-shadow:
+    0 1px 5px #0001,
+    inset 0 0 0 1px var(--color-border);
+}
+
+.chart,
+.events,
+.drives,
+.login,
+.consumption-totals {
+  min-width: 0;
+  padding: var(--panel-padding);
+  border-radius: var(--panel-radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+}
+
+@media (max-width: 40rem) {
+  #root {
+    padding-top: var(--space-2);
+  }
+  .vehicle-name,
+  .refresh span {
+    display: none;
+  }
+  .app-nav {
+    gap: 0;
+  }
+  .app-nav-link {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 3.5rem;
+    gap: var(--space-1);
+    font-size: 0.8125rem;
+  }
+  .report-header {
+    gap: 0.75rem;
+  }
+  .report-header > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .report-header p {
+    text-align: right;
+  }
+  .report-controls {
+    width: 100%;
+  }
+  .range-selector {
+    flex: 1;
+  }
+  .range-link {
+    padding-inline: 0;
+    font-size: 0.75rem;
+  }
+  .refresh {
+    width: var(--target-min);
+    justify-content: center;
+  }
 }
