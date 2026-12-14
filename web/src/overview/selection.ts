@@ -1,7 +1,8 @@
+import type { CalendarKind } from 'telemetry-web-api-client';
 import { isCalendarDate } from 'telemetry-web-api-client';
 import { zonedParts } from '../format/format.js';
 
-export type Selection = { readonly end: string; readonly days: 1 | 7 | 30 };
+export type Selection = { readonly end: string; readonly days: 1 | 7 | 30; readonly kind?: CalendarKind };
 
 export function todayInHelsinki(now: number): string {
   const { year, month, day } = zonedParts(now);
@@ -13,7 +14,9 @@ export function todayInHelsinki(now: number): string {
 export function validateSelection(raw: Record<string, unknown>): Partial<Selection> {
   const end = raw['end'];
   const days = raw['days'];
+  const kind = raw['kind'];
   return {
+    ...(kind === 'drive' || kind === 'charge' || kind === 'parked' ? { kind } : {}),
     ...(isCalendarDate(end) ? { end } : {}),
     ...(days === 1 || days === 7 || days === 30 ? { days } : {}),
   };

@@ -1,7 +1,7 @@
 // The same server calendar, history and login boundary as the application.
 // Fixture times are UTC. The browser's zone deliberately differs from Helsinki.
 import AxeBuilder from '@axe-core/playwright';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 
 import { calendarScenario, loginByApi, resetAuth } from './auth-support.js';
 import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, test } from './support.js';
@@ -148,4 +148,96 @@ test('quiet week, stale reading, and failed refresh stay distinct', async ({ pag
   await scenario('calendar');
   await refresh.click();
   await expect(overview).toHaveAttribute('data-state', 'data');
+});
+
+for (const phone of [false, true]) {
+  const size = phone ? 'phone' : 'desktop';
+  test.describe(`journal ${size}`, () => {
+    test.use({ viewport: { width: phone ? 320 : 1280, height: 900 }, hasTouch: phone });
+    test('filter, inspect a crossing and a short drive and close without losing the selection', async ({
+      page,
+    }, info) => {
+      await page.goto('/?end=2026-11-27&days=7');
+      const journal = page.locator('.daily-events');
+      const filter = (name: string) => journal.getByRole('button', { name, exact: true });
+      const rows = journal.locator('.journal-row');
+      const details = journal.locator('.journal-detail');
+      const activate = async (control: Locator) => {
+        if (phone) await control.tap();
+        else await control.press('Enter');
+      };
+      await activate(filter('Lataukset'));
+      await expect(filter('Lataukset')).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows).toHaveCount(3);
+      await activate(rows.first());
+      await expect(details).toContainText('+10 kWh');
+      await expect(details.locator('.journal-portion')).toHaveCount(2);
+      await expect(details.locator('.journal-portion').first()).toContainText('+6 kWh');
+      await expect(details.locator('.journal-portion').last()).toContainText('+4 kWh');
+      await activate(filter('Sulje tiedot'));
+      await expect(rows.first()).toBeFocused();
+      await activate(page.locator('[data-day="2026-11-24"]'));
+      await expect(page).toHaveURL(/kind=charge/);
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText('+4 kWh');
+      await expect(page.getByTestId('chart-activity')).toHaveCount(1);
+      await activate(rows.first());
+      await expect(details).toContainText('23.11.2026 klo 23.00.00');
+      await expect(details).toContainText('24.11.2026 klo 00.45.00');
+      await expect(details).toContainText('+10 kWh');
+      await expect(details).toContainText('59 %');
+      await expect(details).toContainText('72 %');
+      await expect(details.locator('.journal-portion')).toContainText('+4 kWh');
+      await layouts(page, info, size + '-charge-details');
+      await activate(filter('Sulje tiedot'));
+      await expect(rows.first()).toBeFocused();
+      await activate(filter('Ajot'));
+      await expect(rows).toHaveCount(2);
+      await expect(page.getByTestId('chart-activity')).toHaveCount(2);
+      await expect(page.getByTestId('chart-gap')).toHaveCount(1);
+      await activate(rows.first());
+      await expect(details).toContainText('Tapahtuman aikana on kirjattu tietohäviö');
+      await expect(details).toContainText('24,14 km');
+      await activate(filter('Sulje tiedot'));
+      await activate(rows.last());
+      await expect(details).toContainText('22 s');
+      await expect(details).toContainText('Mittausparia ei ole');
+      await details.getByRole('button').press('Escape');
+      await expect(rows.last()).toBeFocused();
+      await expect(details).toHaveCount(0);
+      await activate(filter('Pysäköinti'));
+      await expect(rows).toHaveCount(3);
+      await activate(rows.first());
+      await expect(details).toContainText('0 kWh');
+      await expect(details).toContainText('7 h 15 min');
+      await page.reload();
+      await expect(filter('Pysäköinti')).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows).toHaveCount(3);
+      await expect(page).toHaveURL(/end=2026-11-24/);
+      await activate(filter('Kaikki'));
+      await expect(rows).toHaveCount(6);
+      expect(await cspViolations(page)).toEqual([]);
+    });
+  });
+}
+
+test('a failed refresh preserves the open journal and recovers with its filter', async ({ page, baseURL }) => {
+  const scenario = async (value: string) =>
+    page.context().addCookies([{ name: 'telemetry_test_scenario', value, url: baseURL ?? '' }]);
+  await page.goto('/?end=2026-11-24&days=1&kind=drive');
+  const journal = page.locator('.daily-events');
+  const rows = journal.locator('.journal-row');
+  await rows.last().click();
+  await expect(journal.locator('.journal-detail')).toContainText('22 s');
+  const refresh = page.getByRole('button', { name: 'Päivitä' });
+  await scenario('s3-unavailable');
+  await refresh.click();
+  await expect(page.locator('section.overview')).toHaveAttribute('data-state', 'stale_usable');
+  await expect(journal.locator('.journal-detail')).toContainText('22 s');
+  await scenario('calendar');
+  await refresh.click();
+  await expect(page.locator('section.overview')).toHaveAttribute('data-state', 'data');
+  await expect(journal.getByRole('button', { name: 'Ajot', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(2);
+  await expect(page).toHaveURL(/kind=drive/);
 });

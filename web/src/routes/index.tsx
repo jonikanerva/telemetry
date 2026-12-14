@@ -16,10 +16,15 @@ export const indexRoute = createRoute({
     const today = todayInHelsinki(Date.now());
     const end = search.end !== undefined && search.end <= today ? search.end : today;
     const days = search.days ?? 7;
-    if (search.end !== end || search.days !== days || Object.keys(location.search).length !== 2) {
-      redirect({ to: '/', search: { end, days }, replace: true, throw: true });
+    const current = { ...search, end, days };
+    if (
+      search.end !== end ||
+      search.days !== days ||
+      Object.keys(location.search).length !== Object.keys(current).length
+    ) {
+      redirect({ to: '/', search: current, replace: true, throw: true });
     }
-    return { current: { end, days }, today };
+    return { current, today };
   },
   component: Overview,
 });

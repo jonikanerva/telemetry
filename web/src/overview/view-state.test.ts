@@ -46,6 +46,10 @@ describe('overview', () => {
   it('validates the URL and follows Helsinki midnight across summer time', () => {
     expect(validateSelection({ days: 30, end: day.date })).toEqual({ days: 30, end: day.date });
     expect(validateSelection({ days: 12, end: '2026-02-29' })).toEqual({});
+    expect(validateSelection({ days: 1, kind: 'drive' })).toEqual({ days: 1, kind: 'drive' });
+    expect(validateSelection({ kind: 'charge' })).toEqual({ kind: 'charge' });
+    expect(validateSelection({ kind: 'parked' })).toEqual({ kind: 'parked' });
+    expect(validateSelection({ kind: 'unknown' })).toEqual({});
     expect(todayInHelsinki(Date.parse(day.from))).toBe(day.date);
     expect(todayInHelsinki(Date.parse(day.to))).toBe('2026-03-30');
     expect(clockMinute('2026-03-29T09:00:00Z', day)).toBe(720);

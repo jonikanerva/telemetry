@@ -68,7 +68,13 @@ export function clockMinute(at: string, day: CalendarDay): number {
   return hour * 60 + minute;
 }
 
-const preciseClock = new Intl.DateTimeFormat('fi-FI', { timeZone: DISPLAY_TIME_ZONE, timeStyle: 'medium' });
+export const preciseClock = new Intl.DateTimeFormat('fi-FI', {
+  timeZone: DISPLAY_TIME_ZONE,
+  hourCycle: 'h23',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
 
 export function partTime({ event, part }: DayEvent, day: CalendarDay): string {
   const start = formatClock(Date.parse(part.from));
