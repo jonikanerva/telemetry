@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use telemetry_web_domain::battery::{Gap, Limited, connection, derive_gaps, freshness};
 use telemetry_web_domain::calendar as domain;
+use telemetry_web_domain::{charge::SessionEnd, journal};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::battery::dto::Gaps;
@@ -51,6 +52,8 @@ pub struct CalendarView {
     /// Entire recorded loss intervals overlapping the selected period.
     /// A truncated list cannot prove uninterrupted coverage.
     pub gaps: Gaps,
+    /// Distinct activities overlapping the selection, oldest first.
+    pub journal: CalendarJournal,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -216,5 +219,138 @@ fn map_view(rows: &super::Rows, gaps: &Limited<Gap>) -> Result<CalendarView, Map
             locked: lock_series(&signals.locked)?,
         },
         gaps: map::gaps(gaps)?,
+        journal: CalendarJournal {
+            items: rows
+                .journal
+                .items
+                .iter()
+                .map(event)
+                .collect::<Result<_, _>>()?,
+            truncated: rows.journal.truncated,
+        },
+    })
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CalendarJournal {
+    pub items: Vec<CalendarEvent>,
+    /// A cut of the state, value, or loss inputs limits coverage.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarKind {
+    Drive,
+    Charge,
+    Parked,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarEnd {
+    Ended,
+    InProgress,
+    EndUnknown,
+}
+
+/// The kind and start identify an event across selected dates.
+/// Whole-event bounds and measurements can extend outside the selection.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CalendarEvent {
+    pub kind: CalendarKind,
+    pub start: Instant,
+    #[schema(required = true)]
+    pub end: Option<Instant>,
+    pub state: CalendarEnd,
+    pub data_loss: bool,
+    pub values: EventValues,
+    /// Only the part intersecting each selected date, oldest first.
+    pub portions: Vec<EventPortion>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EventPortion {
+    pub from: Instant,
+    /// End of the visible span. For an unknown end this is only an upper bound.
+    pub to: Instant,
+    pub values: EventValues,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EventValues {
+    #[schema(required = true)]
+    pub soc_start_percent: Option<EventReading>,
+    #[schema(required = true)]
+    pub soc_end_percent: Option<EventReading>,
+    /// Outside temperature, assumed degrees Celsius.
+    #[schema(required = true)]
+    pub temperature_start_c: Option<EventReading>,
+    #[schema(required = true)]
+    pub temperature_end_c: Option<EventReading>,
+    /// Signed end minus start. Consumption uses the opposite sign.
+    #[schema(required = true)]
+    pub energy_change_kwh: Option<f64>,
+    /// Drives only. Missing measurements are null.
+    #[schema(required = true)]
+    pub distance_km: Option<f64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EventReading {
+    pub at: Instant,
+    pub value: f64,
+}
+
+fn event_values(v: journal::Measurements) -> Result<EventValues, MapError> {
+    let reading = |s: telemetry_web_domain::battery::Sample| -> Result<_, MapError> {
+        Ok(EventReading {
+            at: instant(s.at)?,
+            value: s.value,
+        })
+    };
+    if v.energy_change_kwh.is_some_and(|x| !x.is_finite())
+        || v.distance_km.is_some_and(|x| !x.is_finite())
+    {
+        return Err(MapError);
+    }
+    Ok(EventValues {
+        soc_start_percent: v.soc.start.map(reading).transpose()?,
+        soc_end_percent: v.soc.end.map(reading).transpose()?,
+        temperature_start_c: v.temperature.start.map(reading).transpose()?,
+        temperature_end_c: v.temperature.end.map(reading).transpose()?,
+        energy_change_kwh: v.energy_change_kwh,
+        distance_km: v.distance_km,
+    })
+}
+
+fn event(e: &journal::Entry) -> Result<CalendarEvent, MapError> {
+    let (state, end) = match e.end {
+        SessionEnd::Ended(at) => (CalendarEnd::Ended, Some(instant(at)?)),
+        SessionEnd::InProgress => (CalendarEnd::InProgress, None),
+        SessionEnd::Unknown(_) => (CalendarEnd::EndUnknown, None),
+    };
+    Ok(CalendarEvent {
+        kind: match e.kind {
+            journal::Kind::Drive => CalendarKind::Drive,
+            journal::Kind::Charge => CalendarKind::Charge,
+            journal::Kind::Parked => CalendarKind::Parked,
+        },
+        start: instant(e.start)?,
+        end,
+        state,
+        data_loss: e.data_loss,
+        values: event_values(e.values)?,
+        portions: e
+            .portions
+            .iter()
+            .map(|p| {
+                Ok(EventPortion {
+                    from: instant(p.from)?,
+                    to: instant(p.to)?,
+                    values: event_values(p.values)?,
+                })
+            })
+            .collect::<Result<_, MapError>>()?,
     })
 }

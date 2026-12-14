@@ -18,7 +18,8 @@
 //!   view also reads 10 `Gear` and 5 `Odometer`, and the snapshot the
 //!   fields of its allowlist and, for its summaries, also 179
 //!   `DetailedChargeState`. The calendar reads the seven fields of
-//!   `calendar::FIELDS`. Other fields are ignored), `created_at`,
+//!   `calendar::FIELDS`, plus `Gear` and `DetailedChargeState` for its journal.
+//!   Other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
@@ -181,6 +182,8 @@ impl crate::calendar::CalendarSource for FakeSource {
         request: &'a crate::calendar::Request,
     ) -> crate::calendar::CalendarFuture<'a> {
         Box::pin(async move {
+            use crate::calendar::journal;
+            use telemetry_web_domain::journal::Timeline;
             use telemetry_web_domain::{battery::gaps::events_between, calendar::Signals};
             let scenario = self.scenario(request.scenario.as_deref()).await?;
             let period = request.period(scenario.now.timestamp())?;
@@ -194,9 +197,22 @@ impl crate::calendar::CalendarSource for FakeSource {
                 .filter(|s| s.vehicle_id == vehicle_id)
                 .map(|s| (s.field, signal_row(s)))
                 .collect();
+            let signals = Signals::from_rows(&period, &rows);
+            let span = journal::context(&period);
+            let (gears, charges) = state_readings(&scenario, vehicle_id, span);
+            let timeline = Timeline::new(&gears, &charges, period.from, period.to, span.1);
+            let values: Vec<_> = rows
+                .iter()
+                .filter(|(_, s)| s.times.created_at < period.now)
+                .filter_map(|(field, s)| journal::value(*field, s))
+                .collect();
+            let events = events_between(period.from, period.to, &facts.events);
+            let context = journal::extended_window(&timeline, &period)
+                .map(|(from, to)| events_between(from, to, &facts.events));
             Ok(crate::calendar::Rows {
-                signals: Signals::from_rows(&period, &rows),
-                events: events_between(period.from, period.to, &facts.events),
+                journal: journal::derive(&period, &timeline, &values, &events, context.as_ref())?,
+                signals,
+                events,
                 connectivity: facts.connectivity,
                 period,
             })
@@ -575,6 +591,39 @@ fn readings<T: Copy>(
     (before, in_range)
 }
 
+fn state_readings(
+    scenario: &Scenario,
+    vehicle_id: i16,
+    span: (jiff::Timestamp, jiff::Timestamp),
+) -> (
+    telemetry_web_domain::consumption::GearInput,
+    telemetry_web_domain::charge::ChargeInput,
+) {
+    use telemetry_web_domain::charge::{
+        DETAILED_CHARGE_STATE_FIELD, MAX_CHARGE_ROWS, charge_input, charge_state, gear_from,
+    };
+    use telemetry_web_domain::consumption::{GEAR_FIELD, MAX_GEAR_ROWS, gear, gear_input};
+    let (before, in_range) = readings(
+        scenario,
+        vehicle_id,
+        (span.0, span.1),
+        DETAILED_CHARGE_STATE_FIELD,
+        charge_state,
+        MAX_CHARGE_ROWS,
+    );
+    let charges = charge_input(before, in_range, MAX_CHARGE_ROWS);
+    let (before, in_range) = readings(
+        scenario,
+        vehicle_id,
+        (gear_from(charges.before, span.0), span.1),
+        GEAR_FIELD,
+        gear,
+        MAX_GEAR_ROWS,
+    );
+    let gears = gear_input(before.map(|(_, r)| r), in_range, MAX_GEAR_ROWS);
+    (gears, charges)
+}
+
 /// The rows of the summaries of a scenario, through the rules of
 /// `telemetry_web_domain::snapshot::summary`. The value rows are every
 /// usable row of the value fields: the rules read only the rows of the
@@ -584,31 +633,9 @@ fn history(
     vehicle_id: i16,
     window: Window,
 ) -> Result<telemetry_web_domain::snapshot::summary::History, &'static str> {
-    use telemetry_web_domain::charge::{
-        DETAILED_CHARGE_STATE_FIELD, MAX_CHARGE_ROWS, charge_input, charge_state, gear_from,
-    };
-    use telemetry_web_domain::consumption::{
-        DriveSample, GEAR_FIELD, MAX_GEAR_ROWS, SampleInput, ValueField, gear, gear_input, sample,
-    };
+    use telemetry_web_domain::consumption::{DriveSample, SampleInput, ValueField, sample};
     use telemetry_web_domain::snapshot::summary::select_losses;
-    let (before, in_range) = readings(
-        scenario,
-        vehicle_id,
-        (window.from(), window.to()),
-        DETAILED_CHARGE_STATE_FIELD,
-        charge_state,
-        MAX_CHARGE_ROWS,
-    );
-    let charges = charge_input(before, in_range, MAX_CHARGE_ROWS);
-    let (before, in_range) = readings(
-        scenario,
-        vehicle_id,
-        (gear_from(charges.before, window.from()), window.to()),
-        GEAR_FIELD,
-        gear,
-        MAX_GEAR_ROWS,
-    );
-    let gears = gear_input(before.map(|(_, r)| r), in_range, MAX_GEAR_ROWS);
+    let (gears, charges) = state_readings(scenario, vehicle_id, (window.from(), window.to()));
     let events = scenario
         .ingest_events
         .iter()

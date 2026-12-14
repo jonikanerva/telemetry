@@ -109,6 +109,7 @@ impl crate::calendar::CalendarSource for Counting {
                 signals,
                 connectivity: None,
                 events: telemetry_web_domain::battery::EventSnapshot::default(),
+                journal: telemetry_web_domain::battery::Limited::default(),
             })
         })
     }

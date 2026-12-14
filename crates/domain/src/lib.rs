@@ -16,4 +16,5 @@ pub mod battery;
 pub mod calendar;
 pub mod charge;
 pub mod consumption;
+pub mod journal;
 pub mod snapshot;

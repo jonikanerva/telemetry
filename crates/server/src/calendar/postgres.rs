@@ -2,16 +2,22 @@
 //! Each field uses the vehicle/field/time primary key for three bounded
 //! scans. A quiet period still has an as-of observation when one exists.
 
+use jiff::SignedDuration;
 use jiff_sqlx::ToSqlx;
 use sqlx::{Connection, PgConnection};
 use telemetry_web_domain::battery::{RawValue, RowTimes, SignalRow, VehicleCount};
 use telemetry_web_domain::calendar::{FIELDS, MAX_HISTORY, Period, Signals};
+use telemetry_web_domain::charge::gear_from;
 
-use super::{CalendarFuture, CalendarSource, Request, Rows};
+use super::{CalendarFuture, CalendarSource, Request, Rows, journal};
 use crate::battery::postgres::{
     PostgresSource, READ_TRANSACTION, close, commit, read_events, read_header, statement,
 };
 use crate::battery::source::SourceError;
+use crate::consumption::postgres::{read_gears, read_samples};
+use crate::snapshot::postgres::read_charges;
+use telemetry_web_domain::consumption::{DriveSample, MAX_DRIVE_SAMPLES, ValueField};
+use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
     fn calendar<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a> {
@@ -40,14 +46,60 @@ pub async fn read_calendar(conn: &mut PgConnection, period: Period) -> Result<Ro
         commit(tx).await?;
         return Rows::empty(period, vehicles);
     };
-    let signals = read_signals(&mut tx, vehicle_id, &period).await?;
+    let (signals, mut values) = read_signals(&mut tx, vehicle_id, &period).await?;
     let events = read_events(&mut tx, period.from, period.to).await?;
+    let (from, to) = journal::context(&period);
+    let charges = read_charges(&mut tx, vehicle_id, from, to).await?;
+    let gears = read_gears(&mut tx, vehicle_id, gear_from(charges.before, from), to).await?;
+    let mut timeline = Timeline::new(&gears, &charges, period.from, period.to, to);
+    let context = if let Some((start, end)) = journal::extended_window(&timeline, &period) {
+        Some(read_events(&mut tx, start, end).await?)
+    } else {
+        None
+    };
+    if let Some((start, end)) = timeline.sample_window() {
+        let tick = SignedDuration::from_micros(1);
+        let last = end.min(period.now - tick);
+        let mut windows = Vec::new();
+        if signals.odometer_km.truncated
+            || signals.energy_remaining_kwh.truncated
+            || signals.soc_percent.truncated
+            || signals.outside_temp_c.truncated
+        {
+            // A field with a cut can no longer join safely to a pre-range
+            // reading. Recover the event values in one bounded, continuous read.
+            values.clear();
+            windows.push((start, last));
+        } else {
+            // Reuse the calendar samples and read only the missing edges.
+            if start < period.from {
+                windows.push((start, period.from - tick));
+            }
+            if last >= period.to {
+                windows.push((period.to, last));
+            }
+        }
+        let extra = read_samples(
+            &mut tx,
+            vehicle_id,
+            &windows,
+            &ValueField::ALL,
+            MAX_DRIVE_SAMPLES,
+        )
+        .await?;
+        values.extend(extra.samples);
+        if let Some(cut) = extra.cut_at {
+            timeline.limit_values(cut);
+        }
+    }
     commit(tx).await?;
+    let journal = journal::derive(&period, &timeline, &values, &events, context.as_ref())?;
     Ok(Rows {
         period,
         signals,
         connectivity,
         events,
+        journal,
     })
 }
 
@@ -55,7 +107,7 @@ async fn read_signals(
     conn: &mut PgConnection,
     vehicle_id: i16,
     period: &Period,
-) -> Result<Signals, SourceError> {
+) -> Result<(Signals, Vec<DriveSample>), SourceError> {
     // One row before the start, the newest history plus one extra to
     // detect truncation, and the newest subsequent row for current status.
     // Keep one character beyond MAX_NUMBER_TEXT to reject long text.
@@ -121,5 +173,10 @@ async fn read_signals(
             )
         })
         .collect();
-    Ok(Signals::from_rows(period, &samples))
+    let values = samples
+        .iter()
+        .filter(|(_, s)| (period.from..period.to).contains(&s.times.created_at))
+        .filter_map(|(field, s)| journal::value(*field, s))
+        .collect();
+    Ok((Signals::from_rows(period, &samples), values))
 }

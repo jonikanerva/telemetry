@@ -878,6 +878,88 @@
           }
         }
       },
+      "CalendarEnd": {
+        "type": "string",
+        "enum": [
+          "ended",
+          "in_progress",
+          "end_unknown"
+        ]
+      },
+      "CalendarEvent": {
+        "type": "object",
+        "description": "The kind and start identify an event across selected dates.\nWhole-event bounds and measurements can extend outside the selection.",
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "state",
+          "data_loss",
+          "values",
+          "portions"
+        ],
+        "properties": {
+          "data_loss": {
+            "type": "boolean"
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CalendarKind"
+          },
+          "portions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventPortion"
+            },
+            "description": "Only the part intersecting each selected date, oldest first."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CalendarEnd"
+          },
+          "values": {
+            "$ref": "#/components/schemas/EventValues"
+          }
+        }
+      },
+      "CalendarJournal": {
+        "type": "object",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarEvent"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "A cut of the state, value, or loss inputs limits coverage."
+          }
+        }
+      },
+      "CalendarKind": {
+        "type": "string",
+        "enum": [
+          "drive",
+          "charge",
+          "parked"
+        ]
+      },
       "CalendarLock": {
         "type": "object",
         "required": [
@@ -1060,7 +1142,8 @@
           "days",
           "vehicle",
           "signals",
-          "gaps"
+          "gaps",
+          "journal"
         ],
         "properties": {
           "days": {
@@ -1081,6 +1164,10 @@
           "generated_at": {
             "$ref": "#/components/schemas/Instant",
             "description": "Observation time of the request, independent of the selected date."
+          },
+          "journal": {
+            "$ref": "#/components/schemas/CalendarJournal",
+            "description": "Distinct activities overlapping the selection, oldest first."
           },
           "signals": {
             "$ref": "#/components/schemas/CalendarSignals"
@@ -1553,6 +1640,112 @@
         "enum": [
           "kWh"
         ]
+      },
+      "EventPortion": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "values"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "End of the visible span. For an unknown end this is only an upper bound."
+          },
+          "values": {
+            "$ref": "#/components/schemas/EventValues"
+          }
+        }
+      },
+      "EventReading": {
+        "type": "object",
+        "required": [
+          "at",
+          "value"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "EventValues": {
+        "type": "object",
+        "required": [
+          "soc_start_percent",
+          "soc_end_percent",
+          "temperature_start_c",
+          "temperature_end_c",
+          "energy_change_kwh",
+          "distance_km"
+        ],
+        "properties": {
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Drives only. Missing measurements are null."
+          },
+          "energy_change_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Signed end minus start. Consumption uses the opposite sign."
+          },
+          "soc_end_percent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "soc_start_percent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_end_c": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "temperature_start_c": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "Outside temperature, assumed degrees Celsius."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ExcludedRows": {
         "type": "object",
