@@ -42,6 +42,71 @@ export const fi = {
   navBattery: 'Akku',
   navConsumption: 'Kulutus',
 
+  // Calendar overview.
+  overview: 'Yleiskatsaus',
+  overviewLoading: 'Haetaan yleiskatsausta…',
+  calendarDays: { 1: 'Päivä', 7: '7 pv', 30: '30 pv' },
+  previousDate: 'Edellinen päivä',
+  nextDate: 'Seuraava päivä',
+  periodEnd: 'Jakson viimeinen päivä',
+  through: (clock: string) => ` klo ${clock} asti`,
+  historicSoc: (soc: string, when: string) => `Viimeisin varaus ennen jakson päättymistä · ${soc} % · ${when}`,
+  latestReadings: 'Viimeisimmät havainnot',
+  indoors: 'Sisällä',
+  outdoors: 'Ulkona',
+  chargeLimit: 'Latausraja',
+  locked: 'Lukittu',
+  unlocked: 'Lukitsematta',
+  lockUnknown: 'Lukituksesta ei tietoa',
+  noRangeEstimate: 'Toimintamatka · ei arviota',
+  odometerChange: 'Matkamittarin muutos',
+  drivingTime: 'Ajoaika',
+  estimate: 'Kulutusarvio',
+  driveEnergy: 'Energia ajoihin',
+  noEstimate: 'Ei arviota',
+  meter: (value: string) => `Mittari ${value}`,
+  coveredDistance: (distance: string) => `${distance} mukana`,
+  driveCoverage: (used: number, all: number) => `${String(used)} / ${String(all)} ajoa`,
+  drivesObserved: (count: number) =>
+    count === 0 ? 'Ei havaittuja ajoja' : count === 1 ? '1 ajo' : `${String(count)} ajoa`,
+  explainTotals: 'Miten luvut lasketaan?',
+  totalsExplanation:
+    'Mittarin muutos on jakson ensimmäisen ja viimeisen matkamittarilukeman erotus. Ajoaika sisältää myös lyhyet siirrot ja keskeneräisen ajon kuluneen ajan. Kulutusarvio saadaan jakamalla ajossa käytetty nettoenergia samojen ajojen yhteismatkalla. Mukaan tarvitaan mitattu energiamuutos ja vähintään kilometrin matka.',
+  chargeCoverage: (value: string, used: number, all: number) =>
+    all === 0
+      ? 'Ei havaittuja latauksia.'
+      : `Latausten aikana akkuun ${value} · mukana ${String(used)} / ${String(all)} latausta. Yön yli jatkuva lataus lasketaan jaksoon kerran.`,
+  calendarTruncated: 'Haun raja tuli vastaan. Vanhimpia havaintoja voi puuttua ja luvut ovat osittaisia.',
+  calendarLoss: (count: number) =>
+    `Kirjattuja tietohäviöitä ${String(count)}. Tapahtumat ja summat voivat olla puutteellisia.`,
+  emptyHistory: 'Valitulta jaksolta ei ole havaintoja.',
+  weekEvents: 'Viikon tapahtumat',
+  periodEvents: 'Jakson tapahtumat',
+  kind: { drive: 'Ajo', charge: 'Lataus', parked: 'Pysäköinti' },
+  calculatedDistance: 'Laskettu matka',
+  chargeEnergy: 'Lataus akkuun',
+  singleSoc: (value: string) => `${value} % · yksi havainto`,
+  socChange: (first: string, last: string) => `${first} → ${last} %`,
+  activities: (drives: number, charges: number) => {
+    const drive = drives === 0 ? '' : drives === 1 ? '1 ajo' : `${String(drives)} ajoa`;
+    const charge = charges === 0 ? '' : charges === 1 ? '1 lataus' : `${String(charges)} latausta`;
+    return [drive, charge].filter(Boolean).join(' · ') || 'Ei ajo- tai latausmerkintää';
+  },
+  loss: 'Kirjattu tietohäviö',
+  partialCharges: (used: number, all: number) => `Vajaa · ${String(used)} / ${String(all)}`,
+  rowsHelp:
+    'Avaa päivä riviltä. Varauksesta näkyvät päivän ensimmäinen ja viimeinen havainto. Matka kattaa kulutusarvioon kelpaavat ajot. Latauksesta mukana on vain päivän mitattu osuus. Viiva tarkoittaa, ettei arvoa voi laskea.',
+  dayCurve: (date: string) => `${date} · mitattu varaus, %`,
+  dayEvents: 'Päivän tapahtumat',
+  invalidSoc: 'Kaikki varaushavainnot eivät olleet käyttökelpoisia.',
+  dayParts: 'Ajat ja akun energiamuutokset koskevat valittua päivää. Plusmerkki tarkoittaa, että akun energia kasvoi.',
+  noDayEvents: 'Päivältä ei ole tapahtumamerkintöjä.',
+  fromEarlier: 'Alkoi aiemmin',
+  continues: 'Jatkuu seuraavana päivänä',
+  inProgress: (from: string) => `${from} · käynnissä`,
+  unknownEnd: (from: string) => `${from} · loppu tuntematon`,
+  incomplete: 'Vajaa mittaus',
+
   // The battery view (battery/).
   energyRemaining: 'Akussa',
   nominalCapacity: 'Nimelliskapasiteetti',

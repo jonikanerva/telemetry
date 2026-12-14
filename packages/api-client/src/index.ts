@@ -52,6 +52,7 @@ import type {
   CalendarSample,
   CalendarSeries,
   CalendarSignals,
+  CalendarTotals,
   CalendarView,
   CapacityChange,
   CapacityTile,
@@ -110,6 +111,7 @@ export type {
   CalendarSample,
   CalendarSeries,
   CalendarSignals,
+  CalendarTotals,
   CalendarView,
   CapacityChange,
   CapacityTile,
@@ -144,6 +146,15 @@ export type {
 
 /** Local end date and calendar day count, as declared by the server. */
 export type CalendarQuery = GetCalendarData['query'];
+
+/** Validate a date-only search value against the same schema as the request. */
+export function isCalendarDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    !value.startsWith('0000-') &&
+    zGetCalendarQuery.safeParse({ end: value, days: '1' }).success
+  );
+}
 
 /** A validated problem body: the output type of the generated schema. */
 export type Problem = ReturnType<typeof zProblem.parse>;

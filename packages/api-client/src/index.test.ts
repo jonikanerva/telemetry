@@ -466,12 +466,27 @@ describe('getCalendar', () => {
     values,
     portions: [{ from, to, values }],
   };
+  const totals = {
+    first_soc_percent: 0,
+    last_soc_percent: null,
+    odometer_change_km: null,
+    drives: 0,
+    driving_seconds: null,
+    eligible_drives: 0,
+    drive_km: null,
+    drive_kwh: null,
+    wh_per_km: null,
+    charges: 1,
+    measured_charges: 1,
+    charge_kwh: 0,
+  };
   const body = {
+    totals,
     journal: { items: [entry], truncated: false },
     generated_at: '2026-03-30T12:00:00Z',
     from,
     to,
-    days: [{ date: query.end, from, to, partial: false }],
+    days: [{ date: query.end, from, to, partial: false, totals }],
     vehicle: { connection: { state: 'none' }, last_received_at: to, freshness: 'not_expected' },
     gaps: { items: [], truncated: false },
     signals: {
@@ -490,6 +505,16 @@ describe('getCalendar', () => {
     expect(await client.getCalendar(query)).toEqual({ ok: true, data: body });
     expect(requests[0]?.url).toBe(`${BASE_URL}/api/v1/calendar?end=2026-03-29&days=1`);
     expect(requests[0]?.credentials).toBe('same-origin');
+  });
+
+  it('rejects missing coverage and an omitted daily measurement', async () => {
+    for (const bad of [
+      { ...body, totals: { ...totals, eligible_drives: undefined } },
+      { ...body, days: [{ ...body.days[0], totals: { ...totals, charge_kwh: undefined } }] },
+    ]) {
+      const { client } = clientWith(() => Promise.resolve(json(200, bad)));
+      expect(await client.getCalendar(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    }
   });
 
   it('rejects an invalid event end state or a missing measurement flag', async () => {

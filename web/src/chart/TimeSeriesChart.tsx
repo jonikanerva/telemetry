@@ -54,10 +54,11 @@ export type TimeSeriesChartProps = {
   /** True when the API holds more gaps than `gaps` (`gaps.truncated`). */
   readonly gapsTruncated: boolean;
   /** Ingest clock: the starts of the ingest process, drawn as ticks. */
-  readonly restarts: readonly string[];
+  readonly restarts: readonly string[] | null;
   readonly fromMs: number;
   readonly toMs: number;
-  readonly bucketSeconds: number;
+  /** Null for individual observations. */
+  readonly bucketSeconds: number | null;
   /** The `generated_at` of the response: the reference of "tänään" and "eilen". */
   readonly generatedAtMs: number;
   /** A fixed value domain, for example 0 to 100 for percent. */
@@ -115,10 +116,10 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     const x = linearScale([fromMs, toMs], [plot.left, plot.left + plot.width]);
     const values = valueDomain(seriesValues(series), props.fixedDomain);
     const y = linearScale(values.domain, [plot.top + plot.height, plot.top]);
-    const ticks = timeTicks(fromMs, toMs, Math.floor(plot.width / 72));
+    const ticks = timeTicks(fromMs, toMs, Math.max(bucketSeconds === null ? 3 : 2, Math.floor(plot.width / 72)));
     const areas = gapAreas(gaps, fromMs, toMs, x, plot);
     return { plot, x, y, yTicks: values.ticks, ticks, areas };
-  }, [width, height, fromMs, toMs, series, gaps, props.fixedDomain]);
+  }, [width, height, fromMs, toMs, series, gaps, props.fixedDomain, bucketSeconds]);
 
   const selected = selectedAt === null ? -1 : points.findIndex((point) => point.at === selectedAt);
   const selectedPoint = selected >= 0 ? points[selected] : undefined;
@@ -160,7 +161,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
     unit,
     generatedAtMs,
   );
-  const bucketNote = fi.chartBucketNote(formatDuration(bucketSeconds * 1000));
+  const bucketNote = bucketSeconds === null ? null : fi.chartBucketNote(formatDuration(bucketSeconds * 1000));
   const noData = points.length === 0;
 
   return (
@@ -252,7 +253,13 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
                 y={height - 8}
                 textAnchor="middle"
               >
-                {tick.kind === 'hour' ? formatClock(tick.at) : formatDayMonth(tick.at)}
+                {bucketSeconds === null && tick.kind === 'day'
+                  ? tick.at === fromMs
+                    ? '00.00'
+                    : '24.00'
+                  : tick.kind === 'hour'
+                    ? formatClock(tick.at)
+                    : formatDayMonth(tick.at)}
               </text>
             ))}
             {noData ? (
@@ -277,7 +284,7 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
                 fill={`url(#${hatchId})`}
               />
             ))}
-            {props.restarts.map((at) => {
+            {props.restarts?.map((at) => {
               const atMs = Date.parse(at);
               if (atMs < fromMs || atMs > toMs) {
                 return null;
@@ -372,18 +379,22 @@ export function TimeSeriesChart(props: TimeSeriesChartProps) {
           <LegendSwatch kind="gap" />
           {fi.chartLegendGap}
         </li>
-        <li>
-          <LegendSwatch kind="restart" />
-          {fi.chartLegendRestart}
-        </li>
+        {props.restarts === null ? null : (
+          <li>
+            <LegendSwatch kind="restart" />
+            {fi.chartLegendRestart}
+          </li>
+        )}
       </ul>
       <div id={summaryId} className="chart-summary" data-testid="chart-summary">
         {summary.map((sentence) => (
           <p key={sentence}>{sentence}</p>
         ))}
-        {noData ? null : <p>{bucketNote}</p>}
+        {noData || bucketNote === null ? null : <p>{bucketNote}</p>}
       </div>
-      {noData ? null : <ChartTable series={series} unit={unit} showBucket generatedAtMs={generatedAtMs} />}
+      {noData ? null : (
+        <ChartTable series={series} unit={unit} showBucket={bucketSeconds !== null} generatedAtMs={generatedAtMs} />
+      )}
     </figure>
   );
 }

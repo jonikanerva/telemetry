@@ -151,6 +151,10 @@ export type CalendarDay = {
      * Exclusive UTC end.
      */
     to: Instant;
+    /**
+     * Only the measured portions inside this day.
+     */
+    totals: CalendarTotals;
 };
 
 export type CalendarEnd = 'ended' | 'in_progress' | 'end_unknown';
@@ -251,6 +255,44 @@ export type CalendarSignals = {
     soc_percent: CalendarSeries;
 };
 
+/**
+ * Totals use observations in the stated bounds, never current status.
+ * Missing measurements are null. A single usable Soc reading is first only.
+ */
+export type CalendarTotals = {
+    /**
+     * Signed battery change over measured charges, not grid energy.
+     */
+    charge_kwh: number | null;
+    charges: number;
+    /**
+     * Sum over eligible drives only, the denominator of Wh/km.
+     */
+    drive_km: number | null;
+    /**
+     * Net energy used by those same drives. A gain is negative.
+     */
+    drive_kwh: number | null;
+    drives: number;
+    /**
+     * Elapsed time in the selected portions, including ongoing drives.
+     * Null when no drive was observed.
+     */
+    driving_seconds: number | null;
+    /**
+     * Drives with energy and at least one measured kilometre.
+     */
+    eligible_drives: number;
+    first_soc_percent: number | null;
+    last_soc_percent: number | null;
+    measured_charges: number;
+    /**
+     * Difference between two distinct readings, independent of drive estimates.
+     */
+    odometer_change_km: number | null;
+    wh_per_km: number | null;
+};
+
 export type CalendarView = {
     /**
      * Every Europe/Helsinki calendar day, oldest first, including empty days.
@@ -278,6 +320,10 @@ export type CalendarView = {
      * Exclusive UTC end of the last day, capped at `generated_at`.
      */
     to: Instant;
+    /**
+     * Each overlapping activity counts once across the selection.
+     */
+    totals: CalendarTotals;
     /**
      * Current connectivity and freshness at `generated_at`, from the latest
      * observations of these seven signals.

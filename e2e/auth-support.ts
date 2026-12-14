@@ -58,3 +58,9 @@ export async function authStats(request: APIRequestContext): Promise<AuthStats> 
   expect(response.status()).toBe(200);
   return (await response.json()) as AuthStats;
 }
+
+// Keep the dashboard's Helsinki date in step with the synthetic source.
+export async function calendarScenario(page: Page, baseURL: string): Promise<void> {
+  await page.clock.setFixedTime('2026-11-27T12:00:00Z');
+  await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'calendar', url: baseURL }]);
+}

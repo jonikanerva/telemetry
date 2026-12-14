@@ -286,3 +286,61 @@ fn the_value_cut_only_invalidates_measurements_that_need_the_missing_prefix() {
     assert_eq!(entries[0].portions[0].values.energy_change_kwh, None);
     assert_eq!(entries[2].values.energy_change_kwh, Some(-1.0));
 }
+
+#[test]
+fn calendar_totals_weight_eligible_drives_and_count_each_crossing_once() {
+    use crate::calendar::{Signals, summary};
+    let events = history(
+        &[
+            (10, Moving),
+            (20, Park),
+            (30, Moving),
+            (50, Park),
+            (60, Moving),
+            (65, Park),
+            (70, Moving),
+            (72, Park),
+        ],
+        &[
+            (80, Charging),
+            (120, Complete),
+            (121, Disconnected),
+            (130, Charging),
+            (140, Complete),
+        ],
+        &[
+            (10, Odometer, 100.0),
+            (20, Odometer, 110.0),
+            (40, Odometer, 120.0),
+            (50, Odometer, 140.0),
+            (65, Odometer, 140.1),
+            (10, Energy, 50.0),
+            (20, Energy, 47.0),
+            (40, Energy, 46.0),
+            (50, Energy, 42.0),
+            (65, Energy, 41.0),
+            (90, Energy, 41.0),
+            (110, Energy, 45.0),
+        ],
+        &[loss(12)],
+        &[(0, 40), (40, 100), (100, 150)],
+    );
+    let read = |a, b| summary(&Signals::default(), &events, at(a), at(b));
+    let all = read(0, 150);
+    assert_eq!((all.eligible_drives, all.drives), (2, 4));
+    assert_eq!(all.driving.as_secs(), 37);
+    assert_eq!(all.drive_kwh, Some(8.0));
+    // 10 + 30 miles = 64.37376 km. The average of the two ratios differs.
+    assert!((all.drive_km.unwrap() - 64.37376).abs() < 1e-8);
+    assert!((all.wh_per_km.unwrap() - 124.274_238).abs() < 1e-5);
+    assert_eq!((all.measured_charges, all.charges), (1, 2));
+    assert_eq!(all.charge_kwh, Some(4.0));
+    let middle = read(40, 100);
+    assert_eq!(middle.driving.as_secs(), 17);
+    assert_eq!(middle.drive_kwh, Some(4.0));
+    assert_eq!(middle.charge_kwh, Some(0.0));
+    let last = read(100, 150);
+    assert_eq!((last.measured_charges, last.charges), (1, 2));
+    assert_eq!(last.charge_kwh, Some(4.0));
+    assert_eq!(last.drive_kwh, None);
+}

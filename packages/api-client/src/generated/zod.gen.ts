@@ -15,6 +15,25 @@ export const zCalendarKind = z.enum([
 ]);
 
 /**
+ * Totals use observations in the stated bounds, never current status.
+ * Missing measurements are null. A single usable Soc reading is first only.
+ */
+export const zCalendarTotals = z.object({
+    charge_kwh: z.number().nullable(),
+    charges: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    drive_km: z.number().nullable(),
+    drive_kwh: z.number().nullable(),
+    drives: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    driving_seconds: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }).nullable(),
+    eligible_drives: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    first_soc_percent: z.number().nullable(),
+    last_soc_percent: z.number().nullable(),
+    measured_charges: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    odometer_change_km: z.number().nullable(),
+    wh_per_km: z.number().nullable()
+});
+
+/**
  * Why a change is unknown.
  */
 export const zChangeUnknownReason = z.enum(['no_latest', 'no_baseline']);
@@ -126,7 +145,8 @@ export const zCalendarDay = z.object({
     date: z.iso.date(),
     from: zInstant,
     partial: z.boolean(),
-    to: zInstant
+    to: zInstant,
+    totals: zCalendarTotals
 });
 
 export const zCalendarLock = z.object({
@@ -716,6 +736,7 @@ export const zCalendarView = z.object({
     journal: zCalendarJournal,
     signals: zCalendarSignals,
     to: zInstant,
+    totals: zCalendarTotals,
     vehicle: zVehicle
 });
 

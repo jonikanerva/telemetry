@@ -856,7 +856,8 @@
           "date",
           "from",
           "to",
-          "partial"
+          "partial",
+          "totals"
         ],
         "properties": {
           "date": {
@@ -875,6 +876,10 @@
           "to": {
             "$ref": "#/components/schemas/Instant",
             "description": "Exclusive UTC end."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CalendarTotals",
+            "description": "Only the measured portions inside this day."
           }
         }
       },
@@ -1133,6 +1138,109 @@
           }
         }
       },
+      "CalendarTotals": {
+        "type": "object",
+        "description": "Totals use observations in the stated bounds, never current status.\nMissing measurements are null. A single usable Soc reading is first only.",
+        "required": [
+          "first_soc_percent",
+          "last_soc_percent",
+          "odometer_change_km",
+          "drives",
+          "driving_seconds",
+          "eligible_drives",
+          "drive_km",
+          "drive_kwh",
+          "wh_per_km",
+          "charges",
+          "measured_charges",
+          "charge_kwh"
+        ],
+        "properties": {
+          "charge_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Signed battery change over measured charges, not grid energy."
+          },
+          "charges": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "drive_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Sum over eligible drives only, the denominator of Wh/km."
+          },
+          "drive_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Net energy used by those same drives. A gain is negative."
+          },
+          "drives": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "driving_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Elapsed time in the selected portions, including ongoing drives.\nNull when no drive was observed.",
+            "minimum": 0
+          },
+          "eligible_drives": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Drives with energy and at least one measured kilometre.",
+            "minimum": 0
+          },
+          "first_soc_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "last_soc_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "measured_charges": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "odometer_change_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Difference between two distinct readings, independent of drive estimates."
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "CalendarView": {
         "type": "object",
         "required": [
@@ -1140,6 +1248,7 @@
           "from",
           "to",
           "days",
+          "totals",
           "vehicle",
           "signals",
           "gaps",
@@ -1175,6 +1284,10 @@
           "to": {
             "$ref": "#/components/schemas/Instant",
             "description": "Exclusive UTC end of the last day, capped at `generated_at`."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CalendarTotals",
+            "description": "Each overlapping activity counts once across the selection."
           },
           "vehicle": {
             "$ref": "#/components/schemas/Vehicle",

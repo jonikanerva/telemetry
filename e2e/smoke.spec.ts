@@ -1,33 +1,31 @@
 // The smoke journey of the scaffold: the shell around the start page (the
-// battery view), the reload banner, the content security policy, and the
+// overview), the reload banner, the content security policy, and the
 // problem response of an unknown API path. The start page needs a
 // session (ADR 0012), so these tests log in through the API first.
 
 import type { Page } from '@playwright/test';
 
-import { loginByApi, resetAuth } from './auth-support.js';
+import { calendarScenario, loginByApi, resetAuth } from './auth-support.js';
 import { SERVER_VERSION, cspViolations, expect, recordCspViolations, recordForeignRequests, test } from './support.js';
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   await resetAuth(request);
+  await calendarScenario(page, baseURL ?? '');
   await loginByApi(page, baseURL ?? '');
 });
 
 test.describe('shell', () => {
-  test('opens the battery view in the shell with no foreign request and no CSP violation', async ({
-    page,
-    baseURL,
-  }) => {
+  test('opens the overview in the shell with no foreign request and no CSP violation', async ({ page, baseURL }) => {
     await recordCspViolations(page);
     const foreign = recordForeignRequests(page, baseURL ?? '');
 
     const response = await page.goto('/');
     expect(response?.status()).toBe(200);
     expect(response?.headers()['content-security-policy']).toContain("script-src 'self'");
-    // The start page is the battery view (its axe check: battery.spec.ts).
-    await expect(page).toHaveURL(/\/battery\?range=7d$/);
+    // The start page is the overview (its axe check: overview.spec.ts).
+    await expect(page).toHaveURL(/\/\?end=2026-11-27&days=7$/);
     await expect(page.getByRole('banner')).toContainText('Telemetria');
-    await expect(page.getByRole('heading', { level: 1, name: 'Akku' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Yleiskatsaus' })).toBeVisible();
     await expect(page.getByText('Ajat ovat Suomen aikaa (Europe/Helsinki).')).toBeVisible();
     // The server filled in the version, so the placeholder is gone.
     await expect(page.locator('meta[name="telemetry-version"]')).toHaveAttribute('content', SERVER_VERSION);
@@ -71,7 +69,7 @@ test('a missing asset gives a 404, not index.html', async ({ request }) => {
 
 test('the keyboard reaches the controls with a visible focus', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Akku' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Yleiskatsaus' })).toBeVisible();
 
   await page.keyboard.press('Tab');
   const skipLink = page.getByRole('link', { name: 'Siirry sisältöön' });

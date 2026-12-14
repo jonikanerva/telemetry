@@ -45,6 +45,8 @@ pub struct CalendarView {
     pub to: Instant,
     /// Every Europe/Helsinki calendar day, oldest first, including empty days.
     pub days: Vec<CalendarDay>,
+    /// Each overlapping activity counts once across the selection.
+    pub totals: CalendarTotals,
     /// Current connectivity and freshness at `generated_at`, from the latest
     /// observations of these seven signals.
     pub vehicle: Vehicle,
@@ -67,6 +69,78 @@ pub struct CalendarDay {
     pub to: Instant,
     /// True for today, including when observed exactly at local midnight.
     pub partial: bool,
+    /// Only the measured portions inside this day.
+    pub totals: CalendarTotals,
+}
+
+/// Totals use observations in the stated bounds, never current status.
+/// Missing measurements are null. A single usable Soc reading is first only.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CalendarTotals {
+    #[schema(required = true)]
+    pub first_soc_percent: Option<f64>,
+    #[schema(required = true)]
+    pub last_soc_percent: Option<f64>,
+    /// Difference between two distinct readings, independent of drive estimates.
+    #[schema(required = true)]
+    pub odometer_change_km: Option<f64>,
+    pub drives: u32,
+    /// Elapsed time in the selected portions, including ongoing drives.
+    /// Null when no drive was observed.
+    #[schema(required = true)]
+    pub driving_seconds: Option<u32>,
+    /// Drives with energy and at least one measured kilometre.
+    pub eligible_drives: u32,
+    /// Sum over eligible drives only, the denominator of Wh/km.
+    #[schema(required = true)]
+    pub drive_km: Option<f64>,
+    /// Net energy used by those same drives. A gain is negative.
+    #[schema(required = true)]
+    pub drive_kwh: Option<f64>,
+    #[schema(required = true)]
+    pub wh_per_km: Option<f64>,
+    pub charges: u32,
+    pub measured_charges: u32,
+    /// Signed battery change over measured charges, not grid energy.
+    #[schema(required = true)]
+    pub charge_kwh: Option<f64>,
+}
+
+fn totals(
+    rows: &super::Rows,
+    from: jiff::Timestamp,
+    to: jiff::Timestamp,
+) -> Result<CalendarTotals, MapError> {
+    let t = domain::summary(&rows.signals, &rows.journal.items, from, to);
+    if [
+        t.odometer_change_km,
+        t.drive_km,
+        t.drive_kwh,
+        t.wh_per_km,
+        t.charge_kwh,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|v| !v.is_finite())
+    {
+        return Err(MapError);
+    }
+    Ok(CalendarTotals {
+        first_soc_percent: t.first_soc_percent,
+        last_soc_percent: t.last_soc_percent,
+        odometer_change_km: t.odometer_change_km,
+        drives: t.drives,
+        driving_seconds: (t.drives > 0)
+            .then(|| u32::try_from(t.driving.as_secs()).map_err(|_| MapError))
+            .transpose()?,
+        eligible_drives: t.eligible_drives,
+        drive_km: t.drive_km,
+        drive_kwh: t.drive_kwh,
+        wh_per_km: t.wh_per_km,
+        charges: t.charges,
+        measured_charges: t.measured_charges,
+        charge_kwh: t.charge_kwh,
+    })
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -192,6 +266,7 @@ fn map_view(rows: &super::Rows, gaps: &Limited<Gap>) -> Result<CalendarView, Map
         generated_at: instant(period.now)?,
         from: instant(period.from)?,
         to: instant(period.to)?,
+        totals: totals(rows, period.from, period.to)?,
         days: period
             .days
             .iter()
@@ -201,6 +276,7 @@ fn map_view(rows: &super::Rows, gaps: &Limited<Gap>) -> Result<CalendarView, Map
                     from: instant(day.from)?,
                     to: instant(day.to)?,
                     partial: day.partial,
+                    totals: totals(rows, day.from, day.to)?,
                 })
             })
             .collect::<Result<_, MapError>>()?,
