@@ -20,3 +20,4 @@ pub mod inspection;
 pub mod journal;
 pub mod pricing;
 pub mod snapshot;
+pub mod tad;

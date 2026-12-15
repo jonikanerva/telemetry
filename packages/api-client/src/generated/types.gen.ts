@@ -1580,6 +1580,67 @@ export type SnapshotSignals = {
  */
 export type SpeedUnit = 'km/h';
 
+export type TadCounters = {
+    assisted_km: number;
+    /**
+     * Exact common vehicle timestamp. The reset date is unknown.
+     */
+    at: Instant;
+    share_percent: number;
+    total_km: number;
+};
+
+export type TadDrive = {
+    /**
+     * Journal odometer estimate for the drive.
+     */
+    distance_km: number | null;
+    end: Instant;
+    evidence: TadEvidence;
+    start: Instant;
+};
+
+export type TadEvidence = {
+    assisted_km: number;
+    /**
+     * First and last assisted readings within the drive, inclusive.
+     */
+    from: Instant;
+    kind: 'observed';
+    partial: boolean;
+    /**
+     * Null without a positive matching total.
+     */
+    share_percent: number | null;
+    to: Instant;
+    /**
+     * Only when the total distance counter covers exactly [from, to].
+     */
+    total_km: number | null;
+} | {
+    kind: 'missing';
+} | {
+    kind: 'loss';
+} | {
+    kind: 'inconsistent';
+} | {
+    kind: 'missing_distance';
+} | {
+    kind: 'truncated';
+};
+
+export type TadView = {
+    /**
+     * Whole completed drives overlapping the selection, newest first.
+     */
+    drives: Array<TadDrive>;
+    gaps: Gaps;
+    generated_at: Instant;
+    latest: TadCounters | null;
+    status: BatteryStatus | null;
+    truncated: boolean;
+};
+
 /**
  * Degrees Celsius.
  */
@@ -2398,6 +2459,56 @@ export type GetSnapshotResponses = {
 };
 
 export type GetSnapshotResponse = GetSnapshotResponses[keyof GetSnapshotResponses];
+
+export type GetTadData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.
+         */
+        end: string;
+        /**
+         * Number of calendar days, including the selected end date.
+         */
+        days: '1' | '7' | '30';
+    };
+    url: '/api/v1/tad';
+};
+
+export type GetTadErrors = {
+    /**
+     * Invalid calendar selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Stored data or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetTadError = GetTadErrors[keyof GetTadErrors];
+
+export type GetTadResponses = {
+    /**
+     * Latest synchronized counters and per-drive evidence.
+     */
+    200: TadView;
+};
+
+export type GetTadResponse = GetTadResponses[keyof GetTadResponses];
 
 export type GetHealthData = {
     body?: never;

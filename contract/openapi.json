@@ -1455,6 +1455,103 @@
         }
       }
     },
+    "/api/v1/tad": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Current Tesla Assisted Driving counters and completed drives in the\nselected Helsinki days. Requires a browser session.",
+        "operationId": "getTad",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Number of calendar days, including the selected end date.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest synchronized counters and per-drive evidence.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TadView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid calendar selection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -5873,6 +5970,242 @@
         "enum": [
           "km/h"
         ]
+      },
+      "TadCounters": {
+        "type": "object",
+        "required": [
+          "at",
+          "assisted_km",
+          "total_km",
+          "share_percent"
+        ],
+        "properties": {
+          "assisted_km": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          },
+          "at": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Exact common vehicle timestamp. The reset date is unknown."
+          },
+          "share_percent": {
+            "type": "number",
+            "format": "double",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "total_km": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0
+          }
+        }
+      },
+      "TadDrive": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "distance_km",
+          "evidence"
+        ],
+        "properties": {
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Journal odometer estimate for the drive."
+          },
+          "end": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/TadEvidence"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
+      },
+      "TadEvidence": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "partial",
+              "assisted_km",
+              "total_km",
+              "share_percent",
+              "kind"
+            ],
+            "properties": {
+              "assisted_km": {
+                "type": "number",
+                "format": "double",
+                "minimum": 0
+              },
+              "from": {
+                "$ref": "#/components/schemas/Instant",
+                "description": "First and last assisted readings within the drive, inclusive."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "observed"
+                ]
+              },
+              "partial": {
+                "type": "boolean"
+              },
+              "share_percent": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "Null without a positive matching total.",
+                "maximum": 100,
+                "minimum": 0
+              },
+              "to": {
+                "$ref": "#/components/schemas/Instant"
+              },
+              "total_km": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "Only when the total distance counter covers exactly [from, to]."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "missing"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "loss"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "inconsistent"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "missing_distance"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "truncated"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TadView": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "status",
+          "latest",
+          "drives",
+          "gaps",
+          "truncated"
+        ],
+        "properties": {
+          "drives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TadDrive"
+            },
+            "description": "Whole completed drives overlapping the selection, newest first."
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TadCounters",
+                "description": "Newest usable pair among the latest 20,000 assisted readings before\n`generated_at`. Independent of the selected days. Null without a pair."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatteryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
       },
       "TemperatureUnit": {
         "type": "string",

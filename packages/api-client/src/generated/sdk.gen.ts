@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zCompareDrivesBody, zCompareDrivesResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zCompareDrivesBody, zCompareDrivesResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -285,6 +285,21 @@ export const getSnapshot = <ThrowOnError extends boolean = false>(options?: Opti
     }).parseAsync(data),
     responseTransformer: async (data) => await zGetSnapshotResponse.parseAsync(data),
     url: '/api/v1/snapshot',
+    ...options
+});
+
+/**
+ * Current Tesla Assisted Driving counters and completed drives in the
+ * selected Helsinki days. Requires a browser session.
+ */
+export const getTad = <ThrowOnError extends boolean = false>(options: Options<GetTadData, ThrowOnError>): RequestResult<GetTadResponses, GetTadErrors, ThrowOnError> => (options.client ?? client).get<GetTadResponses, GetTadErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetTadQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetTadResponse.parseAsync(data),
+    url: '/api/v1/tad',
     ...options
 });
 

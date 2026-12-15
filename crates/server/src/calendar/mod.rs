@@ -9,6 +9,7 @@ pub(crate) mod journal;
 pub mod postgres;
 pub mod route;
 pub mod since_charge;
+pub mod tad;
 
 use std::{fmt, future::Future, pin::Pin, sync::Arc};
 
@@ -101,6 +102,7 @@ pub trait CalendarSource: Send + Sync + fmt::Debug {
         scenario: Option<&'a str>,
     ) -> CalendarFuture<'a, route::DriveRoute>;
     fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, charging::Rows>;
+    fn tad<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, tad::Rows>;
     fn since_charge<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, since_charge::Rows>;
     fn drive<'a>(
         &'a self,
@@ -132,6 +134,7 @@ impl FromRef<AppState> for State {
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_calendar))
+        .routes(routes!(tad::get_tad))
         .routes(routes!(charging::get_charges))
         .routes(routes!(crate::spot::plan::get_next_charge))
         .routes(routes!(since_charge::get_since_charge))

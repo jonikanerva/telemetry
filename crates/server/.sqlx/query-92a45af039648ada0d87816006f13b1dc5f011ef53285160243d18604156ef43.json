@@ -1,0 +1,118 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT a.created_at AS \"at!: jiff_sqlx::Timestamp\",\n               a.value_type AS \"assisted_type!\", a.int_value AS assisted_int,\n               a.float_value AS assisted_float, left(a.text_value, 33) AS assisted_text,\n               t.value_type AS \"total_type!\", t.int_value AS total_int,\n               t.float_value AS total_float, left(t.text_value, 33) AS total_text\n        FROM (\n            SELECT created_at, value_type, int_value, float_value, text_value\n            FROM vehicle_signal\n            WHERE vehicle_id = $1 AND field = $2 AND created_at < $4\n            ORDER BY created_at DESC LIMIT $5\n        ) a\n        JOIN vehicle_signal t ON t.vehicle_id = $1 AND t.field = $3 AND t.created_at = a.created_at\n        ORDER BY a.created_at DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "assisted_type!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "value_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "assisted_int",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "int_value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "assisted_float",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "float_value"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "assisted_text",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_type!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "value_type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "total_int",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "int_value"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "total_float",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "float_value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "total_text",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Int4",
+        "Int4",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      null,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "92a45af039648ada0d87816006f13b1dc5f011ef53285160243d18604156ef43"
+}

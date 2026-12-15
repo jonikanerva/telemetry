@@ -661,3 +661,32 @@ describe('getNextCharge', () => {
     });
   });
 });
+
+describe('getTad', () => {
+  const query = { end: '2026-11-25', days: '7' } as const;
+  it('sends only the calendar selection and rejects an incomplete pair', async () => {
+    const { client, requests } = clientWith(() =>
+      Promise.resolve(
+        json(200, {
+          generated_at: '2026-11-25T10:00:00Z',
+          status: null,
+          drives: [],
+          gaps: { items: [], truncated: false },
+          truncated: false,
+          latest: { at: '2026-11-25T09:30:00Z', assisted_km: 3 },
+        }),
+      ),
+    );
+    expect(await client.getTad(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    const url = new URL(requests[0]?.url ?? '');
+    expect(url.pathname).toBe('/api/v1/tad');
+    expect(Object.fromEntries(url.searchParams)).toEqual(query);
+  });
+  it('distinguishes validated failures from an empty report', async () => {
+    const { client } = clientWith(() => Promise.resolve(problem(503, 'database_unavailable')));
+    expect(await client.getTad(query)).toMatchObject({
+      ok: false,
+      error: { kind: 'problem', problem: { code: 'database_unavailable' } },
+    });
+  });
+});

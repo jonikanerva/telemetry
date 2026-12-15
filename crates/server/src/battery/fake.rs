@@ -275,6 +275,91 @@ impl crate::calendar::CalendarSource for FakeSource {
         })
     }
 
+    fn tad<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::tad::Rows> {
+        Box::pin(async move {
+            use crate::calendar::{
+                journal,
+                tad::{Rows, bounds},
+            };
+            use telemetry_web_domain::{
+                battery::{derive_gaps, gaps::events_between, status},
+                calendar::MAX_HISTORY,
+                consumption::{GEAR_FIELD, MAX_GEAR_ROWS, gear, gear_input, lookback_start},
+                snapshot::summary::HISTORY_RANGE,
+                tad,
+            };
+            let scenario = self.scenario(request.scenario.as_deref()).await?;
+            let period = request.period(scenario.now.timestamp())?;
+            let battery = snapshot(
+                &scenario,
+                &SourceRequest {
+                    key: HISTORY_RANGE,
+                    scenario: None,
+                },
+            )
+            .map_err(SourceError::Internal)?;
+            let VehicleCount::One(id) = battery.vehicles else {
+                return Rows::empty(&period, battery.vehicles);
+            };
+            let (before, readings) = readings(
+                &scenario,
+                id,
+                journal::context(&period),
+                GEAR_FIELD,
+                gear,
+                MAX_GEAR_ROWS,
+            );
+            let gears = gear_input(before.map(|(_, gear)| gear), readings, MAX_GEAR_ROWS);
+            let spans = tad::completed(&period, &gears);
+            let (start, stop) = bounds(&period, &spans);
+            let events = events_between(
+                start,
+                stop,
+                &facts(&scenario).map_err(SourceError::Internal)?.events,
+            );
+            let gaps = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
+            let mut rows: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    s.vehicle_id == id
+                        && tad::FIELDS.contains(&s.field)
+                        && s.created_at.timestamp() < period.now
+                })
+                .map(|s| (s.field, signal_row(s)))
+                .collect();
+            rows.sort_unstable_by_key(|(_, r)| r.times.created_at);
+            let latest = rows
+                .iter()
+                .rev()
+                .filter(|(field, _)| *field == tad::ASSISTED)
+                .take(MAX_HISTORY)
+                .find_map(|(_, a)| {
+                    let at = a.times.created_at;
+                    let index = rows.partition_point(|(_, r)| r.times.created_at < at);
+                    let (_, total) = rows
+                        .iter()
+                        .skip(index)
+                        .take_while(|(_, r)| r.times.created_at == at)
+                        .find(|(f, _)| *f == tad::TOTAL)?;
+                    tad::counters(at, &a.value, &total.value)
+                });
+            rows.retain(|(_, r)| (lookback_start(start)..stop).contains(&r.times.created_at));
+            let mut drives = tad::drives(&spans, &rows, &gaps);
+            drives.truncated |= gears.truncated;
+            Ok(Rows {
+                generated_at: period.now,
+                status: status(&battery.window, &battery.tiles, battery.connectivity),
+                latest,
+                drives,
+                gaps,
+            })
+        })
+    }
+
     fn charging<'a>(
         &'a self,
         request: &'a crate::calendar::Request,

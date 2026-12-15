@@ -161,6 +161,11 @@ function OverviewData({ view, current }: { readonly view: CalendarView; readonly
           <span>{fi.historicSoc(formatNumber(soc.value), formatDateTime(Date.parse(soc.created_at)))}</span>
         ) : null}
         <div className="overview-links">
+          <Link className="energy-link" to="/" search={{ ...current, view: 'tad' }}>
+            <Icon name="car" />
+            {fi.tad.link}
+            <Icon name="next" />
+          </Link>
           <Link className="energy-link" to="/" search={{ ...current, view: 'charges' }}>
             <Icon name="charge" />
             {fi.journalKinds.charge}

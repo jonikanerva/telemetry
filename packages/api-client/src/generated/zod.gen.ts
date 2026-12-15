@@ -936,6 +936,56 @@ export const zSnapshotSignals = z.object({
  */
 export const zSpeedUnit = z.enum(['km/h']);
 
+export const zTadCounters = z.object({
+    assisted_km: z.number().gte(0),
+    at: zInstant,
+    share_percent: z.number().gte(0).lte(100),
+    total_km: z.number().gte(0)
+});
+
+export const zTadEvidence = z.union([
+    z.object({
+        assisted_km: z.number().gte(0),
+        from: zInstant,
+        kind: z.enum(['observed']),
+        partial: z.boolean(),
+        share_percent: z.number().gte(0).lte(100).nullable(),
+        to: zInstant,
+        total_km: z.number().nullable()
+    }),
+    z.object({
+        kind: z.enum(['missing'])
+    }),
+    z.object({
+        kind: z.enum(['loss'])
+    }),
+    z.object({
+        kind: z.enum(['inconsistent'])
+    }),
+    z.object({
+        kind: z.enum(['missing_distance'])
+    }),
+    z.object({
+        kind: z.enum(['truncated'])
+    })
+]);
+
+export const zTadDrive = z.object({
+    distance_km: z.number().nullable(),
+    end: zInstant,
+    evidence: zTadEvidence,
+    start: zInstant
+});
+
+export const zTadView = z.object({
+    drives: z.array(zTadDrive),
+    gaps: zGaps,
+    generated_at: zInstant,
+    latest: zTadCounters.nullable(),
+    status: zBatteryStatus.nullable(),
+    truncated: z.boolean()
+});
+
 /**
  * Degrees Celsius.
  */
@@ -1254,6 +1304,20 @@ export const zGetSinceChargeResponse = zSinceChargeView;
  * The newest stored value of each field.
  */
 export const zGetSnapshotResponse = zVehicleSnapshot;
+
+export const zGetTadQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ])
+});
+
+/**
+ * Latest synchronized counters and per-drive evidence.
+ */
+export const zGetTadResponse = zTadView;
 
 /**
  * The server answers requests.
