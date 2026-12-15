@@ -32,12 +32,6 @@ id = "GO-2022-0646"
 effectiveUntil = 2027-02-24
 reason = "Not affected (M: module only, s3crypto is not imported). See docs/security/image-advisories.md#githubcomawsaws-sdk-go"
 
-# --- github.com/gorilla/websocket ---
-[[IgnoredVulns]]
-id = "GO-2026-6278"
-effectiveUntil = 2027-02-24
-reason = "Not affected (C: the server role never makes a mask key). See docs/security/image-advisories.md#githubcomgorillawebsocket"
-
 # --- github.com/teslamotors/fleet-telemetry ---
 [[IgnoredVulns]]
 id = "GO-2026-5553"
@@ -55,3 +49,34 @@ reason = "Not affected (P: otel/baggage parsing is not called). See docs/securit
 id = "GO-2026-6974"
 effectiveUntil = 2027-02-24
 reason = "Not affected (C: autoSpan exists only when an eBPF auto-instrumentation agent attaches; none does). See docs/security/image-advisories.md#goopentelemetryiooteltrace"
+
+# --- Go standard library and golang.org/x/net ---
+[[IgnoredVulns]]
+id = "GO-2026-7037"
+effectiveUntil = 2027-02-24
+reason = "Class C. The active handlers do not parse forms or proxy backend responses. The profiler is disabled. See docs/security/image-advisories.md#go-http-and-json"
+
+[[IgnoredVulns]]
+id = "GO-2026-7038"
+effectiveUntil = 2027-02-24
+reason = "Class C. The decoder reads trusted local configuration. Vehicle records are binary. No ZMQ key files are configured. See docs/security/image-advisories.md#go-http-and-json"
+
+[[IgnoredVulns]]
+id = "GO-2026-7039"
+effectiveUntil = 2027-02-24
+reason = "Class C. Multipart parsing occurs on the disabled profiling path. No active handler reads a multipart form. See docs/security/image-advisories.md#go-http-and-json"
+
+[[IgnoredVulns]]
+id = "GO-2026-7049"
+effectiveUntil = 2027-02-24
+reason = "Class C. Airbrake and HTTP dispatch clients are disabled. The affected outbound proxy flow is absent. See docs/security/image-advisories.md#go-http-and-json"
+
+[[IgnoredVulns]]
+id = "GO-2026-7051"
+effectiveUntil = 2027-02-24
+reason = "Class C. No active client converts a peer-supplied hostname on the flagged HTTP paths. Covers stdlib and x/net. See docs/security/image-advisories.md#go-http-and-json"
+
+[[IgnoredVulns]]
+id = "GO-2026-7052"
+effectiveUntil = 2027-02-24
+reason = "Class C. The handlers set no response trailers and forward no backend responses. Covers stdlib and x/net. See docs/security/image-advisories.md#go-http-and-json"

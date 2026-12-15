@@ -287,6 +287,8 @@ echo "image-check: 1. PID 1, credentials, environment, open-file limit"
   fail "PID 1 is not ingest run"
 check_credentials 1 ingest
 check_ingest_environment 1
+docker exec -i --user 10001:10001 "$name" sh -s < scripts/image-check-resolver.sh ||
+  fail "repeat the resolver assessment for the ingest image"
 # docs/security/image-advisories.md relies on this list of libraries.
 libraries="$(in_container ldd /usr/local/bin/ingest | awk '{ print $1 }' | sed 's|^.*/||' | sort | tr '\n' ' ')"
 echo "ingest links: $libraries"

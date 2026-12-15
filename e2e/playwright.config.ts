@@ -13,7 +13,7 @@
 // certificate in e2e/.tls/ (ignored by Git). The browsers and the readiness
 // check do not trust that certificate, so both ignore HTTPS errors:
 // `use.ignoreHTTPSErrors` and `webServer.ignoreHTTPSErrors` of Playwright
-// 1.65 (https://playwright.dev/docs/api/class-testoptions#test-options-ignore-https-errors,
+// 1.66 (https://playwright.dev/docs/api/class-testoptions#test-options-ignore-https-errors,
 // https://playwright.dev/docs/api/class-testconfig#test-config-web-server).
 // The port is fixed, because every worker process loads this file and a
 // random port would differ between the processes. E2E_PORT changes it.
