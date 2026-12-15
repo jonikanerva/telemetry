@@ -143,6 +143,10 @@ cause in a new PR, and merge again.
 
 ## 3. Post-release checks
 
+Check the resolver before and after each release, and on a change of
+service variables or DNS settings. Follow the [shared check](security/image-advisories.md#resolver-settings)
+for `telemetry-web`.
+
 Record each result in the PR. A check that cannot run yet is "pending"
 with its reason.
 

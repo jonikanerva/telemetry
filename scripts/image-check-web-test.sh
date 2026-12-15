@@ -53,7 +53,7 @@ accepts() {
 # The entry points of each accepted glibc advisory of the web ignore file.
 for symbol in regcomp regexec catopen catgets wcrtomb __wcrtomb_chk \
   wcsrtombs __wcsrtombs_chk wcsnrtombs __wcsnrtombs_chk setlocale \
-  newlocale uselocale; do
+  newlocale uselocale __res_state _res res_nquery __res_ninit; do
   rejects "$symbol"
 done
 # One name of each other pattern family (W5), and the environment (W4).
@@ -63,7 +63,20 @@ for symbol in re_search_2 rpmatch glob64 __glob64_time64 wordexp \
 done
 # Permitted control: imports of the kind that the server has.
 accepts memcpy malloc getaddrinfo strerror_r pthread_create __cxa_finalize \
-  getenv catclose wcslen
+  getenv catclose wcslen __res_init
+
+# Cover the configuration part of the resolver decision independently of
+# the symbol table. The images run this same script with no file argument.
+(
+  unset RES_OPTIONS
+  guard="$root/scripts/image-check-resolver.sh"
+  printf 'options ndots:1\n' > "$work/resolver"
+  sh "$guard" "$work/resolver" || exit 1
+  if RES_OPTIONS=no-aaaa sh "$guard" "$work/resolver" 2>/dev/null; then exit 1; fi
+  if sh "$guard" "$work/missing" 2>/dev/null; then exit 1; fi
+  printf 'options ndots:1 no-aaaa\n' > "$work/resolver"
+  if sh "$guard" "$work/resolver" 2>/dev/null; then exit 1; fi
+) || fail "the resolver guard must reject overrides and unreadable settings"
 # A symbol without a version and a weak symbol.
 printf '                 U catopen\n' > "$work/nm"
 sh "$script" imports < "$work/nm" > /dev/null 2>&1 && fail "catopen without a version passes"

@@ -18,8 +18,8 @@ jq = "1.8.2"
 crane = "0.22.1"
 # The build-time runtime and the package manager of the SPA (STACK.md §1).
 # Node is not a production requirement: the web image serves the built files.
-node = "26.14.0"
-pnpm = "12.28.0"
+node = "26.15.0"
+pnpm = "12.29.0"
 
 [tasks.setup]
 description = "Install the pinned tools, the Rust toolchain, the locked dependencies, and the browser of the tests"
@@ -163,6 +163,7 @@ run = [
   "sh scripts/ci-select-test.sh",
   "sh -n scripts/image-check.sh",
   "sh -n scripts/image-check-web.sh",
+  "sh -n scripts/image-check-resolver.sh",
   "sh -n scripts/image-check-web-test.sh",
   # The glibc import check of the web image with symbol-name fixtures, and
   # a row for each entry of the web ignore file that rests on W5.
@@ -472,8 +473,8 @@ fi
 # deployment test reads the file with serde_json, which keeps the last
 # repeated key. So: one JSON value, no repeated key (the leaf paths of the
 # token stream equal those of the parsed value), lowercase keys outside the
-# record type names, only the Tesla production CA, no status server, and
-# no profiler.
+# record type names, only the Tesla production CA, no status server, no
+# profiler, no Airbrake client and no ZMQ JSON key files.
 if ! jq -n -e --stream '
   [inputs] as $events
   | [fromstream($events[])] as $values
@@ -484,10 +485,12 @@ if ! jq -n -e --stream '
     and ([$c | paths | select(.[0] != "records" or length == 1) | .[-1] | strings] | all(test("^[a-z0-9_]+$")))
     and (($c.use_default_eng_ca // false) == false)
     and (($c.tls.ca_file // "") == "")
+    and ($c | has("airbrake") | not)
+    and ($c.zmq | has("server_key_json_path") or has("allowed_public_keys_json_path") | not)
     and (($c.status_port // 0) == 0)
     and (($c.monitoring.profiler_port // 0) == 0))
 ' ingest/server_config.json > /dev/null; then
-  echo "vuln: ingest/server_config.json breaks a deployment fact of the ignore files (one JSON value, repeated or uppercase keys, client CAs, status port, or profiler)"
+  echo "vuln: ingest/server_config.json breaks a deployment fact of the ignore files (one JSON value, repeated or uppercase keys, client CAs, status port, profiler, Airbrake, or ZMQ key paths)"
   status=1
 fi
 cargo deny --locked check advisories || status=1

@@ -1,19 +1,10 @@
 # Image advisories: triage of the ingest image and the web image
 
-Status: the triage covers the advisory data of 26 November 2026 and, for
-the programs of the entrypoint, of 27 November 2026 (the triage snapshot).
-The Go modules and the static C libraries of
-`tesla/fleet-telemetry:v0.10.2` use the advisory data of 6 December 2026. The reviewed ignore files
-`docs/security/osv-scanner-tesla-fleet-telemetry.toml` and
-`docs/security/osv-scanner-debian.toml` record the decisions of this
-document for the ingest image in `mise run vuln`. Each ignore entry expires
-on its date ("Ignore files and deployment facts"). The web image
-(`webapp/Dockerfile`) has the same base image and its own ignore file,
-`docs/security/osv-scanner-web-debian.toml`; the section "Web image"
-states which Debian 13 decisions apply to it and why. The web decisions for
-gcc-14 use the advisory data of 28 November 2026. The Debian 13
-openssl groups use the advisory data of 6 December 2026. The glibc groups
-of both images use the advisory data of 9 December 2026.
+Updated on 15 December 2026 for Tesla v0.10.2 and Debian 13.8.
+The image filters record individual decisions for the Go binary and
+both uses of Debian 13. See [the expiry rules](#ignore-files-and-deployment-facts)
+and [the resolver checks](#resolver-settings). The separate Debian 12
+override covers files left behind in the upstream stage.
 
 ## Owner summary
 
@@ -26,18 +17,18 @@ does not verify. The metrics port 9090 listens on `127.0.0.1` only, so it
 is not reachable from outside the container. The profiler and the status
 port are off.
 
-**What is not exposed.** All 6 advisory groups of the Go modules in
-`/fleet-telemetry` are "not affected" in this deployment. 5 of them do not
-affect the deployed code paths, and one is a false positive:
+**Go exposure.** The current configuration excludes the conditions
+for ten advisory groups in `/fleet-telemetry`. The remaining group
+is a version detection error.
 
 | Class | Groups | Meaning |
 | ----- | ------ | ------- |
 | M | 2 | Module only: the binary does not import the vulnerable package. |
 | P | 1 | The package is imported, but the vulnerable symbol is not called. |
-| C | 2 | The symbol is called, but the vulnerable condition does not occur (client-only behaviour; auto-instrumentation that is not attached). |
+| C | 7 | A symbol is present, but the configured paths lack the required condition. |
 | F | 1 | False positive (GO-2026-5553). |
 
-The 67 Debian 12 advisories of the upstream image are not in the
+The 59 gating Debian 12 groups of the upstream image are not in the
 production image, because the Dockerfile copies only the binary.
 
 **What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 27
@@ -45,54 +36,45 @@ advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
 openssl DSA-6682-1, glibc DSA-6693-1). Debian published the fixes after the newest base image. The Dockerfile
 runs `apt-get upgrade`, so each Railway build installs them. A running
 service has a fix only after a build that installed it; the build log of
-the release shows this (STACK.md §15). 51 Debian 13 groups have no Debian fix; they
-are accepted as a group with a reassessment rule. 10 of them are in
-libraries that the server process loads (glibc, libstdc++, libgcc).
+the release shows this (STACK.md §15). The 59 Debian 13 groups with
+no Debian fix carry reassessment conditions. Eleven concern libraries
+loaded in the ingest container (glibc, libstdc++, and libgcc).
 
-**Known exploited.** No compared CVE is in the CISA Known Exploited
-Vulnerabilities catalog (version 2026.12.08, 1815 entries; 0 matches).
-Compared on 9 December 2026: the CVE IDs of the image scans of
-`tesla/fleet-telemetry:v0.10.2` (64) and `debian:trixie-slim` (100)
-without ignore files, the CVE IDs of the entries of the three ignore
-files with the OSV aliases (78), and the 49 CVE IDs that OSV lists for
-the static C libraries (see "Static C libraries"); 163 distinct IDs.
+**Known exploited.** On 15 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
+(version 2026.12.11, 1,826 entries) matched none of 194 distinct CVEs.
+The counts before deduplication across sets are 71 for the upstream
+archive, 108 for the base and 66 for static C. These include the OSV
+aliases and upstream CVE references, including lower-priority image
+findings. Absence from the catalog does not establish safety.
 
-**Needs action.** None.
-
-**Decisions for the owner.**
-
-1. Accept the residual risk: the internet-facing binary carries Go
-   modules and static C libraries with known advisories. The protection depends on mTLS, on
-   the dispatcher configuration, and on the loopback listeners. A holder
-   of a valid Tesla vehicle certificate passes mTLS. A check fails when
-   the configuration breaks one of these facts ("Ignore files and
-   deployment facts").
+**Remaining risk.** The upstream binary still contains Go 1.27.4 and
+x/net v0.63.0. Recheck when Tesla ships a new release. The glibc
+resolver decision depends on the runtime settings of both services.
+Rebuild both when a Debian fix becomes available. The project keeps
+the existing expiry dates, scan scope and independent review rule.
 
 ## Scope, sources, and method
 
 | Item | Value |
 | ---- | ----- |
 | Upstream image | `tesla/fleet-telemetry:v0.10.2`, linux/amd64 digest `sha256:2e0204e2b56c1c739185d0638db824bc9f8661f367c05701a15e418afd9eb93b`, created 2026-12-01 |
-| Upstream source | tag `v0.10.2` = commit [`012d543`](https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d). On 6 December 2026, upstream `main` is at the same commit. |
+| Upstream source | tag `v0.10.2` = commit [`012d543`](https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d). On 15 December 2026, upstream `main` is at the same commit. |
 | Binary | `/fleet-telemetry`, SHA-256 `8e9460e8cf49a6e5faf0f219dc1ff7318ae7449dcbd20d49974c42b64903c066`, Go 1.27.4, `CGO_ENABLED=1`, linux/amd64 |
 | Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`. This is the same image as `trixie-20261123-slim`, the newest dated tag. Debian 13.8. |
 | Scanner | osv-scanner 2.7.1 (commit `02f96a4`), through `mise run vuln` |
-| Call-graph check | govulncheck v1.10.0, vulnerability database of 2026-12-04 |
-| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.08 |
+| Call-graph check | govulncheck v1.11.0, vulnerability database of 2026-12-11 |
+| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.11 |
 
 Counts of the scan without ignore files:
 
-- `tesla/fleet-telemetry:v0.10.2`: the table shows 82 advisories. These
-  are 6 Go alias groups (8 IDs) in `/fleet-telemetry`, plus 76 Debian 12
-  group rows. The distroless image has one dpkg status file for each
-  binary package, and the table counts a group once for each file: gcc-12
-  appears four times. The Debian 12 rows contain 67 distinct IDs. More
-  Debian 12 rows have the urgency "unimportant" and are hidden.
-- `debian:trixie-slim`: the table shows 88 advisories. These are 78
-  distinct groups; the table counts the 5 util-linux groups three times,
-  once for each util-linux version string. 28 more groups have the Debian
-  urgency "unimportant". osv-scanner hides them, and they do not fail the
-  scan.
+- `tesla/fleet-telemetry:v0.10.2` has 90 rows. The binary accounts
+  for 13 Go package/group rows across 11 groups. Two affect both the
+  standard library and x/net. The remaining 77 Debian 12 rows cover
+  59 gating groups. The scanner counts gcc-12 against four files and
+  hides 12 additional low-priority rows.
+- `debian:trixie-slim` has 96 rows across 86 gating groups. Five
+  util-linux groups each occur at three versions. The scanner hides
+  another 28 low-priority rows.
 
 ### Call-graph analysis (govulncheck)
 
@@ -101,32 +83,33 @@ without a called symbol, and a required module without an imported
 package. The source mode builds a call graph from `main`. The binary mode
 reads the symbols that the linker kept.
 
-Commands, in an isolated scratch directory with a checkout of tag
-`v0.10.2`:
+The source and binary scans used Go 1.27.4, matching the binary.
+The linux/amd64 source scan used Apple clang 21 targeting x86_64-linux-gnu
+with Debian bookworm headers and a pkg-config shim for libzmq 4.3.5.
+The shim supplies the directory of `zmq.h` and `-lzmq` for cgo type
+checking. This analysis does not execute the server.
 
 ```sh
-go install golang.org/x/vuln/cmd/govulncheck@latest   # v1.10.0
-# Source mode. pebbe/zmq4 needs zmq.h for type checking: a pkg-config
-# shim gives the include path of zmq.h from libzmq tag v4.3.5.
-CGO_ENABLED=1 PKG_CONFIG=<shim> govulncheck -C <checkout> -show verbose ./cmd/...
-CGO_ENABLED=1 PKG_CONFIG=<shim> govulncheck -C <checkout> -format json ./cmd/...
-# Binary mode on the binary from the image layer.
-govulncheck -mode=binary -show verbose <extracted>/fleet-telemetry
+# Install in scratch space, then run in the checkout of v0.10.2.
+export GOBIN="$(mktemp -d)"
+export PATH="$GOBIN:$PATH"
+export GOTOOLCHAIN=go1.27.4
+nice -n 19 go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+# Set CC and PKG_CONFIG as described above.
+export GOOS=linux GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=1 CGO_LDFLAGS=-lstdc++
+nice -n 19 go list -deps -compiled ./cmd/...
+nice -n 19 govulncheck -format json ./cmd/...
+nice -n 19 govulncheck -mode=binary -format json ../fleet-telemetry
 ```
 
-Results:
-
-| Mode | Called symbol | Imported package only | Required module only |
-| ---- | ------------- | --------------------- | -------------------- |
-| Source (`./cmd/...`) | 2 | 1 | 2 |
-| Binary | 2 | 1 | 2 |
+All 61 third-party module versions agree with the tagged build inputs.
+Both JSON software inventories report Go 1.27.4. At the strongest
+level per group, Linux source, Linux binary and the darwin/arm64
+source cross-check each gave seven symbol, one package-only and two
+module-only groups. The main module needs separate verification.
 
 Limitations:
 
-- The source mode ran for darwin/arm64, the host platform. A cross
-  analysis for linux/amd64 needs a Linux C tool chain for cgo, and none is
-  available. The binary mode on the real linux/amd64 binary is the cross
-  check. Both modes give the same groups at the same levels.
 - The binary mode reports symbols that the linker kept, for example
   methods reachable through an interface. It does not prove a call.
 - Some source traces go from `main` directly into a module through an
@@ -174,8 +157,8 @@ check ("Ignore files and deployment facts").
    ([`handshake_server_tls13.go#L95-L98`](https://github.com/golang/go/blob/go1.27.4/src/crypto/tls/handshake_server_tls13.go#L95-L98)).
    No handler, including `/status`, is reachable without a verified
    certificate. Before the handshake completes, only Go 1.27.4 `crypto/tls`
-   and `crypto/x509` process peer bytes. govulncheck found no standard
-   library advisory for Go 1.27.4.
+   and `crypto/x509` process peer bytes. The six newly flagged standard-library
+   groups concern later HTTP and JSON paths, outside the TLS handshake.
    **Limit:** mTLS is a compensating control, not a reason for "not
    affected". Any holder of a valid certificate from Tesla's vehicle CA
    passes it, for example a vehicle with a compromised infotainment
@@ -245,7 +228,8 @@ check ("Ignore files and deployment facts").
    therefore requires one JSON value, no repeated key (the leaf paths of
    the `jq --stream` token stream equal those of the parsed value), and
    lowercase keys (`^[a-z0-9_]+$`) outside the record type names in
-   `records`.
+   `records`. The same check now rejects Airbrake configuration and
+   the two optional ZMQ JSON key file settings.
 
 ## Decision classes
 
@@ -256,8 +240,8 @@ check ("Ignore files and deployment facts").
 - **D (not affected while the premise holds):** vulnerable symbols are
   reachable only through a dispatcher that this deployment does not
   configure (fact 5). A check fails when the premise breaks.
-- **C (not affected):** the code is called, but the vulnerable condition
-  does not occur, with evidence from the source.
+- **C (not affected):** the graph reaches a symbol, but the configured
+  handlers, data sources or arguments exclude the vulnerable condition.
 - **F (false positive):** the advisory does not apply to the deployed
   version.
 - **Fixed in build:** the build installs the fixed version.
@@ -265,7 +249,7 @@ check ("Ignore files and deployment facts").
   rule apply.
 - **Needs action:** a fix is due. No ignore entry is allowed.
 
-The KEV column shows "no" when the catalog version 2026.12.08 does not
+The KEV column shows "no" when the catalog version 2026.12.11 does not
 list the CVE. The catalog lists only CVE IDs, so an advisory without a CVE
 ID cannot be in it. Severity is the GitHub advisory rating with the score
 that osv-scanner shows. "not rated" means that OSV has no severity for the
@@ -287,13 +271,35 @@ v1.44.278. Imported only by `datastore/kinesis` (`aws`, `aws/session`,
 | GO-2022-0635 (CVE-2020-8912, GHSA-7f33-f4f5-xwgw) | not rated | no | `service/s3/s3crypto` is not imported. govulncheck: module only. No fix exists in SDK v1. | M |
 | GO-2022-0646 (CVE-2020-8911, GHSA-f5pg-7wfw-84q9) | not rated | no | Same as above. | M |
 
-### github.com/gorilla/websocket
+### Go HTTP and JSON
 
-v1.5.3. The vehicle connection uses this module in the server role.
+The [December security release](https://groups.google.com/g/golang-announce/c/m-SiZ8ZdQyI)
+fixes all six groups in Go 1.27.5. GO-2026-7051 and GO-2026-7052 also
+require x/net v0.64.0 for the separate module. The upstream binary has
+v0.63.0. OSV supplied no severity for these six groups. Both scans found
+symbols for all six groups. All six have class C and no KEV match.
 
-| ID (aliases) | Severity | KEV | Reachability and evidence | Decision |
-| ------------ | -------- | --- | ------------------------- | -------- |
-| GO-2026-6278 (GHSA-w67g-5rqw-f597) | not rated | no CVE | The advisory is about the weak random source of the WebSocket mask key. `Upgrader.Upgrade` and `Conn.ReadMessage` are called on the vehicle path ([`server.go#L211`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/server.go#L211), [`socket.go#L200`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/socket.go#L200)). Only a client makes mask keys: `newMaskKey` is called only when `!c.isServer` ([websocket v1.5.3 `conn.go#L430-L436`, `#L603-L606`](https://github.com/gorilla/websocket/blob/v1.5.3/conn.go#L430-L436)), and `Upgrader` creates the connection with `isServer` true ([`server.go#L204`](https://github.com/gorilla/websocket/blob/v1.5.3/server.go#L204)). The client role (`Dialer.Dial`) is used only by the MQTT WebSocket transport (fact 5). The connection is also inside TLS. | C |
+The Tesla [streaming server](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/streaming/server.go#L80-L145)
+handles the WebSocket upgrade and serves a fixed status response.
+The [metrics server](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/server/monitoring/metrics_server.go#L35-L68)
+uses its own handler. Neither uses the default mux that registers
+[pprof](https://github.com/golang/go/blob/go1.27.4/src/net/http/pprof/pprof.go#L95-L105).
+The profiler is off (fact 6). No HTTP dispatcher is enabled (fact 5).
+[Airbrake](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config.go#L563-L579)
+has a separate switch. The deployment configuration omits it, so the notifier
+is nil. The `vuln` check enforces this premise.
+
+| Group | Reason for the decision |
+| ----- | ----------------------- |
+| [GO-2026-7037](https://pkg.go.dev/vuln/GO-2026-7037) (CVE-2026-97048) | The form-reading trace runs through [pprof.Profile](https://github.com/golang/go/blob/go1.27.4/src/net/http/pprof/pprof.go#L144-L146). The active handlers neither parse forms nor proxy responses. |
+| [GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038) (CVE-2026-97050) | The legacy JSON decoder reads [local configuration](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/config/config_initializer.go#L43-L53). gRPC reads a literal empty object. [ZMQ key files](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/datastore/zmq/zmq.go#L130-L158) are disabled. The vehicle sends a [binary envelope](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/telemetry/serializer.go#L37-L59) with protobuf records. No vehicle-controlled JSON decode was identified. |
+| [GO-2026-7039](https://pkg.go.dev/vuln/GO-2026-7039) (CVE-2026-97049) | The disabled profiler would reach [multipart parsing](https://github.com/golang/go/blob/go1.27.4/src/net/http/request.go#L1393-L1445). Active handlers do not read multipart forms. |
+| [GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049) (CVE-2026-97053) | The outbound client traces involve Airbrake or Kinesis. Neither runs. The deployment does not send the affected sequence of requests through an HTTPS proxy. |
+| [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) (CVE-2026-97044) | Airbrake, MQTT and Kinesis are off. No handler supplies a peer-controlled host to the [outgoing request conversion](https://github.com/golang/go/blob/go1.27.4/src/net/http/request.go#L603-L632). The separate x/net IDNA trace starts at Airbrake. |
+| [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) (CVE-2026-97047) | HTTP/2 serving is reachable, but no active handler forwards a backend response or sets [response trailers](https://github.com/golang/go/blob/go1.27.4/src/net/http/internal/http2/server.go#L2601-L2603). Neither scan showed ReverseProxy.ServeHTTP. Separate x/net/http2 is package only. |
+
+[GO-2026-6278](https://pkg.go.dev/vuln/GO-2026-6278) was withdrawn on
+9 December. Its old filter has been removed.
 
 ### github.com/teslamotors/fleet-telemetry
 
@@ -499,7 +505,7 @@ scanner result):
 | Component | Release commit | OSV records | Decision |
 | --------- | -------------- | ----------- | -------- |
 | OpenSSL 3.5.8 | `f4dc4d5` (tag `openssl-3.5.8`) | 27 (27 CVE IDs) | Not affected while the `kafka` dispatcher is not configured (class D). The records were not compared one by one. |
-| libcurl 8.22.0 | `0134682` (tag `curl-8_22_0`) | 21 (21 CVE IDs) | Class D, as above. Not compared one by one. |
+| libcurl 8.22.0 | `0134682` (tag `curl-8_22_0`) | 38 (38 CVE IDs) | Class D, as above. Not compared one by one. |
 | zlib 1.3.2 | `da607da` (tag `v1.3.2`) | 1 (CVE-2026-85091) | Not affected: the fault is in `gzwrite`, and the gzip file functions are not linked (no `gzwrite.o`, no `gzwrite` symbol). |
 | zstd 1.5.7 | `f8745da` (tag `v1.5.7`) | 0 | No record. |
 | lz4 1.9.4 | `5ff8396` (tag `v1.9.4`) | 0 | No record. |
@@ -508,8 +514,8 @@ scanner result):
 | SHA-1 (libzmq copy) | none of its own | not applicable | A file of the libzmq repository, covered by the libzmq 4.3.5 query. Reachable only through the WebSocket transport, which is not configured. |
 | libsodium 1.0.22 | `77e1ce5` (tag `1.0.22-RELEASE`) | 0 | Not linked (see above). |
 
-An empty OSV answer does not prove that no vulnerability exists. The 49
-CVE IDs of these records are not in the CISA KEV catalog 2026.12.08. The
+An empty OSV answer does not prove that no vulnerability exists. The 66
+CVE IDs of these records are not in the CISA KEV catalog 2026.12.11. The
 OpenSSL and curl records are not compared one by one, because the code is
 not reachable in this deployment; the dispatcher check of the deployment
 test guards this decision. Compare them before any change enables the `kafka`
@@ -520,8 +526,8 @@ STACK.md §13 records this surface as a gap without a scanner.
 ## Debian 12 packages of the upstream image
 
 The upstream image is based on `gcr.io/distroless/cc-debian12`. The scan
-finds 67 Debian 12 advisories in 5 source packages: `ca-certificates`
-(1), `gcc-12` (7), `glibc` (35), `openssl` (21), and `tzdata` (3).
+finds 59 gating Debian 12 groups across `ca-certificates` (1),
+`gcc-12` (6), `glibc` (29), `openssl` (20), and `tzdata` (3).
 
 Decision: **not in the production image.** Evidence: the production
 `Dockerfile` copies only `/fleet-telemetry` from the stage `upstream`
@@ -564,27 +570,24 @@ the build".
 
 ### No Debian fix: accepted as a group
 
-51 groups have no fix in Debian 13 in the triage snapshot (for openssl:
-in the advisory data of 6 December 2026; for sqlite3: of 7 December 2026;
-for glibc: of 9 December 2026). Decision:
-**accepted.** The only network input to the service is the mTLS port, and
-the running service does not execute the affected package tools.
+On 15 December 2026, 59 groups had no Debian 13 fix. The acceptance
+depends on the individual conditions below. The package indexes for
+trixie, trixie-updates and trixie-security still provide the four sets
+of fixes listed above. Both deployed services had the corresponding
+versions of libc6, libc-bin, passwd, libzstd1 and libssl3t64. Recheck the
+new builds and processes after deployment.
 
-Loaded by the running server process and by `ingest` (10 groups).
-`ingest` (Rust; PID 1 under Docker, PID 2 under the init of Railway) runs in the same image. Premise
-(checked): it links only glibc (`libc.so.6`, `libm.so.6`, the ELF
-interpreter) and `libgcc_s.so.1` (gcc-14), the packages of this table;
-the C code of `aws-lc-sys` is linked statically. This is the expected
-result for the Rust target `x86_64-unknown-linux-gnu`. The CI job
-`image-check` fails when `ldd` of `/usr/local/bin/ingest` in the built
-image lists another library.
+Loaded by the ingest processes (11 groups). The Rust binary loads glibc
+and libgcc_s. The Tesla binary also loads libstdc++. CI checks the Rust
+binary with `ldd`. The `aws-lc-sys` C code is linked statically.
 
 | Source package | Groups (max score) |
 | -------------- | ------------------ |
-| glibc (`libc6`) | DEBIAN-CVE-2026-145112 (3.7), -146837 (7.0), -146838 (not rated) |
+| glibc (`libc6`) | DEBIAN-CVE-2026-145112 (3.7), -146837 (7.0), -146838 (7.4), -148716 (unrated in OSV) |
 | gcc-14 (`libstdc++6`, `libgcc-s1`) | DEBIAN-CVE-2026-95619 (7.7), -102010 (7.0), -114690 (6.2), -114691 (5.9), -115455 (6.5), -115456 (3.7), -125709 (4.2) |
 
-The three glibc groups, with the dynamic imports of each object that a
+For the DNS case see [resolver settings](#resolver-settings) below.
+The three earlier glibc groups, with the dynamic imports of each object that a
 process of the ingest image loads or runs. Checked with `objdump -T` on
 9 December 2026, linux/amd64: `/fleet-telemetry`, `libstdc++.so.6`,
 `libgcc_s.so.1`, and `libm.so.6`, and `dash`, `rm`, `chown`, `setpriv`,
@@ -620,7 +623,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (36 groups). Besides its shell builtins, the entrypoint runs
+packages (43 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -633,9 +636,9 @@ named above. The `chmod` and `install` steps run at build time.
 | ncurses | DEBIAN-CVE-2025-6141 (4.8), DEBIAN-CVE-2025-69720 (7.8) |
 | openssl | DEBIAN-CVE-2026-95690 (5.3), -121481 (5.9) |
 | pam | DEBIAN-CVE-2025-8941 (7.8), DEBIAN-CVE-2026-54411 (6.9) |
-| perl | DEBIAN-CVE-2026-9538 (7.5), -15534 (5.7), -40558 (not rated), -82560 (7.5) |
+| perl | DEBIAN-CVE-2026-9538 (7.5), -15534 (5.7), -40558 (5.3), -82560 (7.5), -139841, -139842, -139843, -139845, -148636 (7.5), -151128, -151129 (omitted scores are unrated) |
 | shadow | DEBIAN-CVE-2024-56433 (3.6) |
-| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (3.3), -145577 (2.5) |
+| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (4.8), -145577 (2.0) |
 | systemd | DEBIAN-CVE-2026-15059 (5.5), -16742 (6.7) |
 | tar | DEBIAN-CVE-2026-5704 (5.5), -18477 (4.4), -18508 (4.4) |
 
@@ -656,6 +659,60 @@ Reassessment rule:
   that a fix appeared; this gap lasts until the expiry date.
 - When `ingest` loads another library (the `ldd` check of the CI job
   `image-check` fails), repeat the split above for that library.
+
+### Perl modules
+
+[Debian](https://security-tracker.debian.org/tracker/source-package/perl)
+reports seven more CVEs against perl 5.40.1-6+deb13u1. Both images contain
+only perl-base. Neither service invokes Perl as part of normal operation.
+This decision excludes package installation and manual diagnostics.
+The base file list and the Debian upgrade payloads confirmed these cases.
+
+- CVE-2026-139841, -139842, -139843 and -139845 affect File::Path.
+  Version 2.18 is present but unused. The [module fix](https://fastapi.metacpan.org/source/JKEENAN/File-Path-2.21/Changes) is 2.21.
+- CVE-2026-148636 affects [CPAN::Meta::YAML](https://fastapi.metacpan.org/source/ETHER/CPAN-Meta-YAML-0.021/Changes).
+  The module is absent. This is the single high-rated new finding.
+- CVE-2026-151128 and -151129 affect [Module::Load](https://fastapi.metacpan.org/source/BINGOS/Module-Load-0.40/CHANGES).
+  The module is absent.
+
+Reassess if the package set, entrypoint, or runtime use changes.
+
+### Resolver settings
+
+[DEBIAN-CVE-2026-148716](https://security-tracker.debian.org/tracker/CVE-2026-148716)
+affects both glibc 2.41-12+deb13u5 in the base and u6 after the upgrade.
+A malformed DNS reply can crash a process when `RES_NOAAAA` is set.
+[Upstream](https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=advisories/GLIBC-SA-2026-0037)
+rates this 3.1. Debian lists no trixie fix. Both Rust services resolve
+hostnames. The Tesla binary also imports `getaddrinfo` and `res_search`.
+The decision is conditional on keeping this option off, including for
+the short-lived migration process. TLS does not protect the resolver.
+
+The [default flags](https://github.com/bminor/glibc/blob/glibc-2.41/resolv/resolv.h#L135-L164)
+omit this option. [Resolver configuration](https://manpages.debian.org/trixie/manpages/resolv.conf.5.en.html)
+can enable it through the resolver file or the environment. The project
+does not enable it programmatically. W5 rejects direct resolver state
+and context imports on web. The Tesla binary imports neither `_res` nor
+`__res_state`. The child starts with a cleared environment.
+
+CI runs `scripts/image-check-resolver.sh` inside each test image. A missing
+file, `RES_OPTIONS` or any occurrence of `no-aaaa` fails the check. The
+script reports no settings or addresses. For each Railway service, before
+and after deployment and whenever DNS settings change, check the following.
+
+1. Inspect service variable **names only**. Confirm `RES_OPTIONS` is absent.
+2. Run the same script in the service shell over Railway SSH. Require
+   success. Report only the result. A failed read leaves the check pending.
+3. On a changed premise, reopen the decision before release. If a
+   deployed setting enables the option, restore safe settings or roll
+   back. Rebuild both services when Debian ships the fix.
+
+Both checks passed on both running services on 15 December. They sample
+the service configuration, SSH environment and mounted resolver file.
+They do not read process environments or observe the short-lived
+migration container. They assume the platform supplies no separate
+per-process override. Repeat on a base or linking change, a KEV listing,
+or by 25 January 2027.
 
 ## Web image
 
@@ -690,15 +747,10 @@ the ingest image. The web image has other facts, and the entries of
   address: the custom domain `tesla.calmdonut.com`. The Railway edge ends
   TLS and forwards HTTP to the container. The service has no TCP proxy.
   The server parses each request with hyper (Rust); no Debian library
-  parses request bytes. Without a session (`crates/server/src/app.rs`,
-  the session guard of `crates/server/src/auth/mod.rs`): `GET /health`;
-  `GET /robots.txt`; the files under `/assets/`; `index.html` (the SPA
-  with the login page) for each other `GET` or `HEAD` path; `GET`,
-  `POST`, and `DELETE` of `/api/v1/session`; a 401 problem for
-  `/api/v1/battery`; a 404 problem for each other `/api` path; and a 405
-  problem for each other method. The server also connects to Neon and,
-  when configured, to the fixed spot-price origin (ADR 0023). The glibc
-  function `getaddrinfo` resolves their host names. The process environment
+  parses request bytes. The session guard and the narrow agent allowlist
+  govern the dashboard reads. Public and authenticated requests can
+  reach the HTTP server. The server uses DNS for Neon and, when
+  configured, for the fixed spot-price origin (ADR 0023). The process environment
   comes from the image `ENV` lines and the Railway service variables. An
   HTTP request cannot set a process environment variable: the server
   spawns no process (no `std::process::Command` in `crates/server/src`);
@@ -706,14 +758,17 @@ the ingest image. The web image has other facts, and the entries of
   forbids unsafe code (`unsafe_code = "forbid"`); and the binary imports
   no `setenv`, `putenv`, `unsetenv`, or `clearenv` (checked with W5).
 - **W5. Imported glibc functions (checked).** The server does not import
-  the glibc entry points of the faulty code: no `regcomp`, `regexec`, or
+  the following glibc entry points: no `regcomp`, `regexec`, or
   GNU `re_*` function; no `rpmatch`, which compiles a regular expression
   inside glibc; no `glob` or `wordexp`; no `iconv` function; no
   wide `scanf` function; no `gettext` function, `bindtextdomain`,
   `bind_textdomain_codeset`, or `textdomain`; no `catopen` or `catgets`;
   no `wcrtomb`, `wcsrtombs`, or `wcsnrtombs`, also not their `__*_chk`
   variants; and no `setlocale`, `newlocale`, or `uselocale`. It also
-  imports no function that changes the environment (W4). The table
+  imports no function that changes the environment (W4). For DNS the
+  table rejects `__res_state`, `_res`, `res_n*` and `__res_n*`. These
+  cover direct resolver state and explicit contexts. `getaddrinfo`
+  remains permitted. The separate runtime checks are essential. The table
   `faulty_imports` of `scripts/image-check-web.sh` holds these functions,
   with the advisory ID as the key of a row. Each entry of
   `osv-scanner-web-debian.toml` that rests on W5 (an accepted glibc entry,
@@ -726,14 +781,13 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 | ------ | -------------------------- | ------ |
 | Fixed in the build (27) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (36) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (43) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
-| glibc (3) | Accepted, not affected | The server loads glibc, but no input reaches the faulty function (W4, W5; table below). |
+| glibc (3) | Accepted, not affected | The server does not import the listed functions (W4, W5). |
+| glibc resolver (1) | Conditional acceptance | [Resolver settings](#resolver-settings) and W5. |
 
-The glibc and gcc-14 decisions do not rest on the network exposure. The
-gcc-14 decisions use the advisory data of 28 November 2026, and the glibc
-decisions the advisory data of 9 December 2026: no group in this table has
-a fix in Debian 13 (OSV `Debian:13` ranges have no `fixed` event).
+OSV still lists no trixie fix for these eleven groups on 15 December.
+The service can reach the DNS resolver even with no Debian HTTP parser.
 
 | Advisory | Library | Faulty function | Loaded | Reachable from HTTP | Decision |
 | -------- | ------- | --------------- | ------ | ------------------- | -------- |
@@ -747,6 +801,7 @@ a fix in Debian 13 (OSV `Debian:13` ranges have no `fixed` event).
 | [DEBIAN-CVE-2026-145112](https://osv.dev/vulnerability/DEBIAN-CVE-2026-145112) | glibc | `regcomp`, `regexec` on a failed allocation | yes | no: not imported (W5) | not affected |
 | [DEBIAN-CVE-2026-146837](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146837) | glibc | `catopen` with a `LANG` value that contains `/` or `..` | yes | no: not imported (W5); an HTTP request cannot set the environment (W4), and the service has no `LANG` variable (limits below) | not affected |
 | [DEBIAN-CVE-2026-146838](https://osv.dev/vulnerability/DEBIAN-CVE-2026-146838) | glibc | `wcrtomb`, `wcsrtombs` with the CP1255 character set of the locale `yi_US` | yes | no: not imported, and the locale stays `C` (W5, limits below) | not affected |
+| [DEBIAN-CVE-2026-148716](https://osv.dev/vulnerability/DEBIAN-CVE-2026-148716) | glibc | DNS resolution with RES_NOAAAA | yes | requests can trigger lookups, but cannot select the option | conditional on [resolver settings](#resolver-settings) |
 
 Limits of the glibc decisions:
 
@@ -764,10 +819,10 @@ Limits of the glibc decisions:
 - `catopen` reads `LANG` only from the environment. The service has no
   variable `LANG`, `LANGUAGE`, or `LC_*` (the names of its Railway
   variables, 28 November 2026), and the image sets none.
-- The 3 glibc advisories are not in the DNS resolver. A forged DNS answer
+- The three earlier glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 78
+`osv-scanner-web-debian.toml` holds one entry for each of these 86
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -778,15 +833,15 @@ the server changes, or at the expiry date.
 
 ## Ignore files and deployment facts
 
-- `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 6 entries
+- `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 11 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 78 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 86 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 78 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 86 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
-  2027-01-25. The 10 accepted glibc and gcc-14 entries rest on W3, W4,
-  and W5.
+  2027-01-25. The 11 glibc and gcc-14 decisions rest on W3, W4,
+  W5 and the resolver settings.
 - The `vuln` task selects the file from the Dockerfile and the image
   repository name: `osv-scanner-<repository, / replaced by ->.toml` for
   `ingest/Dockerfile`, `osv-scanner-web-<repository>.toml` for
@@ -813,7 +868,7 @@ The checks of the deployment facts (`deployment.rs` is
 | 5: dispatchers `zmq` only, no `kafka` | `deployment.rs`, `the_server_configuration_keeps_records_out_of_the_log` |
 | 5: `zmq.addr` on `127.0.0.1` | `deployment.rs`, `the_server_configuration_uses_the_ports_of_the_image` |
 | 6: metrics on loopback | `deployment.rs`, `the_server_configuration_uses_the_ports_of_the_image`; `image-check` |
-| 6: no status port, no profiler | `vuln`: `jq` check |
+| 6: no status port, profiler, Airbrake or ZMQ key files | `vuln`: `jq` check |
 | 8: one JSON value, no repeated key, lowercase keys | `vuln`: `jq` check |
 | Entrypoint runs only `rm`, `chown`, `setpriv` as root | `vuln`: git blob ID pin of `ingest/entrypoint.sh` |
 | No `USER` line; `ingest` as user 10001 | `deployment.rs`, `the_image_copies_the_files_to_the_paths_of_the_settings`; `image-check` |
@@ -823,30 +878,16 @@ The checks of the deployment facts (`deployment.rs` is
 | W2: the server is the only process, as user 10001 | `crates/server/tests/deployment.rs`, `the_image_runs_the_release_server_as_user_10001`; `image-check` (`scripts/image-check-web.sh`) |
 | W3: the server loads only glibc and `libgcc_s` | `image-check` (`ldd`, `scripts/image-check-web.sh`) |
 | W4: the custom domain, no TCP proxy | `crates/server/tests/deployment.rs`, `the_settings_table_of_stack_md_holds_the_same_values` (the STACK.md table; the lead sets the values by hand). No check reads the Railway settings. The glibc and gcc-14 decisions do not rest on this fact. |
-| W5: the server imports none of the faulty glibc functions | `image-check` (`nm -D`, `scripts/image-check-web.sh`); `scripts/image-check-web-test.sh` in `checks`: the import check with symbol-name fixtures, and a row of `faulty_imports` for each entry of `osv-scanner-web-debian.toml` that rests on W5 |
+| Both images use the default resolver option for AAAA queries | `scripts/image-check-resolver.sh` in CI and the release checks |
+| W5: the server imports none of the guarded glibc functions | `image-check` (`nm -D`, `scripts/image-check-web.sh`); `scripts/image-check-web-test.sh` in `checks`: the import check with symbol-name fixtures, and a row of `faulty_imports` for each entry of `osv-scanner-web-debian.toml` that rests on W5 |
 
 ## `vuln` and `verify`
 
-In the triage snapshot, `vuln` exits with 0 with the ignore files (about
-54 s, about 67 MB of image downloads). Decision: `vuln` stays a separate
-required check and does not join `verify`. Evidence:
-
-- New gating advisories arrive often. The OSV publication date is a proxy
-  for the day on which a finding first appears in the scan. Publication
-  dates of the 78 gating Debian 13 groups (OSV, 9 December 2026): 10 in
-  December 2026 (until the 8th), 26 in November, 16 in October, and 26
-  before October. The 52 groups since October arrived on 14 different days
-  between 30 October and 8 December, and 15 of them after the base image of
-  23 November. For the
-  Go groups: 8 in October 2026.
-- In `verify`, each new advisory would fail the check for every open
-  change, also a change that does not touch the image. Each new ignore
-  entry is a security decision with independent review. The result would
-  be about two blocked merges each week, mostly for packages that the
-  service does not load.
-- `cargo deny --locked check` in `verify` has the same kind of network
-  dependency, but the 56 locked crates get new advisories much less
-  often.
+The daily scan and dependency PRs keep image decisions separate
+from the full project verification. A new advisory can appear on an
+unchanged image. Each new decision needs independent review. The
+15 December scan added eight Debian groups and six Go groups.
+`verify` retains `cargo deny --locked check`.
 
 `vuln` stays mandatory at the points of the result rules in `STACK.md` §3. The daily `vuln`
 schedule of the CI workflow reports new findings outside the merge path.
@@ -871,22 +912,23 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 9 December 2026:
-   exit 0; "Filtered 8 vulnerabilities" for the upstream image and
-   "Filtered 175 vulnerabilities" for each of the two Debian scans
+1. `mise run vuln` (needs the network). Expected on 15 December 2026:
+   exit 0; "Filtered 15 vulnerabilities" for the upstream image and
+   "Filtered 184 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 9 December 2026: 82 and 88 in the summary lines.
+   writes. Expected on 15 December 2026: 90 and 96 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
    `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`,
-   collect the CVE IDs and the `upstream` CVE IDs of the osv-scanner JSON
+   rerun the archive scans with `--all-vulns --format json`,
+   collect the CVE IDs, aliases, and `upstream` CVE IDs of the osv-scanner JSON
    output and of the OSV records of the ignore entries, add the CVE IDs
-   of the OSV commit queries for the static C libraries (49 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog (163 distinct
-   IDs on 9 December 2026).
+   of the OSV commit queries for the static C libraries (66 IDs), and
+   intersect with `.vulnerabilities[].cveID` of the catalog (194 distinct
+   IDs on 15 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for

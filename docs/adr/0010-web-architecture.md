@@ -162,11 +162,14 @@
    - The ignore file `docs/security/osv-scanner-web-debian.toml` for the
      web runtime image. Its glibc and gcc-14 entries rest on these facts
      (`docs/security/image-advisories.md`, "Web image"): the server loads
-     only glibc and `libgcc_s`, not libstdc++ (W3); it imports none of
-     the faulty glibc functions and no function that changes the
-     environment (W5); `scripts/image-check-web.sh` checks both in the CI
-     job `image-check`. The service has a public address and no HTTP
-     request sets the environment (W4). Reassess the entries when Debian
+     glibc and `libgcc_s` only (W3). W5 guards the direct imports for
+     each decision, including functions that change the environment.
+     For CVE-2026-148716, the server uses DNS. The decision depends on
+     the absence of `RES_NOAAAA`. W5 also checks direct access to
+     resolver state. CI checks the test container, and the lead checks
+     [resolver settings](../security/image-advisories.md#resolver-settings)
+     on Railway. The service has a public address and no HTTP request
+     sets the environment (W4). Reassess on a DNS change, when Debian
      publishes a fix, when CISA KEV lists a CVE, when W3 or W5 breaks,
      when the base image or the linking of the server changes, or at the
      expiry date. (Superseded condition: the entries held only while the
