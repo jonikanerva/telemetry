@@ -14,7 +14,7 @@ export const channels = {
 
 export type Field = keyof typeof channels;
 
-function crosses(gaps: Gaps, a: number, b: number) {
+export function crosses(gaps: Gaps, a: number, b: number) {
   return (
     gaps.truncated || gaps.items.some((g) => Date.parse(g.from) <= Math.max(a, b) && Date.parse(g.to) >= Math.min(a, b))
   );

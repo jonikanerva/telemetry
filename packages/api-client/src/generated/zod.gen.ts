@@ -278,6 +278,21 @@ export const zChargePoint = z.object({
     value: z.number()
 });
 
+export const zComparedDrive = z.object({
+    data_loss: z.boolean(),
+    distance_km: z.number().nullable(),
+    earlier_energy_at: zInstant.nullable(),
+    end: zInstant,
+    energy_kwh: z.number().nullable(),
+    included: z.boolean(),
+    mean_outside_c: z.number().nullable(),
+    mean_speed_kmh: z.number().nullable(),
+    outside_samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    short: z.boolean(),
+    start: zInstant,
+    wh_per_km: z.number().nullable()
+});
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -333,9 +348,24 @@ export const zDrive = z.object({
     start: zInstant
 });
 
+export const zDriveComparison = z.object({
+    covered_km: z.number().nullable(),
+    drives: z.array(zComparedDrive),
+    energy_kwh: z.number().nullable(),
+    generated_at: zInstant,
+    included: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    truncated: z.boolean(),
+    wh_per_km: z.number().nullable()
+});
+
 export const zDrivePoint = z.object({
     at: zInstant,
     value: z.number().nullable()
+});
+
+export const zDriveQuery = z.object({
+    end: zInstant,
+    start: zInstant
 });
 
 /**
@@ -537,6 +567,20 @@ export const zNotShownReason = z.enum([
     'unexpected_form'
 ]);
 
+export const zParkingObservation = z.object({
+    change_points: z.number().nullable(),
+    climate_at: zInstant.nullable(),
+    end: zInstant,
+    first: zEventReading.nullable(),
+    heater_at: zInstant.nullable(),
+    last: zEventReading.nullable(),
+    outside_first: zEventReading.nullable(),
+    outside_last: zEventReading.nullable(),
+    samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    sentry_at: zInstant.nullable(),
+    start: zInstant
+});
+
 /**
  * One bucket of usable samples.
  */
@@ -546,6 +590,11 @@ export const zPoint = z.object({
     last: z.number(),
     max: z.number(),
     min: z.number()
+});
+
+export const zPosition = z.object({
+    latitude: z.number().gte(-90).lte(90),
+    longitude: z.number().gte(-180).lte(180)
 });
 
 export const zPriceBand = z.enum([
@@ -694,6 +743,17 @@ export const zConsumptionRange = z.object({
  */
 export const zRestarts = z.object({
     items: z.array(zInstant),
+    truncated: z.boolean()
+});
+
+export const zRouteSample = z.object({
+    at: zInstant,
+    position: zPosition.nullable()
+});
+
+export const zDriveRoute = z.object({
+    gaps: zGaps,
+    samples: z.array(zRouteSample),
     truncated: z.boolean()
 });
 
@@ -996,6 +1056,17 @@ export const zBatteryView = z.union([
     })
 ]);
 
+export const zBatteryHistory = z.object({
+    capacity_samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    energy_remaining: zSeries,
+    first_capacity_at: zInstant.nullable(),
+    module_max: zSeries,
+    module_min: zSeries,
+    parking: z.array(zParkingObservation),
+    parking_truncated: z.boolean(),
+    report: zBatteryView
+});
+
 /**
  * The connection and the freshness of the data (ADR 0013, decisions 2
  * and 3).
@@ -1037,6 +1108,15 @@ export const zGetBatteryQuery = z.object({
  * The battery view of the range.
  */
 export const zGetBatteryResponse = zBatteryView;
+
+export const zGetBatteryHistoryQuery = z.object({
+    range: zRangeKey
+});
+
+/**
+ * Battery observations and complete parked periods.
+ */
+export const zGetBatteryHistoryResponse = zBatteryHistory;
 
 export const zGetCalendarQuery = z.object({
     end: z.iso.date(),
@@ -1086,6 +1166,28 @@ export const zGetDriveQuery = z.object({
  * Observations for one drive and up to 30 minutes before departure.
  */
 export const zGetDriveResponse = zDriveView;
+
+export const zGetDriveComparisonQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ]),
+    starts: z.string()
+});
+
+/**
+ * Selected drives, eligibility and distance-weighted consumption.
+ */
+export const zGetDriveComparisonResponse = zDriveComparison;
+
+export const zGetDriveRouteBody = zDriveQuery;
+
+/**
+ * Drive positions and recorded losses. Empty if there are no matching positions.
+ */
+export const zGetDriveRouteResponse = zDriveRoute;
 
 /**
  * Observations, assumptions, coverage and independent target estimates.

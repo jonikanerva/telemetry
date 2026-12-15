@@ -57,6 +57,7 @@ pub(crate) fn documented_router_with(slice: OpenApiRouter<AppState>) -> OpenApiR
     document.info.license = None;
     document.info.contact = None;
     let data = slice
+        .routes(routes!(battery::history::get_history))
         .merge(calendar::router())
         .merge(consumption::router())
         .merge(snapshot::router());

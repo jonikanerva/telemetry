@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { DriveView } from 'telemetry-web-api-client';
 import { formatNumber, formatSigned } from '../format/format.js';
+import { Route } from '../route/Route.js';
 import { fi } from '../i18n/fi.js';
 import { preciseClock } from '../overview/view-state.js';
 import { channels, nearby, trace } from './trace.js';
@@ -26,7 +27,33 @@ export function Timeline({ view, group }: Props) {
   const to = Date.parse(before ? view.start : view.end) - (before ? 1 : 0);
   const last = Math.max(from, to);
   const rows = before ? view.before : view.during;
-  const [selected, select] = useState(from);
+  const [selected, setSelected] = useState(from);
+  const [playing, setPlaying] = useState(false);
+  const select = useCallback((value: number) => {
+    setPlaying(false);
+    setSelected(value);
+  }, []);
+  const startTime = useRef(from);
+  useEffect(() => {
+    if (!playing) return;
+    const began = performance.now();
+    let frame = 0;
+    const stop = () => {
+      setPlaying(false);
+    };
+    const step = (now: number) => {
+      const next = Math.min(last, startTime.current + Math.round(Math.max(0, now - began) * 30));
+      setSelected(next);
+      if (next === last) stop();
+      else frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    document.addEventListener('visibilitychange', stop);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', stop);
+    };
+  }, [playing, last]);
   const drag = useRef<{ id: number; previous: number } | null>(null);
   const time = Math.max(from, Math.min(last, selected));
   const plots = useMemo(
@@ -64,10 +91,23 @@ export function Timeline({ view, group }: Props) {
   );
   return (
     <div className="inspection-timeline">
+      {before ? null : <Route view={view} time={time} select={select} />}
       <div className="inspection-control">
         <div>
           <small>{fi.inspectAt}</small>
           <strong>{clock(time)}</strong>
+          {!before ? (
+            <button
+              className="route-play"
+              type="button"
+              onClick={() => {
+                startTime.current = time >= last ? from : time;
+                setPlaying(!playing);
+              }}
+            >
+              {playing ? fi.routePause : fi.routePlay}
+            </button>
+          ) : null}
         </div>
         <div>
           <input

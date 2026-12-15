@@ -12,6 +12,8 @@ import consumptionCss from '../consumption/consumption.css?raw';
 import overviewCss from '../overview/overview.css?raw';
 import energyCss from '../since-charge/since-charge.css?raw';
 import chartCss from '../chart/chart.css?raw';
+import routeCss from '../route/route.css?raw';
+import vehicleCss from '../vehicle/vehicle.css?raw';
 
 describe('motion', () => {
   it.each([
@@ -22,6 +24,8 @@ describe('motion', () => {
     ['overview.css', overviewCss],
     ['since-charge.css', energyCss],
     ['chart.css', chartCss],
+    ['route.css', routeCss],
+    ['vehicle.css', vehicleCss],
   ])('%s defines no animation and no transition', (_name, css) => {
     expect(css.length).toBeGreaterThan(0);
     expect(css).not.toMatch(/@keyframes|animation|transition|scroll-behavior:\s*smooth/);

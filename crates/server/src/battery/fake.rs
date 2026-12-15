@@ -19,10 +19,11 @@
 //!   fields of its allowlist and, for its summaries, also 179
 //!   `DetailedChargeState`. The calendar reads the seven fields of
 //!   `calendar::FIELDS`, plus `Gear` and `DetailedChargeState` for its journal.
-//!   Other fields are ignored), `created_at`,
+//!   Route reads also use field 21 (Location), represented by
+//!   `position` as a pair of numbers. Other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
-//!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
+//!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`, `json_value`:
 //!   the column that `value_type` needs. `value_type` 10 is the invalid
 //!   marker, with `bool_value`.
 //! - `connectivity`: `vehicle_id`, `connection_id` (UUID), `created_at`,
@@ -70,8 +71,7 @@
 //!   (`vehicle_signal_one_value`), a `value_type` of 0 or less
 //!   (`vehicle_signal_value_type`), or a value column that does not
 //!   match the `value_type` (`vehicle_signal_value_column`). The types
-//!   7, 21, 31, and 39 need `latitude` or `json_value`, which the format
-//!   does not have, so the fake source rejects them;
+//!   of location data (7) are not supported.
 //! - two signals with one key `vehicle_id`, `field`, `created_at`
 //!   (`vehicle_signal_pkey`);
 //! - two connectivity rows with one key `connection_id`, `status`,
@@ -165,6 +165,68 @@ impl FakeSource {
 }
 
 impl BatterySource for FakeSource {
+    fn history<'a>(
+        &'a self,
+        request: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, super::history::Rows> {
+        Box::pin(async move {
+            use super::history::{ExtraSeries, MODULE_MAX, MODULE_MIN, Rows, context_start};
+            use telemetry_web_domain::{battery::derive_gaps, journal::parking};
+            let scenario = self.scenario(request.scenario.as_deref()).await?;
+            let report = snapshot(&scenario, request).map_err(SourceError::Internal)?;
+            let VehicleCount::One(id) = report.vehicles else {
+                return Ok(Rows {
+                    report,
+                    extra: ExtraSeries::default(),
+                    parking: telemetry_web_domain::battery::Limited::default(),
+                });
+            };
+            let window = report.window;
+            let rows_of = |field| {
+                scenario
+                    .signals
+                    .iter()
+                    .filter(|s| s.vehicle_id == id && s.field == field)
+                    .map(signal_row)
+                    .collect::<Vec<_>>()
+            };
+            let series =
+                |field| series_snapshot(&window, &rows_of(field)).map_err(SourceError::Contract);
+            let extra = ExtraSeries {
+                energy: series(Field::EnergyRemaining.number())?,
+                cold: series(MODULE_MIN)?,
+                hot: series(MODULE_MAX)?,
+                module_rows: [MODULE_MIN, MODULE_MAX]
+                    .into_iter()
+                    .filter_map(|field| tile_snapshot(&window, &rows_of(field)).latest_row)
+                    .collect(),
+            };
+            let (gears, charges) =
+                state_readings(&scenario, id, (context_start(&report), window.to()));
+            let gaps = derive_gaps(&report.events.losses).map_err(SourceError::Contract)?;
+            let spans = parking::spans(window, &gears, &charges, &gaps);
+            let rows = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    s.vehicle_id == id
+                        && parking::FIELDS.contains(&s.field)
+                        && spans
+                            .items
+                            .iter()
+                            .any(|&(from, to)| (from..=to).contains(&s.created_at.timestamp()))
+                })
+                .map(|s| (s.field, signal_row(s)))
+                .collect();
+            let parking = parking::observe(spans, rows).map_err(SourceError::Contract)?;
+            Ok(Rows {
+                report,
+                extra,
+                parking,
+            })
+        })
+    }
+
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a> {
         Box::pin(self.read(request))
     }
@@ -177,6 +239,42 @@ impl ConsumptionSource for FakeSource {
 }
 
 impl crate::calendar::CalendarSource for FakeSource {
+    fn route<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        scenario: Option<&'a str>,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::route::DriveRoute> {
+        Box::pin(async move {
+            use telemetry_web_domain::{battery::gaps::events_between, inspection::Window};
+            let scenario = self.scenario(scenario).await?;
+            let span = query.bounds(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(vehicle) = facts.vehicles else {
+                return Err(SourceError::InvalidRequest);
+            };
+            let (gears, _) = state_readings(&scenario, vehicle, span);
+            let start = query.start.timestamp();
+            let end = query.end.timestamp();
+            let matched = Window::select(start, end, &gears).is_some();
+            let mut samples: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    matched
+                        && s.vehicle_id == vehicle
+                        && s.field == 21
+                        && (start..=end).contains(&s.created_at.timestamp())
+                })
+                .map(|s| (s.created_at.timestamp(), s.position))
+                .collect();
+            samples.sort_unstable_by_key(|s| s.0);
+            crate::calendar::route::view(
+                samples.into_iter(),
+                &events_between(start, span.1, &facts.events),
+            )
+        })
+    }
+
     fn charging<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -464,6 +562,10 @@ struct SignalJson {
     text_value: Option<String>,
     #[serde(default)]
     bool_value: Option<bool>,
+    #[serde(default)]
+    position: Option<(f64, f64)>,
+    #[serde(default)]
+    json_value: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -840,7 +942,10 @@ fn snapshot_rows(
                 float_value: signal.float_value.map(FloatJson::value),
                 text_value: signal.text_value.clone(),
                 bool_value: signal.bool_value,
-                json_value: None,
+                json_value: signal
+                    .json_value
+                    .as_ref()
+                    .and_then(crate::snapshot::postgres::json_object),
             })
             .collect(),
         VehicleCount::None | VehicleCount::Many => Vec::new(),
@@ -861,18 +966,20 @@ enum ValueColumn {
     Float,
     Text,
     Bool,
+    Position,
+    Json,
 }
 
 /// The column that `value_type` needs: the rule
-/// `vehicle_signal_value_column`. `None` for the types that need
-/// `latitude` or `json_value`, which the scenario format does not have.
-const fn required_column(value_type: i16) -> Option<ValueColumn> {
+/// `vehicle_signal_value_column`.
+const fn required_column(value_type: i16) -> ValueColumn {
     match value_type {
-        1 => Some(ValueColumn::Text),
-        4 | 5 => Some(ValueColumn::Float),
-        6 | 10 => Some(ValueColumn::Bool),
-        7 | 21 | 31 | 39 => None,
-        _ => Some(ValueColumn::Int),
+        1 => ValueColumn::Text,
+        4 | 5 => ValueColumn::Float,
+        6 | 10 => ValueColumn::Bool,
+        7 => ValueColumn::Position,
+        21 | 31 | 39 => ValueColumn::Json,
+        _ => ValueColumn::Int,
     }
 }
 
@@ -884,6 +991,8 @@ fn value_column(signal: &SignalJson) -> Option<ValueColumn> {
         (signal.float_value.is_some(), ValueColumn::Float),
         (signal.text_value.is_some(), ValueColumn::Text),
         (signal.bool_value.is_some(), ValueColumn::Bool),
+        (signal.position.is_some(), ValueColumn::Position),
+        (signal.json_value.is_some(), ValueColumn::Json),
     ];
     let mut columns = present
         .into_iter()
@@ -913,7 +1022,7 @@ fn check_rows(scenario: &Scenario) -> Result<(), &'static str> {
         if signal.value_type <= 0 {
             return Err("bad_value_type");
         }
-        if required_column(signal.value_type) != Some(column) {
+        if required_column(signal.value_type) != column {
             return Err("value_column_mismatch");
         }
         let key = (

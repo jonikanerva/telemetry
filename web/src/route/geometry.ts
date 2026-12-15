@@ -1,0 +1,71 @@
+import type { DriveRoute, RouteSample } from 'telemetry-web-api-client';
+import { nearestIndex } from '../chart/geometry.js';
+import { crosses } from '../inspection/trace.js';
+
+export type Fix = { at: string; ms: number; lng: number; lat: number; join: boolean };
+export type XY = { x: number; y: number };
+export const toleranceMs = 5000;
+const maxGapMs = 30000;
+
+export function track(route: DriveRoute): Fix[] {
+  const fixes: Fix[] = [];
+  let previous: number | null = null;
+  for (const p of route.samples) {
+    const time = Date.parse(p.at);
+    if (p.position === null) {
+      previous = null;
+      continue;
+    }
+    const join = previous !== null && time - previous <= maxGapMs && !crosses(route.gaps, previous, time);
+    fixes.push({ at: p.at, ms: time, lng: p.position.longitude, lat: p.position.latitude, join });
+    previous = time;
+  }
+  return fixes;
+}
+
+export function marker(route: DriveRoute, t: number): RouteSample | null {
+  const p = route.samples[nearestIndex(route.samples, t)];
+  if (p === undefined || p.position === null) return null;
+  const ms = Date.parse(p.at);
+  if (Math.abs(ms - t) > toleranceMs || (ms !== t && crosses(route.gaps, t, ms))) return null;
+  return p;
+}
+
+// North-up local plane for the network-free view. The optional basemap
+// supplies its own projection. Neither path snaps to roads.
+export function fit(fixes: readonly Fix[], width: number, height: number): XY[] {
+  if (!fixes.length) return [];
+  const lat = fixes.map((p) => p.lat);
+  const lng = fixes.map((p) => p.lng);
+  const south = Math.min(...lat),
+    north = Math.max(...lat);
+  const west = Math.min(...lng),
+    east = Math.max(...lng);
+  const middle = (north + south) / 2;
+  const factor = Math.cos((middle * Math.PI) / 180);
+  const scale = Math.min(
+    (width - 76) / Math.max(1e-6, (east - west) * factor),
+    (height - 112) / Math.max(1e-6, north - south),
+  );
+  return fixes.map((p) => ({
+    x: width / 2 + (p.lng - (east + west) / 2) * factor * scale,
+    y: height / 2 + (middle - p.lat) * scale,
+  }));
+}
+
+export function closest(points: readonly XY[], target: XY) {
+  let limit = 30,
+    index = -1;
+  for (const [i, p] of points.entries()) {
+    const d = Math.hypot(p.x - target.x, p.y - target.y);
+    if (d < limit) {
+      index = i;
+      limit = d;
+    }
+  }
+  return index;
+}
+
+export function lines(fixes: readonly Fix[], points: readonly XY[]) {
+  return points.map((p, i) => (fixes[i]?.join ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1));
+}

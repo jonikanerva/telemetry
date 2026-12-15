@@ -583,6 +583,32 @@ describe('getDrive', () => {
   });
 });
 
+describe('drive route', () => {
+  const body = { start: '2026-03-29T11:00:00Z', end: '2026-03-29T11:02:00Z' };
+  it('keeps the selection out of the URL and validates coordinates', async () => {
+    const { client, requests } = clientWith(() =>
+      Promise.resolve(
+        json(200, {
+          samples: [{ at: body.start, position: { latitude: 110, longitude: 10 } }],
+          gaps: { items: [], truncated: false },
+          truncated: false,
+        }),
+      ),
+    );
+    expect(await client.getDriveRoute(body)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    expect(requests[0]?.url).toBe(BASE_URL + '/api/v1/drive/route');
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.cache).toBe('no-store');
+  });
+});
+
+it('rejects malformed technical readings and incomplete battery histories', async () => {
+  const { client } = clientWith(() => Promise.resolve(json(200, {})));
+  const invalid = { ok: false, error: { kind: 'invalid_response', status: 200 } };
+  expect(await client.getSnapshot()).toEqual(invalid);
+  expect(await client.getBatteryHistory('7d')).toEqual(invalid);
+});
+
 describe('getCharges', () => {
   const query = {
     end: '2026-11-25',

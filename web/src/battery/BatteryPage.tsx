@@ -7,18 +7,18 @@
 import './battery.css';
 
 import { useQuery } from '@tanstack/react-query';
-import type { BatteryView, RangeKey } from 'telemetry-web-api-client';
+import type { BatteryHistory, RangeKey } from 'telemetry-web-api-client';
 
 import { fi } from '../i18n/fi.js';
 import { ReportHeader } from '../shell/ReportHeader.js';
 import { batteryQuery } from './battery-query.js';
 import { DataBody, LoadingBody } from './BatteryBody.js';
 import { refreshStatus, toBatteryViewState } from './view-state.js';
-import type { BatteryViewState, FailureReason } from './view-state.js';
+import type { FailureReason } from './view-state.js';
 
 export function BatteryPage({ range }: { readonly range: RangeKey }) {
   const query = useQuery(batteryQuery(range));
-  const state = toBatteryViewState(query);
+  const state = toBatteryViewState({ status: query.status, error: query.error, data: query.data?.report });
 
   return (
     <section className="battery" aria-labelledby="battery-title" data-state={state.kind}>
@@ -31,33 +31,20 @@ export function BatteryPage({ range }: { readonly range: RangeKey }) {
           void query.refetch();
         }}
       />
-      <StateBody state={state} />
+      {state.kind === 'loading' ? <LoadingBody /> : null}
+      {state.kind === 'unavailable' || state.kind === 'stale_usable' ? (
+        <FailureNotice
+          reason={state.reason}
+          title={state.kind === 'unavailable' ? fi.unavailableTitle : fi.staleUsableTitle}
+        />
+      ) : null}
+      {query.data === undefined ? null : <ViewBody history={query.data} />}
     </section>
   );
 }
 
-function StateBody({ state }: { readonly state: BatteryViewState }) {
-  switch (state.kind) {
-    case 'loading':
-      return <LoadingBody />;
-    case 'unavailable':
-      return <FailureNotice reason={state.reason} title={fi.unavailableTitle} />;
-    case 'stale_usable':
-      return (
-        <>
-          <FailureNotice reason={state.reason} title={fi.staleUsableTitle} />
-          <ViewBody view={state.view} />
-        </>
-      );
-    case 'no_data_yet':
-    case 'data':
-      return <ViewBody view={state.view} />;
-    default:
-      return null;
-  }
-}
-
-function ViewBody({ view }: { readonly view: BatteryView }) {
+function ViewBody({ history }: { readonly history: BatteryHistory }) {
+  const view = history.report;
   if (view.state === 'no_data_yet') {
     return (
       <div className="notice notice-info" data-testid="no-data-yet">
@@ -66,7 +53,7 @@ function ViewBody({ view }: { readonly view: BatteryView }) {
       </div>
     );
   }
-  return <DataBody view={view} />;
+  return <DataBody view={view} history={history} />;
 }
 
 // Not a live region: the status line above announces the outcome

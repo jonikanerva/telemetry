@@ -1,7 +1,11 @@
 // All Finnish text of the user interface. Components take their text from
 // this object and contain no literal user-visible strings. A text with a
 // value is a function of that value.
+import { batteryHistory, technical } from './insights.js';
+
 export const fi = {
+  batteryHistory,
+  technical,
   model: 'Model Y',
   appName: 'Telemetria',
   skipToContent: 'Siirry sisältöön',
@@ -271,9 +275,54 @@ export const fi = {
   journalMissingPair: 'Mittausparia ei ole. Muutosta ei voi laskea.',
   journalLoss: 'Tapahtuman aikana on kirjattu tietohäviö. Luvut voivat olla puutteellisia.',
   journalClose: 'Sulje tiedot',
+  compareTitle: 'Vertaile ajoja',
+  compareRoute:
+    'Valitse saman reitin ajot samaan suuntaan. Jätä paluumatkat eri vertailuun. Reittiä ja suuntaa ei tarkisteta automaattisesti.',
+  compareList: 'Jaksolle osuvat päättyneet ajot kokonaisina',
+  compareNone: 'Jaksolla ei ole päättyneitä ajoja.',
+  compareSubmit: (count: number) => `Laske vertailu (${String(count)})`,
+  compareLoading: 'Lasketaan vertailua…',
+  compareResult: 'Valitut ajot',
+  compareIncluded: 'Mukana laskennassa',
+  compareExcluded: 'Ei mukana laskennassa',
+  compareWeighted: 'Matkan mukaan painotettu kulutus',
+  compareRules:
+    'Kulutus on kokonaisenergia jaettuna yhteismatkalla. Alle kilometrin ajot sekä ajot, joista puuttuu energialukema tai joilla on tietohäviö, jäävät laskennan ulkopuolelle.',
+  compareOne: 'Valitse vielä toinen saman reitin ja suunnan ajo, josta on riittävät mittaukset.',
+  compareZero: 'Vertailuun tarvitaan kaksi ajoa, joista on riittävät mittaukset.',
+  compareBefore:
+    'Näet lähtöä edeltävät havainnot kohdasta Tutki ajoa → Ennen lähtöä. Havainnoista ei voi päätellä kulutuseron syytä.',
+  compareEarlier: (time: string) => `Akun energia mitattiin ${time}. Arvio voi sisältää kulutusta ennen lähtöä.`,
+  compareMissingEnergy: 'Akun energian lukemapari puuttuu.',
+  compareSamples: (count: number) => (count === 1 ? '1 havainto' : `${String(count)} havaintoa`),
   inspectOpen: 'Tutki ajoa',
   inspectClose: 'Piilota ajon mittaukset',
   inspectTitle: 'Ajon kulku',
+  routeTitle: 'Ajoreitti',
+  routeLoading: 'Haetaan reittiä…',
+  routeError: 'Reitin haku epäonnistui. Mittaukset ovat edelleen käytössä.',
+  routeLoadRetry: 'Hae reitti uudelleen',
+  routeCount: (n: number) => String(n) + ' GPS-pistettä',
+  routeSparse: (n: number) =>
+    n === 0
+      ? 'Reitiltä ei ole sijaintihavaintoja. Ajon mittaukset näkyvät alla.'
+      : 'Reitillä on vain ' +
+        String(n) +
+        (n === 1 ? ' havainto.' : ' havaintoa.') +
+        ' Viivan piirtämiseen tarvitaan vähintään kolme.',
+  routeLoss: 'Tietohäviöiden luettelo jäi vajaaksi. Reittiä ei voida piirtää luotettavasti.',
+  routeStart: 'Alku',
+  routeEnd: 'Loppu',
+  routeFix: (clock: string) => 'GPS · ' + clock,
+  routeMissing: 'Ei sijaintia ±5 s',
+  routeDescription: (start: string, end: string) => 'Ensimmäinen sijainti ' + start + ', viimeinen sijainti ' + end,
+  routeTravelled: 'Kuljettu',
+  routeAhead: 'Edessä',
+  routePlay: 'Toista 30×',
+  routePause: 'Pysäytä',
+  routeTruncated: 'Reitin havaintoraja täyttyi. Vain alkuosa näkyy.',
+  routeHelp:
+    'Valitse kohta reitiltä tai käytä aikakohdistinta. Alku ja loppu ovat havaittuja sijainteja. Viiva katkeaa tietohäviöissä, virheellisissä pisteissä ja yli 30 sekunnin väleissä.',
   inspectWholeDrive:
     'Koko ajon arvio käyttää päiväkirjan lähtölukemaa. Viime latauksesta laskettu osuus voi alkaa myöhemmin, jos lähtölukema edeltää latauksen päättymistä.',
   inspectLoading: 'Haetaan ajon mittauksia…',
@@ -357,10 +406,8 @@ export const fi = {
 
   // Charts.
   chartSocTitle: 'Varaustaso',
-  chartSocSubtitle: 'Käytettävissä oleva varaus, %',
   chartCapacityTitle: 'Kapasiteetti',
   chartCapacitySubtitle: 'Akun nimellinen energia täytenä, kWh',
-  capacityChange: (delta: string) => `Muutos valitulla välillä: ${delta}.`,
   chartNoDataInRange: 'Ei dataa valitulla välillä.',
   chartCarryIn: (value: string, when: string) => `Viimeisin arvo ennen väliä: ${value} (${when}).`,
   chartSummary: (min: string, max: string, latest: string, when: string) =>
