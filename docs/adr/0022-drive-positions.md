@@ -53,6 +53,16 @@ keeps recorded losses and null fixes. Break the line on either and on
 intervals longer than 30 seconds. Only a position within five seconds
 can supply the cursor. The browser has no persistent route cache.
 
+The SPA, API responses, and MapLibre renderer keep the original policy
+of ADR 0010. Only the same-origin `tiles.worker-<hash>.js` asset gets
+a policy permitting connections to `https://tiles.openfreemap.org`.
+The worker receives map resource URLs, never the positions, and accepts
+only this origin. It refuses redirects, credentials, query strings, and
+fragments, omits the referrer, and uses no-store. Closing the map
+terminates the worker. MapLibre and its renderer are hosted with the SPA
+and loaded on demand. The map can be removed without changing the route
+endpoint or the network-free drawing.
+
 ## Release and recovery
 
 1. Release the additive migration through the normal ingest pre-deploy

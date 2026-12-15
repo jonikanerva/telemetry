@@ -264,6 +264,17 @@ export const fi = {
   routeAhead: 'Edessä',
   routePlay: 'Toista 30×',
   routePause: 'Pysäytä',
+  routeMap: 'Taustakartta',
+  routeOpen: 'Avaa OpenFreeMap',
+  routePrivacy:
+    'OpenFreeMap näkee IP-osoitteesi ja pyydetyt karttaruudut. Niistä voi päätellä esimerkiksi kodin ympäristön. Reitti ja mittaukset piirretään selaimessa. Valinta koskee vain tätä ajoa.',
+  routeCancel: 'Peruuta',
+  routeClose: 'Sulje kartta',
+  routeZoomIn: 'Lähennä karttaa',
+  routeZoomOut: 'Loitonna karttaa',
+  routeFit: 'Sovita',
+  routeFailure: 'Taustakartta ei latautunut. Voit jatkaa reittiviivalla.',
+  routeMapLoading: 'Ladataan taustakarttaa…',
   routeTruncated: 'Reitin havaintoraja täyttyi. Vain alkuosa näkyy.',
   routeHelp:
     'Valitse kohta reitiltä tai käytä aikakohdistinta. Alku ja loppu ovat havaittuja sijainteja. Viiva katkeaa tietohäviöissä, virheellisissä pisteissä ja yli 30 sekunnin väleissä.',

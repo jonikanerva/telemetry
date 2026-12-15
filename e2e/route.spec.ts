@@ -10,11 +10,22 @@ test.beforeEach(async ({ page, request, baseURL }) => {
   await recordCspViolations(page);
 });
 
+const endpoint = 'https://tiles.openfreemap.org';
+const background = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'base', type: 'background', paint: { 'background-color': '#304358' } }],
+};
+
 for (const phone of [false, true]) {
   const mode = phone ? 'dark' : 'light';
   test.describe('drive route ' + mode, () => {
     test.use({ viewport: { width: phone ? 320 : 1280, height: 840 }, hasTouch: phone, colorScheme: mode });
-    test('keeps positions private while selecting and replaying a drive', async ({ page, context, baseURL }, info) => {
+    test('keeps positions private, scrubs the route, and opens a map only for this drive', async ({
+      page,
+      context,
+      baseURL,
+    }, info) => {
       const external: Request[] = [];
       const assets: string[] = [];
       await context.route(/^https?:\/\//, async (r) => {
@@ -25,7 +36,11 @@ for (const phone of [false, true]) {
           return;
         }
         external.push(r.request());
-        await r.abort();
+        if (url.origin !== endpoint) {
+          await r.abort();
+          return;
+        }
+        await r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
       });
       await page.goto('/?end=2026-11-25&days=1&kind=drive');
       const rows = page.locator('.journal-row');
@@ -56,16 +71,49 @@ for (const phone of [false, true]) {
       await expect(route.locator('.route-marker')).toHaveCount(0);
       await expect(route).toContainText('Ei sijaintia');
       expect(assets.some((p) => /basemap|maplibre|tiles.worker/.test(p))).toBe(false);
+      await route.getByRole('button', { name: 'Taustakartta' }).click();
+      await expect(route).toContainText('IP-osoitteesi');
+      expect(external).toHaveLength(0);
+      await route.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
+      await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
+      await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+      await route.getByRole('button', { name: 'Lähennä karttaa' }).click();
+      await route.getByRole('button', { name: 'Sovita' }).click();
+      await slider.press('End');
+      await expect(route.locator('.route-marker')).toBeVisible();
+      expect(external.map((r) => r.url())).toEqual([endpoint + '/styles/' + (phone ? 'dark' : 'positron')]);
+      for (const r of external) {
+        expect(r.method()).toBe('GET');
+        expect(r.postData()).toBeNull();
+        const headers = await r.allHeaders();
+        for (const key of ['authorization', 'cookie', 'referer']) expect(headers[key]).toBeUndefined();
+      }
       await route.screenshot({ path: info.outputPath(mode + '.png') });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
       expect((await new AxeBuilder({ page }).withTags(WCAG_AA_TAGS).analyze()).violations).toEqual([]);
+      await route.getByRole('button', { name: 'Sulje kartta' }).click();
+      await expect(route.locator('.route-map')).toHaveCount(0);
       await expect(path).toBeVisible();
       await slider.press('Escape');
       await rows.last().click();
       await page.getByRole('button', { name: 'Tutki ajoa' }).click();
       await expect(page.locator('.route-sparse')).toContainText('ei ole sijaintihavaintoja');
-      expect(external).toHaveLength(0);
+      expect(external).toHaveLength(1);
       expect(await cspViolations(page)).toEqual([]);
     });
   });
 }
+
+test('map service failure leaves the route and measurements usable', async ({ page, context }) => {
+  await context.route('https://tiles.openfreemap.org/**', async (route) => {
+    await route.abort();
+  });
+  await page.goto('/?end=2026-11-25&days=1&kind=drive');
+  await page.locator('.journal-row').first().click();
+  await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+  await page.getByRole('button', { name: 'Taustakartta' }).click();
+  await page.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
+  await expect(page.locator('.route')).toContainText('Taustakartta ei latautunut');
+  await expect(page.locator('.route-full')).toBeVisible();
+  await expect(page.locator('[data-channel="speed_kmh"]')).toContainText('0 km/h');
+});

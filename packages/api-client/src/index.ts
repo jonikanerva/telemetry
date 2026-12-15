@@ -25,6 +25,7 @@
 // The first import: the Zod configuration must run before the generated
 // schemas are built.
 import './zod-config.js';
+export { mapResource } from './map-resource.js';
 import { createClient, createConfig } from './generated/client/index.js';
 import type { Client } from './generated/client/index.js';
 import {

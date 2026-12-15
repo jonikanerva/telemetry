@@ -60,6 +60,7 @@ fn spa_files() -> TempDir {
     let dir = TempDir::new();
     dir.write("index.html", INDEX.as_bytes());
     dir.write("assets/app.js", APP_JS);
+    dir.write("assets/tiles.worker-Ab3_x.js", APP_JS);
     dir.write("assets/app.js.gz", APP_JS_GZ);
     dir.write("assets/sub/inner.css", b"a{}");
     dir
@@ -957,5 +958,22 @@ mod test_server {
             .unwrap();
         assert!(!response.headers().contains_key(SET_COOKIE));
         assert_eq!(response.headers()[CONTENT_TYPE], "text/html; charset=utf-8");
+    }
+}
+
+#[tokio::test]
+async fn only_the_resource_worker_can_contact_the_map_provider() {
+    let app = TestApp::new();
+    let worker = app.get("/assets/tiles.worker-Ab3_x.js").await;
+    assert_eq!(worker.status, StatusCode::OK);
+    assert_eq!(worker.headers["content-security-policy"], TILE_POLICY);
+    for path in [
+        "/",
+        "/assets/app.js",
+        "/assets/tiles.worker-absent.js",
+        "/assets/tiles.worker-fake/../app.js",
+        "/api/v1/session",
+    ] {
+        assert_security_headers(&app.get(path).await, path);
     }
 }

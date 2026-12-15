@@ -8,6 +8,7 @@ import { preciseClock } from '../overview/view-state.js';
 import { toViewState } from '../view-state.js';
 import { closest, fit, lines, marker, track } from './geometry.js';
 import type { XY } from './geometry.js';
+import type { MapControls } from './basemap.js';
 
 type Cursor = { readonly time: number; readonly select: (time: number) => void };
 type Props = Cursor & { readonly view: DriveView };
@@ -42,8 +43,14 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
   const fixes = useMemo(() => track(route), [route]);
   const first = fixes[0],
     last = fixes.at(-1);
+  const container = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const controls = useRef<MapControls | null>(null);
   const [size, resize] = useState({ width: 0, height: 0 });
+  const [mode, change] = useState<'off' | 'consent' | 'loading' | 'ready' | 'failed'>('off');
+  const [projected, setProjected] = useState<XY[]>([]);
+  const online = mode === 'loading' || mode === 'ready';
+
   useEffect(() => {
     const node = surface.current;
     if (!node) return;
@@ -58,8 +65,43 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
     };
   }, [fixes]);
 
+  useEffect(() => {
+    const target = container.current;
+    if (!target || !online) return;
+    let live = true;
+    const failed = () => {
+      if (live) change('failed');
+    };
+    const timer = setTimeout(failed, 15000);
+    void import('./basemap.js')
+      .then(({ attach }) => {
+        if (!live) return;
+        controls.current = attach(target, fixes, {
+          selected: select,
+          projected: (points) => {
+            if (live) setProjected(points);
+          },
+          failed,
+          loaded: () => {
+            clearTimeout(timer);
+            if (live) change('ready');
+          },
+        });
+      })
+      .catch(failed);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      controls.current?.dispose();
+      controls.current = null;
+    };
+  }, [online, fixes, select]);
+
   const { width, height } = size;
-  const points = useMemo(() => fit(fixes, width, height), [fixes, width, height]);
+  const points = useMemo(
+    () => (online && projected.length === fixes.length ? projected : fit(fixes, width, height)),
+    [online, projected, fixes, width, height],
+  );
   const paths = useMemo(() => lines(fixes, points), [fixes, points]);
   const full = useMemo(() => paths.join(' '), [paths]);
   const latest = fixes.findLastIndex((p) => p.ms <= time);
@@ -91,6 +133,7 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
         <small>{fi.routeCount(fixes.length)}</small>
       </div>
       <div className="route-surface" ref={surface}>
+        {online ? <div className="route-map" ref={container} /> : null}
         <svg
           className="route-plane"
           viewBox={width === 0 ? undefined : `0 0 ${String(width)} ${String(height)}`}
@@ -117,13 +160,91 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
         <span className="route-position">
           {pin && sample ? fi.routeFix(preciseClock.format(Date.parse(sample.at))) : fi.routeMissing}
         </span>
+        {online ? (
+          <>
+            <div className="route-zoom">
+              <button
+                type="button"
+                aria-label={fi.routeZoomIn}
+                onClick={() => {
+                  controls.current?.zoom(1);
+                }}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                aria-label={fi.routeZoomOut}
+                onClick={() => {
+                  controls.current?.zoom(-1);
+                }}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  controls.current?.zoom(0);
+                }}
+              >
+                {fi.routeFit}
+              </button>
+            </div>
+            <div className="route-attribution">
+              <a rel="noreferrer" target="_blank" href="https://openfreemap.org/">
+                OpenFreeMap
+              </a>{' '}
+              <a rel="noreferrer" target="_blank" href="https://openmaptiles.org/">
+                © OpenMapTiles
+              </a>{' '}
+              <a rel="noreferrer" target="_blank" href="https://www.openstreetmap.org/copyright">
+                © OpenStreetMap
+              </a>
+            </div>
+          </>
+        ) : null}
       </div>
       <div className="route-actions">
         <div>
           <span>{fi.routeTravelled}</span>
           <span>{fi.routeAhead}</span>
         </div>
+        <button
+          type="button"
+          className="route-toggle"
+          aria-expanded={mode === 'consent' || online}
+          onClick={() => {
+            change(online || mode === 'consent' ? 'off' : 'consent');
+          }}
+        >
+          {online ? fi.routeClose : fi.routeMap}
+        </button>
       </div>
+      {mode === 'consent' ? (
+        <div className="route-permission">
+          <p>{fi.routePrivacy}</p>
+          <button
+            className="inspection-open"
+            type="button"
+            onClick={() => {
+              setProjected([]);
+              change('loading');
+            }}
+          >
+            {fi.routeOpen}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              change('off');
+            }}
+          >
+            {fi.routeCancel}
+          </button>
+        </div>
+      ) : null}
+      {mode === 'failed' ? <p role="status">{fi.routeFailure}</p> : null}
+      {mode === 'loading' ? <p role="status">{fi.routeMapLoading}</p> : null}
       {route.truncated ? <p className="day-loss">{fi.routeTruncated}</p> : null}
       <p>{fi.routeHelp}</p>
     </section>
