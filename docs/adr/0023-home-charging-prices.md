@@ -7,15 +7,16 @@
 
 Use the owner's [spot-price contract](https://spot.calmdonut.com/api/v1/openapi.json).
 Only the web server holds its optional bearer key. After owner authentication,
-it can send three GET requests to the fixed HTTPS origin, with no redirects,
+it can use three GET endpoints to the fixed HTTPS origin, with no redirects,
 proxy, or retries. No vehicle observations or identifiers leave the web server.
 
 - `/api/v1/price/history` takes only inclusive local dates `from` and `to`.
   Request consecutive dates with supported grid intervals at home, in
   groups of up to 31 days. Use the date-effective `totalCentsKwh` once.
 - `/api/v1/price/all` takes no parameters and returns published prices.
-- `/api/v1/price/cheapest` takes only `duration`, once per distinct need
-  of 1 to 1440 minutes. Use the service's local window and
+- `/api/v1/price/cheapest` takes only `duration` and `endTime`, once per distinct
+  duration of 1 to 1440 minutes. The deadline is the next 07:00 in
+  Europe/Helsinki. A 15-minute reserve affects search time only. Use the service's local window and
   `averageTotalCentsKwh` for the indicator. Price partial intervals by
   actual duration. The forecast route is never used.
 

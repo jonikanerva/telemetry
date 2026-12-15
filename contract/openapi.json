@@ -2566,6 +2566,7 @@
               "average_cents_kwh",
               "band",
               "euros",
+              "window_euros",
               "saving_euros",
               "start_now",
               "state"
@@ -2609,6 +2610,11 @@
               },
               "to": {
                 "$ref": "#/components/schemas/Instant"
+              },
+              "window_euros": {
+                "type": "number",
+                "format": "double",
+                "description": "Same energy priced at the average of the full reserved window."
               }
             }
           }
@@ -4088,6 +4094,8 @@
           "capacity_kwh",
           "power_kw",
           "loss_percent",
+          "deadline",
+          "reserve_minutes",
           "published",
           "targets"
         ],
@@ -4108,6 +4116,9 @@
           },
           "connection": {
             "$ref": "#/components/schemas/Connection"
+          },
+          "deadline": {
+            "$ref": "#/components/schemas/Instant"
           },
           "generated_at": {
             "$ref": "#/components/schemas/Instant"
@@ -4132,6 +4143,11 @@
           },
           "published": {
             "$ref": "#/components/schemas/Published"
+          },
+          "reserve_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "targets": {
             "type": "array",

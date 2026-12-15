@@ -525,6 +525,10 @@ export type ChargeWindow = {
     start_tomorrow: boolean;
     state: 'offer';
     to: Instant;
+    /**
+     * Same energy priced at the average of the full reserved window.
+     */
+    window_euros: number;
 };
 
 export type ChargesView = {
@@ -1151,11 +1155,13 @@ export type NextCharge = {
     battery: ChargeObservation | null;
     capacity_kwh: number;
     connection: Connection;
+    deadline: Instant;
     generated_at: Instant;
     limit: ChargeObservation | null;
     loss_percent: number;
     power_kw: number;
     published: Published;
+    reserve_minutes: number;
     targets: Array<ChargeTarget>;
 };
 

@@ -5,7 +5,7 @@ import type { ChargeTarget, NextCharge } from 'telemetry-web-api-client';
 import { FailureNotice } from '../battery/BatteryPage.js';
 import vehicle from '../battery/vehicle.svg';
 import { failureReason } from '../battery/view-state.js';
-import { formatClock, formatDuration, formatFixed, formatNumber } from '../format/format.js';
+import { formatClock, formatDateTime, formatDuration, formatFixed, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import { toViewState } from '../view-state.js';
@@ -106,7 +106,7 @@ function Comparison({ plan }: { readonly plan: NextCharge }) {
             formatNumber(plan.loss_percent, 2),
           )}
         </span>
-        <span>{fi.planNote}</span>
+        <span>{fi.planNote(formatDateTime(Date.parse(plan.deadline)), plan.reserve_minutes)}</span>
       </div>
     </>
   );
@@ -136,6 +136,7 @@ function Target({ target }: { readonly target: ChargeTarget }) {
             <strong>{euros(offer.euros)}</strong>
             <span>{fi.planAverage(formatFixed(offer.average_cents_kwh, 2))}</span>
           </div>
+          <span className="plan-need">{fi.planWindowCost(euros(offer.window_euros))}</span>
           <Rating band={offer.band} />
         </>
       ) : (

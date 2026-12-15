@@ -37,6 +37,8 @@ pub struct NextCharge {
     capacity_kwh: f64,
     power_kw: f64,
     loss_percent: f64,
+    deadline: Instant,
+    reserve_minutes: u32,
     published: Published,
     targets: Vec<ChargeTarget>,
 }
@@ -89,6 +91,8 @@ pub enum ChargeWindow {
         average_cents_kwh: f64,
         band: PriceBand,
         euros: f64,
+        /// Same energy priced at the average of the full reserved window.
+        window_euros: f64,
         #[schema(required = true)]
         saving_euros: Option<f64>,
         start_now: bool,
@@ -124,12 +128,18 @@ type Windows = BTreeMap<u32, Result<Window, Failure>>;
 impl Spot {
     // At most three distinct durations. Bound the total time as well as
     // each response.
-    async fn windows(&self, needs: &[Need], scenario: Option<&str>, results: &mut Windows) {
+    async fn windows(
+        &self,
+        needs: &[Need],
+        deadline: Timestamp,
+        scenario: Option<&str>,
+        results: &mut Windows,
+    ) {
         for need in needs {
-            let duration = need.minutes;
+            let duration = need.search_minutes();
             if (1..=1440).contains(&duration) && !results.contains_key(&duration) {
                 let result = self
-                    .get(Query::Cheapest(duration), scenario)
+                    .get(Query::Cheapest(duration, deadline), scenario)
                     .await
                     .and_then(|v| window(&v).ok_or(Failure::Unavailable));
                 results.insert(duration, result);
@@ -142,16 +152,17 @@ fn target(
     need: &Need,
     now: Timestamp,
     zone: &TimeZone,
+    deadline: Timestamp,
     prices: &[Price],
     windows: &Windows,
 ) -> ChargeTarget {
     let now_euros = need.cost(now, prices);
-    let recommendation = match windows.get(&need.minutes) {
+    let recommendation = match windows.get(&need.search_minutes()) {
         _ if need.minutes == 0 => ChargeWindow::Reached,
-        _ if need.minutes > 1440 => ChargeWindow::TooLong,
+        _ if need.search_minutes() > 1440 => ChargeWindow::TooLong,
         Some(Err(Failure::Disabled)) => ChargeWindow::Disabled,
         Some(Err(Failure::Insufficient)) => ChargeWindow::Insufficient,
-        Some(Ok(w)) => match need.quote(now, w, now_euros) {
+        Some(Ok(w)) => match need.quote(now, deadline, w, now_euros) {
             Some(quote) => {
                 let after_today = |at: Timestamp| {
                     at.to_zoned_datetime(zone.clone()).date()
@@ -164,6 +175,7 @@ fn target(
                     end_tomorrow: after_today(w.to),
                     average_cents_kwh: w.average,
                     euros: quote.euros,
+                    window_euros: quote.window_euros,
                     saving_euros: quote.saving,
                     start_now: quote.saving.is_some_and(|s| s <= 0.0),
                     band: match quote.band {
@@ -221,14 +233,20 @@ pub(crate) async fn get_next_charge(
         return Problem::new(ProblemCode::InternalError).into_response();
     };
     let now = rows.now;
-    let battery = observe(&rows.signals, SnapshotField::Soc, now);
+    let Some(deadline) = telemetry_web_domain::pricing::deadline(now, &zone) else {
+        return Problem::new(ProblemCode::InternalError).into_response();
+    };
+    let battery = observe(&rows.signals, SnapshotField::BatteryLevel, now);
     let limit = observe(&rows.signals, SnapshotField::ChargeLimitSoc, now);
     let needs = targets(battery, limit, spot.model);
     let mut windows = Windows::new();
     let budget = super::budget(started);
     let (published, _) = tokio::join!(
         tokio::time::timeout(budget, spot.list(Query::All, scenario)),
-        tokio::time::timeout(budget, spot.windows(&needs, scenario, &mut windows))
+        tokio::time::timeout(
+            budget,
+            spot.windows(&needs, deadline, scenario, &mut windows)
+        )
     );
     let list = published.unwrap_or(Err(Failure::Unavailable));
     let prices = list.as_deref().unwrap_or_default();
@@ -246,10 +264,12 @@ pub(crate) async fn get_next_charge(
         capacity_kwh: spot.model.capacity_kwh,
         power_kw: spot.model.power_kw,
         loss_percent: spot.model.loss_percent,
+        deadline: Instant::truncated(deadline),
+        reserve_minutes: telemetry_web_domain::pricing::RESERVE_MINUTES,
         published: coverage(&list),
         targets: needs
             .iter()
-            .map(|n| target(n, now, &zone, prices, &windows))
+            .map(|n| target(n, now, &zone, deadline, prices, &windows))
             .collect(),
     })
     .into_response()

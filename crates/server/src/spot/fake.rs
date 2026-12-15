@@ -8,25 +8,23 @@ pub(super) fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Fa
     let early = entry("2026-11-27T21:30:00Z", "2026-11-27T22:00:00Z", 25.0);
     let night = entry("2026-11-27T22:00:00Z", "2026-11-27T23:00:00Z", 6.5);
     let later = entry("2026-11-27T23:00:00Z", "2026-11-28T00:00:00Z", 11.5);
-    let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:15:00Z", 25.0);
+    let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:00:00Z", 27.0);
     let value = match (scenario, query) {
         (Some("charge-outage"), _) => return Err(Failure::Unavailable),
         (Some("charge-plan"), Query::All) => list(vec![early, night, later, end]),
-        (Some("charge-plan"), Query::Cheapest(minutes)) => {
+        (Some("charge-plan"), Query::Cheapest(minutes, end_time))
+            if end_time.to_string() == "2026-11-28T05:00:00Z" =>
+        {
             let (to, average, prices) = match minutes {
-                46 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
-                91 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
-                182 => (
-                    "2026-11-28T03:15:00+02:00",
-                    49.25 / 3.25,
-                    vec![night, later, end],
-                ),
+                56 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
+                97 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
+                179 => ("2026-11-28T03:00:00+02:00", 15.0, vec![night, later, end]),
                 _ => return Err(Failure::Insufficient),
             };
             json!({"startLocal":"2026-11-28T00:00:00+02:00", "endLocal":to, "averageTotalCentsKwh":average, "prices":prices})
         }
         (Some("charge-limit"), Query::All) => list(vec![early]),
-        (Some("charge-limit"), Query::Cheapest(_)) => return Err(Failure::Insufficient),
+        (Some("charge-limit"), Query::Cheapest(_, _)) => return Err(Failure::Insufficient),
         (Some("charge-partial"), Query::History(_, _)) => list(vec![entry(
             "2026-11-23T21:45:00Z",
             "2026-11-23T22:00:00Z",

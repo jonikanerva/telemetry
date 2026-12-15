@@ -58,7 +58,7 @@ impl Client {
     pub(super) fn request(&self, query: Query) -> Result<reqwest::Request, Failure> {
         let path = match query {
             Query::History(from, to) => format!("history?from={from}&to={to}"),
-            Query::Cheapest(minutes) => format!("cheapest?duration={minutes}"),
+            Query::Cheapest(minutes, end) => format!("cheapest?duration={minutes}&endTime={end}"),
             Query::All => "all".to_owned(),
         };
         self.https
@@ -85,7 +85,7 @@ pub(super) async fn read(
 ) -> Result<Vec<u8>, Failure> {
     match response.status() {
         StatusCode::OK => (),
-        StatusCode::NOT_FOUND if matches!(query, Query::Cheapest(_)) => {
+        StatusCode::NOT_FOUND if matches!(query, Query::Cheapest(_, _)) => {
             return Err(Failure::Insufficient);
         }
         _ => return Err(Failure::Unavailable),

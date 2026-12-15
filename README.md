@@ -293,7 +293,7 @@ for future charging only. Use decimal points.
 | --- | --- | --- | --- |
 | `HOME_USABLE_KWH` | Usable battery energy | 75 kWh | 1 to 200 |
 | `HOME_CHARGING_KW` | Constant grid power | 11 kW | 1 to 22 |
-| `HOME_LOSS_PERCENT` | Share of grid energy lost | 10% | 0 to 50 |
+| `HOME_LOSS_PERCENT` | Share of grid energy lost | 0% | 0 to 50 |
 
 - **History.** Split each measured AC counter delta uniformly over its
   elapsed time. Multiply the energy in each covered part by that
@@ -301,14 +301,16 @@ for future charging only. Use decimal points.
   tax and VAT. Each tariff applies from its start up to its exclusive
   end. Show the priced kWh and only a subtotal if either the counter or
   the tariffs have gaps. Missing history stays missing.
-- **Plan.** Use the newest `Soc` and `ChargeLimitSoc` observations.
+- **Plan.** Use the newest `BatteryLevel` and `ChargeLimitSoc` observations.
   A reading older than 20 minutes is stale. Without fresh charge level
   there is no estimate. Without a fresh limit only the independent 80%
   and 100% comparisons remain. Grid kWh equal usable capacity times the
   positive percentage-point gain divided by 100 minus the loss percentage.
-  The service searches published intervals from now through tomorrow,
-  with no earlier completion deadline. It rounds the window to whole
-  tariffs. Only the search duration rounds up to minutes. A partial last
+  The search ends at the next 07:00 in Helsinki. Reserve 15 minutes
+  beyond the charging duration and round up to whole minutes only
+  for the search. No separate loss allowance applies by default.
+  Show the estimate using the reserved window average alongside the
+  estimate for the actual charging time. A partial last
   tariff costs only its used share. The indicator uses the returned
   whole-window average before display rounding. Starting now uses the
   same charging time across the published tariffs, including a partial

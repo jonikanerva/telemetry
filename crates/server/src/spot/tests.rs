@@ -1,6 +1,9 @@
 use super::*;
 use crate::config::with_vars;
 use serde_json::json;
+fn cutoff() -> Timestamp {
+    "2026-11-28T05:00:00Z".parse().unwrap()
+}
 
 #[tokio::test]
 async fn the_only_outbound_fields_are_dates_or_duration_and_the_header_is_sensitive() {
@@ -19,7 +22,10 @@ async fn the_only_outbound_fields_are_dates_or_duration_and_the_header_is_sensit
             Query::History(date, date),
             "history?from=2026-03-29&to=2026-03-29",
         ),
-        (Query::Cheapest(142), "cheapest?duration=142"),
+        (
+            Query::Cheapest(142, cutoff()),
+            "cheapest?duration=142&endTime=2026-11-28T05:00:00Z",
+        ),
         (Query::All, "all"),
     ] {
         let request = client.request(query).unwrap();
@@ -81,14 +87,15 @@ fn only_actual_total_prices_are_consumed_and_invalid_intervals_do_not_double_bil
 async fn fixture_uses_the_returned_local_window_and_does_not_turn_a_404_into_a_bargain() {
     let spot = Spot::fixture();
     let v = spot
-        .get(Query::Cheapest(46), Some("charge-plan"))
+        .get(Query::Cheapest(56, cutoff()), Some("charge-plan"))
         .await
         .unwrap();
     let w = window(&v).unwrap();
     assert_eq!(w.from, "2026-11-27T22:00:00Z".parse::<Timestamp>().unwrap());
     assert_eq!(w.to, "2026-11-27T23:00:00Z".parse::<Timestamp>().unwrap());
     assert_eq!(
-        spot.get(Query::Cheapest(1), Some("charge-limit")).await,
+        spot.get(Query::Cheapest(1, cutoff()), Some("charge-limit"))
+            .await,
         Err(Failure::Insufficient)
     );
     assert_eq!(
@@ -116,7 +123,7 @@ async fn the_adapter_rejects_redirects_and_oversized_replies_without_exposing_th
         );
     }
     assert_eq!(
-        http::read(reply(404, 10), Query::Cheapest(15))
+        http::read(reply(404, 10), Query::Cheapest(15, cutoff()))
             .await
             .unwrap_err(),
         Failure::Insufficient

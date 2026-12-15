@@ -12,6 +12,7 @@ const offer: Offer = {
   average_cents_kwh: 6.999,
   band: 'very_cheap',
   euros: 0.45,
+  window_euros: 0.47,
   saving_euros: 0.11,
   start_now: false,
 };

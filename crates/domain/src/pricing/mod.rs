@@ -1,7 +1,10 @@
 //! Grid-side estimates. The source supplies all-in cents per kWh, including
 //! contract charges. Energy allocation and EUR amounts are estimates.
 mod plan;
-pub use plan::{Band, Model, Need, Observation, Recommendation, Window, observe, targets};
+pub use plan::{
+    Band, Model, Need, Observation, RESERVE_MINUTES, Recommendation, Window, deadline, observe,
+    targets,
+};
 #[cfg(test)]
 mod tests;
 

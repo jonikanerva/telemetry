@@ -46,13 +46,13 @@ enum Failure {
 enum Query {
     History(Date, Date),
     All,
-    Cheapest(u32),
+    Cheapest(u32, Timestamp),
 }
 
 const DEFAULT_MODEL: Model = Model {
     capacity_kwh: 75.0,
     power_kw: 11.0,
-    loss_percent: 10.0,
+    loss_percent: 0.0,
 };
 
 // Do not let a slow price service consume the remaining request deadline

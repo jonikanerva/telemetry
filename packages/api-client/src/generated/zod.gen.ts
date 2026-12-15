@@ -630,7 +630,8 @@ export const zChargeWindow = z.union([
         start_now: z.boolean(),
         start_tomorrow: z.boolean(),
         state: z.enum(['offer']),
-        to: zInstant
+        to: zInstant,
+        window_euros: z.number()
     })
 ]);
 
@@ -698,11 +699,13 @@ export const zNextCharge = z.object({
     battery: zChargeObservation.nullable(),
     capacity_kwh: z.number(),
     connection: zConnection,
+    deadline: zInstant,
     generated_at: zInstant,
     limit: zChargeObservation.nullable(),
     loss_percent: z.number(),
     power_kw: z.number(),
     published: zPublished,
+    reserve_minutes: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
     targets: z.array(zChargeTarget)
 });
 

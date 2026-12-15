@@ -8,7 +8,28 @@ use crate::{
     journal::charging::GridInterval,
     snapshot::{SnapshotField, StoredRow, newest},
 };
-use jiff::{SignedDuration, Timestamp};
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+
+/// Reserve time for starting and finishing. The reserve consumes no energy.
+pub const RESERVE_MINUTES: u32 = 15;
+
+/// Local calendar arithmetic keeps the deadline at 07:00 across DST.
+#[must_use]
+pub fn deadline(now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+    let local = now.to_zoned_datetime(zone.clone());
+    let today = local.date();
+    let date = if local.hour() < 7 {
+        today
+    } else {
+        today.tomorrow().ok()?
+    };
+    Some(
+        date.at(7, 0, 0, 0)
+            .to_zoned_datetime(zone.clone())
+            .ok()?
+            .timestamp(),
+    )
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Observation {
@@ -121,11 +142,21 @@ impl Band {
 #[derive(Debug)]
 pub struct Recommendation {
     pub euros: f64,
+    pub window_euros: f64,
     pub saving: Option<f64>,
     pub band: Band,
 }
 
 impl Need {
+    #[must_use]
+    pub fn search_minutes(&self) -> u32 {
+        if self.minutes == 0 {
+            0
+        } else {
+            self.minutes.saturating_add(RESERVE_MINUTES)
+        }
+    }
+
     #[must_use]
     pub fn cost(&self, from: Timestamp, prices: &[Price]) -> Option<f64> {
         let interval = GridInterval {
@@ -144,23 +175,22 @@ impl Need {
     pub fn quote(
         &self,
         now: Timestamp,
+        deadline: Timestamp,
         window: &Window,
         start_now: Option<f64>,
     ) -> Option<Recommendation> {
         if window.from < now
+            || window.to > deadline
             || window.to.duration_since(window.from)
-                < SignedDuration::from_mins(i64::from(self.minutes))
+                < SignedDuration::from_mins(i64::from(self.search_minutes()))
         {
             return None;
         }
-        let euros = if window.to.duration_since(window.from) == self.duration {
-            let cost = self.grid_kwh * window.average / 100.0;
-            cost.is_finite().then_some(cost)?
-        } else {
-            self.cost(window.from, &window.prices)?
-        };
+        let window_euros = self.grid_kwh * window.average / 100.0;
+        let euros = self.cost(window.from, &window.prices)?;
         Some(Recommendation {
             euros,
+            window_euros: window_euros.is_finite().then_some(window_euros)?,
             // Do not recommend waiting for a saving below display precision.
             saving: start_now
                 .map(|cost| ((cost - euros) * 100.0).round() / 100.0)

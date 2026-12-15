@@ -4,7 +4,7 @@
   "signals": [
     {
       "vehicle_id": 1,
-      "field": 8,
+      "field": 42,
       "created_at": "2026-11-27T20:00:00Z",
       "received_at": "2026-11-27T20:00:00Z",
       "value_type": 2,

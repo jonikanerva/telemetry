@@ -120,11 +120,13 @@ export const fi = {
   planSamePrice: 'Ero 0,00 €',
   planNoNow: 'Hinta nyt alkaen puuttuu',
   planModel: (capacity: string, power: string, loss: string) =>
-    `Oletukset · käytettävissä ${capacity} kWh · vakioteho ${power} kW · häviö ${loss} %`,
+    `Arvio · akku ${capacity} kWh · latausteho ${power} kW · häviölisä ${loss} % · Ei ajastusta`,
   planPrices: (from: string, to: string) => `Julkaistut kokonaishinnat ${from} – ${to}`,
   planPriceGaps: 'hinnoissa aukkoja',
   planNoPrices: 'Julkaistut hinnat puuttuvat',
-  planNote: 'Haku enintään huomisen loppuun. Arvio koskee vain käytettyä aikaa. Näkymä ei ajasta latausta.',
+  planNote: (deadline: string, reserve: number) =>
+    `Valmis viimeistään ${deadline} · Haussa ${String(reserve)} min lisäaikaa. Hinta ja säästö lasketaan latausajalta.`,
+  planWindowCost: (euros: string) => `Jakson keskihinnalla ${euros}`,
   planAmounts: (grid: string, time: string) => `${grid} kWh verkosta · ${time}`,
 
   chargeInput:

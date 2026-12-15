@@ -128,7 +128,7 @@ fn fresh_limit_merges_with_an_equal_target() {
 #[test]
 fn window_badge_uses_provider_average_even_when_the_last_interval_is_partial() {
     // 4 kWh = 20 min. Now: 5 min at 30, 15 at 10. Later:
-    // 15 min at 10, 5 at 20. The unused ten minutes cost nothing.
+    // 15 min at 10, 5 at 20. Unused reservation time costs nothing.
     let need = targets(Some(obs(75.0)), Some(obs(80.0)), MODEL)[0];
     let earlier = price("2026-01-08T21:45:00Z", "2026-01-08T22:00:00Z", 30.0);
     let first = price("2026-01-08T22:00:00Z", "2026-01-08T22:15:00Z", 10.0);
@@ -137,21 +137,46 @@ fn window_badge_uses_provider_average_even_when_the_last_interval_is_partial() {
     let start_now = need.cost(now, &[earlier, first, last]);
     near(start_now.unwrap(), 0.60);
     assert!(need.cost(now, &[earlier, last]).is_none());
+    let reserve = price("2026-01-08T22:30:00Z", "2026-01-08T22:45:00Z", 15.0);
+    let cutoff = at("2026-01-09T05:00:00Z");
     let window = Window {
         from: first.from,
-        to: last.to,
+        to: reserve.to,
         average: 15.0,
-        prices: vec![first, last],
+        prices: vec![first, last, reserve],
     };
-    let offer = need.quote(now, &window, start_now).unwrap();
+    let offer = need.quote(now, cutoff, &window, start_now).unwrap();
     assert_eq!(offer.band, Band::Expensive);
     near(offer.euros, 0.50);
-    near(offer.saving.unwrap(), 0.10);
-    assert!(need.quote(now, &window, None).unwrap().saving.is_none());
-    assert!(need.quote(last.from, &window, None).is_none());
+    near(offer.window_euros, 0.60);
+    assert_eq!(need.search_minutes(), 35);
+    assert!(need.quote(now, last.to, &window, None).is_none());
     assert!(
         need.quote(
             now,
+            cutoff,
+            &Window {
+                from: first.from,
+                to: last.to,
+                average: 15.0,
+                prices: vec![first, last]
+            },
+            None
+        )
+        .is_none()
+    );
+    near(offer.saving.unwrap(), 0.10);
+    assert!(
+        need.quote(now, cutoff, &window, None)
+            .unwrap()
+            .saving
+            .is_none()
+    );
+    assert!(need.quote(last.from, cutoff, &window, None).is_none());
+    assert!(
+        need.quote(
+            now,
+            cutoff,
             &Window {
                 to: first.to,
                 prices: vec![first],
@@ -171,4 +196,41 @@ fn the_same_duration_can_serve_two_targets_with_different_energy_needs() {
     let price = price("2026-01-08T22:00:00Z", "2026-01-08T22:15:00Z", 10.0);
     near(needs[0].cost(price.from, &[price]).unwrap(), 0.0792);
     near(needs[1].cost(price.from, &[price]).unwrap(), 0.08);
+}
+
+#[test]
+fn the_next_local_seven_uses_the_civil_date_at_both_clock_changes() {
+    let zone = TimeZone::tzif(
+        "Europe/Helsinki",
+        include_bytes!("/usr/share/zoneinfo/Europe/Helsinki"),
+    )
+    .unwrap();
+    for (now, end) in [
+        ("2026-03-28T22:45:00Z", "2026-03-29T04:00:00Z"),
+        ("2026-03-29T04:00:00Z", "2026-03-30T04:00:00Z"),
+        ("2026-10-24T05:00:00Z", "2026-10-25T05:00:00Z"),
+        ("2026-10-25T04:59:59Z", "2026-10-25T05:00:00Z"),
+        ("2026-10-25T05:00:00Z", "2026-10-26T05:00:00Z"),
+    ] {
+        assert_eq!(deadline(at(now), &zone), Some(at(end)));
+    }
+}
+
+#[test]
+fn reserve_extends_the_search_only_and_never_charges_a_reached_target() {
+    let model = Model {
+        capacity_kwh: 75.0,
+        power_kw: 11.0,
+        loss_percent: 0.0,
+    };
+    let needs = targets(Some(obs(62.0)), Some(obs(80.0)), model);
+    assert_eq!(needs.len(), 2);
+    near(needs[0].grid_kwh, 13.5);
+    near(needs[1].grid_kwh, 28.5);
+    assert_eq!((needs[0].minutes, needs[0].search_minutes()), (74, 89));
+    assert_eq!((needs[1].minutes, needs[1].search_minutes()), (156, 171));
+    assert_eq!(
+        targets(Some(obs(80.0)), Some(obs(80.0)), model)[0].search_minutes(),
+        0
+    );
 }
