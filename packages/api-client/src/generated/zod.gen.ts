@@ -247,6 +247,21 @@ export const zChargePoint = z.object({
     value: z.number()
 });
 
+export const zComparedDrive = z.object({
+    data_loss: z.boolean(),
+    distance_km: z.number().nullable(),
+    earlier_energy_at: zInstant.nullable(),
+    end: zInstant,
+    energy_kwh: z.number().nullable(),
+    included: z.boolean(),
+    mean_outside_c: z.number().nullable(),
+    mean_speed_kmh: z.number().nullable(),
+    outside_samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    short: z.boolean(),
+    start: zInstant,
+    wh_per_km: z.number().nullable()
+});
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -300,6 +315,16 @@ export const zDrive = z.object({
     mean_outside_temp: z.number().nullable(),
     mean_speed: z.number().nullable(),
     start: zInstant
+});
+
+export const zDriveComparison = z.object({
+    covered_km: z.number().nullable(),
+    drives: z.array(zComparedDrive),
+    energy_kwh: z.number().nullable(),
+    generated_at: zInstant,
+    included: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    truncated: z.boolean(),
+    wh_per_km: z.number().nullable()
 });
 
 export const zDrivePoint = z.object({
@@ -1012,6 +1037,21 @@ export const zGetDriveQuery = z.object({
  * Observations for one drive and up to 30 minutes before departure.
  */
 export const zGetDriveResponse = zDriveView;
+
+export const zGetDriveComparisonQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ]),
+    starts: z.string()
+});
+
+/**
+ * Selected drives, eligibility and distance-weighted consumption.
+ */
+export const zGetDriveComparisonResponse = zDriveComparison;
 
 /**
  * The session ended. The response removes the session cookie.

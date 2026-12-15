@@ -153,6 +153,7 @@
 
 .overview-totals small,
 .day-row small,
+.comparison small,
 .daily-events small {
   display: block;
   font-size: 0.75rem;
@@ -270,6 +271,7 @@
 }
 
 .day-row .day-loss,
+.comparison .day-loss,
 .daily-events .day-loss {
   color: var(--color-gap-hatch);
 }

@@ -346,6 +346,83 @@ fn calendar_totals_weight_eligible_drives_and_count_each_crossing_once() {
 }
 
 #[test]
+fn comparison_uses_whole_selected_drives_and_only_their_usable_distance() {
+    // First outbound drive crosses the calendar cut. The return journey
+    // (30) is deliberately unselected, even though its distance matches.
+    let events = history(
+        &[
+            (-10, Moving),
+            (20, Park),
+            (30, Moving),
+            (40, Park),
+            (50, Moving),
+            (80, Park),
+            (90, Moving),
+            (100, Park),
+            (110, Moving),
+            (120, Park),
+            (130, Moving),
+            (140, Park),
+            (150, Moving),
+        ],
+        &[],
+        &[
+            (-15, Energy, 50.0),
+            (-11, OutsideTemp, 42.0),
+            (-10, Odometer, 100.0),
+            (-10, OutsideTemp, 0.0),
+            (0, OutsideTemp, 3.0),
+            (20, OutsideTemp, 9.0),
+            (20, Odometer, 101.0),
+            (20, Energy, 49.0),
+            (40, Odometer, 102.0),
+            (40, Energy, 45.0),
+            (50, Energy, 45.0),
+            (80, Odometer, 105.0),
+            (80, Energy, 44.0),
+            (100, Odometer, 105.25),
+            (100, Energy, 43.0),
+            (120, Odometer, 107.0),
+            (140, Odometer, 111.0),
+            (140, Energy, 40.0),
+        ],
+        &[loss(135)],
+        &[(0, 60), (60, 160)],
+    );
+    let read =
+        |starts: &[i64]| comparison::compare(&events, &starts.iter().copied().map(at).collect());
+    let report = read(&[50, -10, 90, 110, 130]).unwrap();
+    assert_eq!(report.drives.len(), 5);
+    assert_eq!(report.included, 2);
+    assert_eq!(report.energy_kwh, Some(2.0));
+    assert!((report.covered_km.unwrap() - 6.437_376).abs() < 1e-8);
+    assert!((report.wh_per_km.unwrap() - 310.685_596).abs() < 1e-5);
+    let first = &report.drives[0];
+    assert_eq!(first.start, at(-10));
+    assert_eq!(first.end, at(20));
+    assert_eq!(first.context.mean_outside_c, Some(4.0));
+    assert_eq!(first.context.outside_samples, 3);
+    assert_eq!(first.context.earlier_energy_at, Some(at(-15)));
+    assert!((first.mean_speed_kmh.unwrap() - 193.121_28).abs() < 1e-6);
+    assert_eq!(report.drives[1].context.mean_outside_c, None);
+    assert_eq!(report.drives[1].context.outside_samples, 0);
+    assert_eq!(report.drives[1].context.earlier_energy_at, None);
+    assert!(report.drives[2].short);
+    assert_eq!(report.drives[3].energy_kwh, None);
+    assert!(report.drives[4].data_loss);
+    assert!(report.drives[2..].iter().all(|d| !d.included));
+    let single = read(&[-10, 90]).unwrap();
+    assert_eq!(single.covered_km, Some(MILE_IN_KM));
+    assert_eq!(single.wh_per_km, None);
+    assert!(single.drives[0].wh_per_km.is_some());
+    let missing = read(&[110]).unwrap();
+    assert_eq!(missing.covered_km, None);
+    assert_eq!(missing.energy_kwh, None);
+    assert!(read(&[150]).is_none());
+    assert!(read(&[50, 151]).is_none());
+}
+
+#[test]
 fn parking_distinguishes_a_charger_reconnect_from_a_pause_and_an_interruption() {
     use crate::battery::{Limited, RangeKey, Window};
     let window = Window::ending_at(RangeKey::Day, at(5000)).unwrap();

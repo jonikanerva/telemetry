@@ -476,6 +476,27 @@ export type ChargesView = {
     truncated: boolean;
 };
 
+export type ComparedDrive = {
+    data_loss: boolean;
+    distance_km: number | null;
+    earlier_energy_at: Instant | null;
+    end: Instant;
+    energy_kwh: number | null;
+    /**
+     * Energy pair, at least one measured kilometre, and no recorded loss.
+     */
+    included: boolean;
+    /**
+     * Mean of usable observations within the whole drive, inclusive.
+     */
+    mean_outside_c: number | null;
+    mean_speed_kmh: number | null;
+    outside_samples: number;
+    short: boolean;
+    start: Instant;
+    wh_per_km: number | null;
+};
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -683,6 +704,22 @@ export type Drive = {
      * The start.
      */
     start: Instant;
+};
+
+export type DriveComparison = {
+    covered_km: number | null;
+    /**
+     * Selected completed drives, including exclusions, in journal order.
+     */
+    drives: Array<ComparedDrive>;
+    energy_kwh: number | null;
+    generated_at: Instant;
+    included: number;
+    truncated: boolean;
+    /**
+     * Total Wh over covered km. Null with fewer than two usable drives.
+     */
+    wh_per_km: number | null;
 };
 
 export type DrivePair = {
@@ -1755,6 +1792,57 @@ export type GetDriveResponses = {
 };
 
 export type GetDriveResponse = GetDriveResponses[keyof GetDriveResponses];
+
+export type GetDriveComparisonData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last Helsinki date, inclusive.
+         */
+        end: string;
+        days: '1' | '7' | '30';
+        /**
+         * Comma-separated UTC journal start instants. Each drive counts once.
+         */
+        starts: string;
+    };
+    url: '/api/v1/drive-comparison';
+};
+
+export type GetDriveComparisonErrors = {
+    /**
+     * Invalid dates, selection or unmatched drive.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetDriveComparisonError = GetDriveComparisonErrors[keyof GetDriveComparisonErrors];
+
+export type GetDriveComparisonResponses = {
+    /**
+     * Selected drives, eligibility and distance-weighted consumption.
+     */
+    200: DriveComparison;
+};
+
+export type GetDriveComparisonResponse = GetDriveComparisonResponses[keyof GetDriveComparisonResponses];
 
 export type LogoutData = {
     body?: never;

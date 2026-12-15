@@ -8,6 +8,7 @@ import { useRef } from 'react';
 import { api, unwrap } from 'telemetry-web-api-client';
 import type { CalendarView } from 'telemetry-web-api-client';
 
+import { Comparison } from '../comparison/Comparison.js';
 import { FailureNotice } from '../battery/BatteryPage.js';
 import { formatClock, formatDate, formatDayMonth, formatDateTime, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
@@ -184,6 +185,12 @@ function OverviewData({ view, current }: { readonly view: CalendarView; readonly
       ) : (
         <DayRows view={view} current={current} />
       )}
+      <Comparison
+        key={'comparison-' + view.from + String(current.days)}
+        events={view.journal.items}
+        end={current.end}
+        days={dayCounts[current.days]}
+      />
       <Journal key={view.from + String(current.days)} view={view} current={current} />
     </>
   );

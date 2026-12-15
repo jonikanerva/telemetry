@@ -33,6 +33,7 @@ import {
   getCalendar as generatedGetCalendar,
   getCharges as generatedGetCharges,
   getDrive as generatedGetDrive,
+  getDriveComparison as generatedGetDriveComparison,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -88,7 +89,10 @@ import type {
   GetCalendarData,
   GetChargesData,
   GetDriveData,
+  GetDriveComparisonData,
   DriveView,
+  ComparedDrive,
+  DriveComparison,
   DrivePoint,
   DriveSignals,
   DrivePair,
@@ -115,6 +119,7 @@ import {
   zChargesView,
   zConsumptionView,
   zDriveView,
+  zDriveComparison,
   zGetCalendarQuery,
   zHealth,
   zProblem,
@@ -128,6 +133,8 @@ export type {
   DriveSignals,
   DrivePair,
   DriveView,
+  ComparedDrive,
+  DriveComparison,
   BatteryCharts,
   BatteryHistory,
   ParkingObservation,
@@ -258,6 +265,10 @@ export type ApiClient = {
   readonly logout: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
+  readonly getDriveComparison: (
+    query: GetDriveComparisonData['query'],
+    options?: RequestOptions,
+  ) => Promise<ApiResult<DriveComparison>>;
   readonly getCharges: (query: GetChargesData['query'], options?: RequestOptions) => Promise<ApiResult<ChargesView>>;
   /** One completed drive. Requires a browser session. */
   readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
@@ -291,6 +302,7 @@ const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryHistoryBody: Success<BatteryHistory> = { kind: 'json', schema: zBatteryHistory };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
+const comparisonBody: Success<DriveComparison> = { kind: 'json', schema: zDriveComparison };
 const chargesBody: Success<ChargesView> = { kind: 'json', schema: zChargesView };
 const driveBody: Success<DriveView> = { kind: 'json', schema: zDriveView };
 const calendarBody: Success<CalendarView> = { kind: 'json', schema: zCalendarView };
@@ -392,6 +404,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
       ),
+    getDriveComparison: async (query, request = {}) =>
+      run(request.signal, comparisonBody, async (signal) => generatedGetDriveComparison({ client, signal, query })),
     getCharges: async (query, request = {}) =>
       run(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
     getDrive: async (query, request = {}) =>
