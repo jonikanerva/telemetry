@@ -112,7 +112,7 @@ for (const phone of [false, true]) {
 
 test('a failed detail read leaves the journal usable and can be retried', async ({ page }) => {
   await page.route(
-    '**/api/v1/drive?*',
+    '**/api/v1/drive',
     async (route) => {
       await route.fulfill({
         status: 400,

@@ -4,7 +4,10 @@ use std::collections::BTreeSet;
 
 use axum::{
     Json,
-    extract::{Query, State, rejection::QueryRejection},
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::HeaderMap,
     response::{IntoResponse, Response},
 };
@@ -23,12 +26,13 @@ use crate::{
     wire::Instant,
 };
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, IntoParams, ToSchema)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonQuery {
     /// Last Helsinki date, inclusive.
     #[param(format = Date)]
+    #[schema(format = Date)]
     pub end: String,
     #[param(inline)]
     pub days: CalendarDays,
@@ -156,7 +160,34 @@ pub async fn get_drive_comparison(
         Ok(query) => query,
         Err(rejection) => return Problem::from(rejection).into_response(),
     };
-    match read(&state, &headers, &query).await {
+    respond(&state, &headers, &query).await
+}
+
+/// Compare drives without putting their start instants in a URL.
+#[utoipa::path(
+    post, path = "/drive-comparison", operation_id = "compareDrives", tag = "calendar", request_body = ComparisonQuery,
+    responses(
+        (status = 200, description = "Selected drives, eligibility and distance-weighted consumption.", body = DriveComparison),
+        (status = 400, description = "Invalid dates, selection or unmatched drive.", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
+        (status = 500, description = "Data contract or internal failure.", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Database unavailable, busy, or timed out.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub async fn compare_drives(
+    State(state): State<super::State>,
+    headers: HeaderMap,
+    body: Result<Json<ComparisonQuery>, JsonRejection>,
+) -> Response {
+    match body {
+        Ok(Json(query)) => respond(&state, &headers, &query).await,
+        Err(rejection) => Problem::from(rejection).into_response(),
+    }
+}
+
+async fn respond(state: &super::State, headers: &HeaderMap, query: &ComparisonQuery) -> Response {
+    match read(state, headers, query).await {
         Ok(data) => Json(data).into_response(),
         Err(error) => {
             if error != SourceError::InvalidRequest {
