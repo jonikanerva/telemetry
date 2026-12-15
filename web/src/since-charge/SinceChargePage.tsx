@@ -249,9 +249,14 @@ function Breakdown({ view }: Props) {
 
 function EventRow({ item, group }: { readonly item: EnergyEvent; readonly group: Group }) {
   const drive = group === 'drives';
+  const [open, setOpen] = useState(false);
   const note = drive ? driveNote(item) : item.change_kwh === null ? fi.journalMissingPair : null;
   return (
-    <details>
+    <details
+      onToggle={(event) => {
+        if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+      }}
+    >
       <summary className={'journal-row energy-' + group}>
         <span>
           {fi.energyRow[group]}
@@ -275,7 +280,7 @@ function EventRow({ item, group }: { readonly item: EnergyEvent; readonly group:
         </dl>
         {note === null ? null : <p>{note}</p>}
         {item.data_loss ? <p className="day-loss">{fi.energyGap}</p> : null}
-        {drive && item.end !== null ? (
+        {open && drive && item.end !== null ? (
           <>
             {item.first === null || Date.parse(item.first.at) > Date.parse(item.start) ? (
               <p>{fi.inspectWholeDrive}</p>

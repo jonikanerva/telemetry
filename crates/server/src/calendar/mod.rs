@@ -7,6 +7,7 @@ pub mod drive;
 pub mod dto;
 pub(crate) mod journal;
 pub mod postgres;
+pub mod route;
 pub mod since_charge;
 
 use std::{fmt, future::Future, pin::Pin, sync::Arc};
@@ -91,6 +92,11 @@ pub type CalendarFuture<'a, T = Rows> =
     Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
 
 pub trait CalendarSource: Send + Sync + fmt::Debug {
+    fn route<'a>(
+        &'a self,
+        query: &'a drive::DriveQuery,
+        scenario: Option<&'a str>,
+    ) -> CalendarFuture<'a, route::DriveRoute>;
     fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, charging::Rows>;
     fn since_charge<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, since_charge::Rows>;
     fn drive<'a>(
@@ -125,8 +131,12 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_calendar))
         .routes(routes!(charging::get_charges))
         .routes(routes!(since_charge::get_since_charge))
-        .routes(routes!(drive::get_drive))
-        .routes(routes!(comparison::get_drive_comparison))
+        .routes(routes!(drive::get_drive, drive::inspect_drive))
+        .routes(routes!(route::get_drive_route))
+        .routes(routes!(
+            comparison::get_drive_comparison,
+            comparison::compare_drives
+        ))
 }
 
 /// Read Helsinki calendar days ending on the selected date. Requires a

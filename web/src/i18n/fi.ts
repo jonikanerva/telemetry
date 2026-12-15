@@ -242,6 +242,30 @@ export const fi = {
   inspectOpen: 'Tutki ajoa',
   inspectClose: 'Piilota ajon mittaukset',
   inspectTitle: 'Ajon kulku',
+  routeTitle: 'Ajoreitti',
+  routeLoading: 'Haetaan reittiä…',
+  routeError: 'Reitin haku epäonnistui. Mittaukset ovat edelleen käytössä.',
+  routeLoadRetry: 'Hae reitti uudelleen',
+  routeCount: (n: number) => String(n) + ' GPS-pistettä',
+  routeSparse: (n: number) =>
+    n === 0
+      ? 'Reitiltä ei ole sijaintihavaintoja. Ajon mittaukset näkyvät alla.'
+      : 'Reitiltä on vain yksi sijaintihavainto. Viivan piirtämiseen tarvitaan vähintään kaksi.',
+  routePair: 'Vain kaksi sijaintihavaintoa. Suora viiva yhdistää pisteet, eikä tarkkaa ajoreittiä tunneta.',
+  routePairGap: 'Vain kaksi sijaintihavaintoa. Niiden välissä on katkos, joten pisteitä ei yhdistetä.',
+  routeLoss: 'Tietohäviöiden luettelo jäi vajaaksi. Reittiä ei voida piirtää luotettavasti.',
+  routeStart: 'Alku',
+  routeEnd: 'Loppu',
+  routeFix: (clock: string) => 'GPS · ' + clock,
+  routeMissing: 'Ei sijaintia ±5 s',
+  routeDescription: (start: string, end: string) => 'Ensimmäinen sijainti ' + start + ', viimeinen sijainti ' + end,
+  routeTravelled: 'Kuljettu',
+  routeAhead: 'Edessä',
+  routePlay: 'Toista 30×',
+  routePause: 'Pysäytä',
+  routeTruncated: 'Reitin havaintoraja täyttyi. Vain alkuosa näkyy.',
+  routeHelp:
+    'Valitse kohta reitiltä tai käytä aikakohdistinta. Alku ja loppu ovat havaittuja sijainteja. Viiva katkeaa tietohäviöissä, virheellisissä pisteissä ja yli 30 sekunnin väleissä.',
   inspectWholeDrive:
     'Koko ajon arvio käyttää päiväkirjan lähtölukemaa. Viime latauksesta laskettu osuus voi alkaa myöhemmin, jos lähtölukema edeltää latauksen päättymistä.',
   inspectLoading: 'Haetaan ajon mittauksia…',

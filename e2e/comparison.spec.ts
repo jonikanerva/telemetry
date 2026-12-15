@@ -47,6 +47,13 @@ for (const phone of [false, true]) {
       else await calculate.press('Enter');
       const r = await response;
       expect(r.status()).toBe(200);
+      expect(new URL(r.url()).search).toBe('');
+      expect(r.request().method()).toBe('POST');
+      expect(r.request().postDataJSON()).toMatchObject({
+        end: '2026-11-25',
+        days: '7',
+        starts: expect.stringContaining('2026-11-24T06:00:00Z'),
+      });
       expect(r.headers()['cache-control']).toBe('no-store');
       expect(await r.text()).not.toMatch(/latitude|longitude|vehicle_id|vin"/i);
       await expect(status).toContainText('2 / 4 ajoa');
@@ -83,9 +90,12 @@ for (const phone of [false, true]) {
         else await inspect.press('Enter');
         const result = await detail;
         expect(result.status()).toBe(200);
-        const params = new URL(result.url()).searchParams;
-        expect(params.get('start')).toBe('2026-11-' + start + ':00Z');
-        expect(params.get('end')).toBe('2026-11-' + end + ':00Z');
+        expect(new URL(result.url()).search).toBe('');
+        expect(result.request().method()).toBe('POST');
+        expect(result.request().postDataJSON()).toEqual({
+          start: '2026-11-' + start + ':00Z',
+          end: '2026-11-' + end + ':00Z',
+        });
         const before = row.getByRole('button', { name: 'Ennen lähtöä' });
         if (phone) await before.tap();
         else await before.press('Enter');
@@ -106,7 +116,7 @@ for (const phone of [false, true]) {
 
 test('a malformed comparison cannot replace the selection with an empty result', async ({ page }) => {
   await page.route(
-    '**/api/v1/drive-comparison?*',
+    '**/api/v1/drive-comparison',
     async (route) => {
       await route.fulfill({ json: { drives: [] } });
     },

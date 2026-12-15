@@ -569,10 +569,22 @@ describe('getDrive', () => {
   it('keeps microsecond bounds and rejects a malformed success', async () => {
     const { client, requests } = clientWith(() => Promise.resolve(json(200, { ...query, during: { speed_kmh: [] } })));
     expect(await client.getDrive(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
-    const url = new URL(requests[0]?.url ?? '');
-    expect(url.pathname).toBe('/api/v1/drive');
-    expect(url.searchParams.get('start')).toBe(query.start);
-    expect(url.searchParams.get('end')).toBe(query.end);
+    expect(requests[0]?.url).toBe(BASE_URL + '/api/v1/drive');
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.cache).toBe('no-store');
+    expect(await requests[0]?.json()).toEqual(query);
+  });
+  it('sends compared drive identifiers only in the request body', async () => {
+    const body = { days: '7', end: '2026-11-25', starts: query.start } as const;
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, {})));
+    expect(await client.getDriveComparison(body)).toEqual({
+      ok: false,
+      error: { kind: 'invalid_response', status: 200 },
+    });
+    expect(requests[0]?.url).toBe(BASE_URL + '/api/v1/drive-comparison');
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.cache).toBe('no-store');
+    expect(await requests[0]?.json()).toEqual(body);
   });
   it('does not turn a rejected selection into an empty drive', async () => {
     const { client } = clientWith(() => Promise.resolve(problem(400, 'invalid_request')));
@@ -580,6 +592,26 @@ describe('getDrive', () => {
       ok: false,
       error: { kind: 'problem', problem: { code: 'invalid_request' } },
     });
+  });
+});
+
+describe('drive route', () => {
+  const body = { start: '2026-03-29T11:00:00Z', end: '2026-03-29T11:02:00Z' };
+  it('keeps the selection out of the URL and validates coordinates', async () => {
+    const { client, requests } = clientWith(() =>
+      Promise.resolve(
+        json(200, {
+          samples: [{ at: body.start, position: { latitude: 110, longitude: 10 } }],
+          gaps: { items: [], truncated: false },
+          truncated: false,
+        }),
+      ),
+    );
+    expect(await client.getDriveRoute(body)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    expect(requests[0]?.url).toBe(BASE_URL + '/api/v1/drive/route');
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.cache).toBe('no-store');
+    expect(await requests[0]?.json()).toEqual(body);
   });
 });
 

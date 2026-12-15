@@ -12,7 +12,10 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Query, State, rejection::QueryRejection},
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::HeaderMap,
     response::{IntoResponse, Response},
 };
@@ -26,7 +29,7 @@ use telemetry_web_domain::{
 };
 use utoipa::{IntoParams, ToSchema};
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, IntoParams, ToSchema)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct DriveQuery {
@@ -241,9 +244,36 @@ pub async fn get_drive(
         Ok(query) => query,
         Err(rejection) => return Problem::from(rejection).into_response(),
     };
+    respond(&state, &headers, &query).await
+}
+
+/// Read measurements without putting the journal bounds in a URL.
+#[utoipa::path(
+    post, path = "/drive", operation_id = "inspectDrive", tag = "calendar", request_body = DriveQuery,
+    responses(
+        (status = 200, description = "Observations for one drive and up to 30 minutes before departure.", body = DriveView),
+        (status = 400, description = "Invalid bounds or no matching completed drive.", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
+        (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
+        (status = 500, description = "Data contract or internal failure.", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Database unavailable, busy, or timed out.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub async fn inspect_drive(
+    State(state): State<super::State>,
+    headers: HeaderMap,
+    body: Result<Json<DriveQuery>, JsonRejection>,
+) -> Response {
+    match body {
+        Ok(Json(query)) => respond(&state, &headers, &query).await,
+        Err(rejection) => Problem::from(rejection).into_response(),
+    }
+}
+
+async fn respond(state: &super::State, headers: &HeaderMap, query: &DriveQuery) -> Response {
     match state
         .source
-        .drive(&query, scenario(&headers).as_deref())
+        .drive(query, scenario(headers).as_deref())
         .await
     {
         Ok(data) => Json(data).into_response(),

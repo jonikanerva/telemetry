@@ -180,6 +180,8 @@ export type CalendarDay = {
     totals: CalendarTotals;
 };
 
+export type CalendarDays = '1' | '7' | '30';
+
 export type CalendarEnd = 'ended' | 'in_progress' | 'end_unknown';
 
 /**
@@ -497,6 +499,18 @@ export type ComparedDrive = {
     wh_per_km: number | null;
 };
 
+export type ComparisonQuery = {
+    days: CalendarDays;
+    /**
+     * Last Helsinki date, inclusive.
+     */
+    end: string;
+    /**
+     * Comma-separated UTC journal start instants. Each drive counts once.
+     */
+    starts: string;
+};
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -733,6 +747,26 @@ export type DrivePoint = {
      * Null marks an invalid or unusable observation.
      */
     value: number | null;
+};
+
+export type DriveQuery = {
+    /**
+     * Whole drive end, inclusive. The server verifies both gear changes.
+     */
+    end: Instant;
+    /**
+     * Whole drive start as returned by the journal, UTC.
+     */
+    start: Instant;
+};
+
+export type DriveRoute = {
+    gaps: Gaps;
+    /**
+     * Oldest first. Null positions are breaks, not estimated fixes.
+     */
+    samples: Array<RouteSample>;
+    truncated: boolean;
 };
 
 /**
@@ -1115,6 +1149,11 @@ export type Point = {
     min: number;
 };
 
+export type Position = {
+    latitude: number;
+    longitude: number;
+};
+
 /**
  * A problem details body (RFC 9457) and its status.
  */
@@ -1206,6 +1245,11 @@ export type Restarts = {
      * True when more starts lie in the range than `items` holds.
      */
     truncated: boolean;
+};
+
+export type RouteSample = {
+    at: Instant;
+    position: Position | null;
 };
 
 /**
@@ -1793,6 +1837,55 @@ export type GetDriveResponses = {
 
 export type GetDriveResponse = GetDriveResponses[keyof GetDriveResponses];
 
+export type InspectDriveData = {
+    body: DriveQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/drive';
+};
+
+export type InspectDriveErrors = {
+    /**
+     * Invalid bounds or no matching completed drive.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type InspectDriveError = InspectDriveErrors[keyof InspectDriveErrors];
+
+export type InspectDriveResponses = {
+    /**
+     * Observations for one drive and up to 30 minutes before departure.
+     */
+    200: DriveView;
+};
+
+export type InspectDriveResponse = InspectDriveResponses[keyof InspectDriveResponses];
+
 export type GetDriveComparisonData = {
     body?: never;
     path?: never;
@@ -1843,6 +1936,104 @@ export type GetDriveComparisonResponses = {
 };
 
 export type GetDriveComparisonResponse = GetDriveComparisonResponses[keyof GetDriveComparisonResponses];
+
+export type CompareDrivesData = {
+    body: ComparisonQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/drive-comparison';
+};
+
+export type CompareDrivesErrors = {
+    /**
+     * Invalid dates, selection or unmatched drive.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type CompareDrivesError = CompareDrivesErrors[keyof CompareDrivesErrors];
+
+export type CompareDrivesResponses = {
+    /**
+     * Selected drives, eligibility and distance-weighted consumption.
+     */
+    200: DriveComparison;
+};
+
+export type CompareDrivesResponse = CompareDrivesResponses[keyof CompareDrivesResponses];
+
+export type GetDriveRouteData = {
+    body: DriveQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/drive/route';
+};
+
+export type GetDriveRouteErrors = {
+    /**
+     * Invalid selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Stored data or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetDriveRouteError = GetDriveRouteErrors[keyof GetDriveRouteErrors];
+
+export type GetDriveRouteResponses = {
+    /**
+     * Drive positions and recorded losses. Empty if there are no matching positions.
+     */
+    200: DriveRoute;
+};
+
+export type GetDriveRouteResponse = GetDriveRouteResponses[keyof GetDriveRouteResponses];
 
 export type LogoutData = {
     body?: never;

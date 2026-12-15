@@ -32,8 +32,9 @@ import {
   getBatteryHistory as generatedGetBatteryHistory,
   getCalendar as generatedGetCalendar,
   getCharges as generatedGetCharges,
-  getDrive as generatedGetDrive,
-  getDriveComparison as generatedGetDriveComparison,
+  inspectDrive as generatedInspectDrive,
+  getDriveRoute as generatedGetDriveRoute,
+  compareDrives as generatedCompareDrives,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -88,8 +89,10 @@ import type {
   Gaps,
   GetCalendarData,
   GetChargesData,
-  GetDriveData,
-  GetDriveComparisonData,
+  DriveQuery,
+  DriveRoute,
+  RouteSample,
+  ComparisonQuery,
   DriveView,
   ComparedDrive,
   DriveComparison,
@@ -119,6 +122,7 @@ import {
   zChargesView,
   zConsumptionView,
   zDriveView,
+  zDriveRoute,
   zDriveComparison,
   zGetCalendarQuery,
   zHealth,
@@ -129,6 +133,8 @@ import {
 } from './generated/zod.gen.js';
 
 export type {
+  DriveRoute,
+  RouteSample,
   DrivePoint,
   DriveSignals,
   DrivePair,
@@ -266,12 +272,13 @@ export type ApiClient = {
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
   readonly getDriveComparison: (
-    query: GetDriveComparisonData['query'],
+    query: ComparisonQuery,
     options?: RequestOptions,
   ) => Promise<ApiResult<DriveComparison>>;
   readonly getCharges: (query: GetChargesData['query'], options?: RequestOptions) => Promise<ApiResult<ChargesView>>;
   /** One completed drive. Requires a browser session. */
-  readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
+  readonly getDriveRoute: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveRoute>>;
+  readonly getDrive: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
   readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
   readonly getBatteryHistory: (range: RangeKey, options?: RequestOptions) => Promise<ApiResult<BatteryHistory>>;
@@ -302,6 +309,7 @@ const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryHistoryBody: Success<BatteryHistory> = { kind: 'json', schema: zBatteryHistory };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
+const routeBody: Success<DriveRoute> = { kind: 'json', schema: zDriveRoute };
 const comparisonBody: Success<DriveComparison> = { kind: 'json', schema: zDriveComparison };
 const chargesBody: Success<ChargesView> = { kind: 'json', schema: zChargesView };
 const driveBody: Success<DriveView> = { kind: 'json', schema: zDriveView };
@@ -404,12 +412,20 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
       ),
-    getDriveComparison: async (query, request = {}) =>
-      run(request.signal, comparisonBody, async (signal) => generatedGetDriveComparison({ client, signal, query })),
+    getDriveRoute: async (body, request = {}) =>
+      run(request.signal, routeBody, async (signal) =>
+        generatedGetDriveRoute({ client, signal, body, cache: 'no-store' }),
+      ),
+    getDriveComparison: async (body, request = {}) =>
+      run(request.signal, comparisonBody, async (signal) =>
+        generatedCompareDrives({ client, signal, body, cache: 'no-store' }),
+      ),
     getCharges: async (query, request = {}) =>
       run(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
-    getDrive: async (query, request = {}) =>
-      run(request.signal, driveBody, async (signal) => generatedGetDrive({ client, signal, query })),
+    getDrive: async (body, request = {}) =>
+      run(request.signal, driveBody, async (signal) =>
+        generatedInspectDrive({ client, signal, body, cache: 'no-store' }),
+      ),
     getCalendar: async (query, request = {}) => {
       // The SDK rejects malformed dates before fetch. Give that local
       // failure the same non-retryable classification as the server.

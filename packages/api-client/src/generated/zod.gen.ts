@@ -2,6 +2,12 @@
 
 import * as z from 'zod';
 
+export const zCalendarDays = z.enum([
+    '1',
+    '7',
+    '30'
+]);
+
 export const zCalendarEnd = z.enum([
     'ended',
     'in_progress',
@@ -61,6 +67,12 @@ export const zChargeSessionState = z.enum([
     'in_progress',
     'end_unknown'
 ]);
+
+export const zComparisonQuery = z.object({
+    days: zCalendarDays,
+    end: z.iso.date(),
+    starts: z.string()
+});
 
 /**
  * The totals of the ended drives of the range. `distance`,
@@ -332,6 +344,11 @@ export const zDrivePoint = z.object({
     value: z.number().nullable()
 });
 
+export const zDriveQuery = z.object({
+    end: zInstant,
+    start: zInstant
+});
+
 /**
  * Individual observations in vehicle time, oldest first. Speed is only
  * available during the drive. Temperatures outside and on modules assume °C.
@@ -555,6 +572,11 @@ export const zPoint = z.object({
     min: z.number()
 });
 
+export const zPosition = z.object({
+    latitude: z.number().gte(-90).lte(90),
+    longitude: z.number().gte(-180).lte(180)
+});
+
 /**
  * The application code of a problem. The set is closed: a new code is a
  * contract change.
@@ -625,6 +647,17 @@ export const zConsumptionRange = z.object({
  */
 export const zRestarts = z.object({
     items: z.array(zInstant),
+    truncated: z.boolean()
+});
+
+export const zRouteSample = z.object({
+    at: zInstant,
+    position: zPosition.nullable()
+});
+
+export const zDriveRoute = z.object({
+    gaps: zGaps,
+    samples: z.array(zRouteSample),
     truncated: z.boolean()
 });
 
@@ -1038,6 +1071,13 @@ export const zGetDriveQuery = z.object({
  */
 export const zGetDriveResponse = zDriveView;
 
+export const zInspectDriveBody = zDriveQuery;
+
+/**
+ * Observations for one drive and up to 30 minutes before departure.
+ */
+export const zInspectDriveResponse = zDriveView;
+
 export const zGetDriveComparisonQuery = z.object({
     end: z.iso.date(),
     days: z.enum([
@@ -1052,6 +1092,20 @@ export const zGetDriveComparisonQuery = z.object({
  * Selected drives, eligibility and distance-weighted consumption.
  */
 export const zGetDriveComparisonResponse = zDriveComparison;
+
+export const zCompareDrivesBody = zComparisonQuery;
+
+/**
+ * Selected drives, eligibility and distance-weighted consumption.
+ */
+export const zCompareDrivesResponse = zDriveComparison;
+
+export const zGetDriveRouteBody = zDriveQuery;
+
+/**
+ * Drive positions and recorded losses. Empty if there are no matching positions.
+ */
+export const zGetDriveRouteResponse = zDriveRoute;
 
 /**
  * The session ended. The response removes the session cookie.

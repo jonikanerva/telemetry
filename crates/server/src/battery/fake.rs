@@ -19,7 +19,8 @@
 //!   fields of its allowlist and, for its summaries, also 179
 //!   `DetailedChargeState`. The calendar reads the seven fields of
 //!   `calendar::FIELDS`, plus `Gear` and `DetailedChargeState` for its journal.
-//!   Other fields are ignored), `created_at`,
+//!   Route reads also use field 21 (Location), represented by
+//!   `position` as a pair of numbers. Other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`, `json_value`:
@@ -238,6 +239,42 @@ impl ConsumptionSource for FakeSource {
 }
 
 impl crate::calendar::CalendarSource for FakeSource {
+    fn route<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        scenario: Option<&'a str>,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::route::DriveRoute> {
+        Box::pin(async move {
+            use telemetry_web_domain::{battery::gaps::events_between, inspection::Window};
+            let scenario = self.scenario(scenario).await?;
+            let span = query.bounds(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(vehicle) = facts.vehicles else {
+                return Err(SourceError::InvalidRequest);
+            };
+            let (gears, _) = state_readings(&scenario, vehicle, span);
+            let start = query.start.timestamp();
+            let end = query.end.timestamp();
+            let matched = Window::select(start, end, &gears).is_some();
+            let mut samples: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    matched
+                        && s.vehicle_id == vehicle
+                        && s.field == 21
+                        && (start..=end).contains(&s.created_at.timestamp())
+                })
+                .map(|s| (s.created_at.timestamp(), s.position))
+                .collect();
+            samples.sort_unstable_by_key(|s| s.0);
+            crate::calendar::route::view(
+                samples.into_iter(),
+                &events_between(start, span.1, &facts.events),
+            )
+        })
+    }
+
     fn charging<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -525,6 +562,8 @@ struct SignalJson {
     text_value: Option<String>,
     #[serde(default)]
     bool_value: Option<bool>,
+    #[serde(default)]
+    position: Option<(f64, f64)>,
     #[serde(default)]
     json_value: Option<serde_json::Value>,
 }
@@ -927,20 +966,20 @@ enum ValueColumn {
     Float,
     Text,
     Bool,
+    Position,
     Json,
 }
 
 /// The column that `value_type` needs: the rule
-/// `vehicle_signal_value_column`. `None` for the types that need
-/// location, which the scenario format does not have.
-const fn required_column(value_type: i16) -> Option<ValueColumn> {
+/// `vehicle_signal_value_column`.
+const fn required_column(value_type: i16) -> ValueColumn {
     match value_type {
-        1 => Some(ValueColumn::Text),
-        4 | 5 => Some(ValueColumn::Float),
-        6 | 10 => Some(ValueColumn::Bool),
-        7 => None,
-        21 | 31 | 39 => Some(ValueColumn::Json),
-        _ => Some(ValueColumn::Int),
+        1 => ValueColumn::Text,
+        4 | 5 => ValueColumn::Float,
+        6 | 10 => ValueColumn::Bool,
+        7 => ValueColumn::Position,
+        21 | 31 | 39 => ValueColumn::Json,
+        _ => ValueColumn::Int,
     }
 }
 
@@ -952,6 +991,7 @@ fn value_column(signal: &SignalJson) -> Option<ValueColumn> {
         (signal.float_value.is_some(), ValueColumn::Float),
         (signal.text_value.is_some(), ValueColumn::Text),
         (signal.bool_value.is_some(), ValueColumn::Bool),
+        (signal.position.is_some(), ValueColumn::Position),
         (signal.json_value.is_some(), ValueColumn::Json),
     ];
     let mut columns = present
@@ -982,7 +1022,7 @@ fn check_rows(scenario: &Scenario) -> Result<(), &'static str> {
         if signal.value_type <= 0 {
             return Err("bad_value_type");
         }
-        if required_column(signal.value_type) != Some(column) {
+        if required_column(signal.value_type) != column {
             return Err("value_column_mismatch");
         }
         let key = (
