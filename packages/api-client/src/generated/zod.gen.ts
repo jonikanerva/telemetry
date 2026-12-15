@@ -279,6 +279,11 @@ export const zDrivePoint = z.object({
     value: z.number().nullable()
 });
 
+export const zDriveQuery = z.object({
+    end: zInstant,
+    start: zInstant
+});
+
 /**
  * Individual observations in vehicle time, oldest first. Speed is only
  * available during the drive. Temperatures outside and on modules assume °C.
@@ -462,6 +467,11 @@ export const zPoint = z.object({
     min: z.number()
 });
 
+export const zPosition = z.object({
+    latitude: z.number().gte(-90).lte(90),
+    longitude: z.number().gte(-180).lte(180)
+});
+
 /**
  * The application code of a problem. The set is closed: a new code is a
  * contract change.
@@ -532,6 +542,17 @@ export const zConsumptionRange = z.object({
  */
 export const zRestarts = z.object({
     items: z.array(zInstant),
+    truncated: z.boolean()
+});
+
+export const zRouteSample = z.object({
+    at: zInstant,
+    position: zPosition.nullable()
+});
+
+export const zDriveRoute = z.object({
+    gaps: zGaps,
+    samples: z.array(zRouteSample),
     truncated: z.boolean()
 });
 
@@ -886,6 +907,13 @@ export const zGetDriveQuery = z.object({
  * Observations for one drive and up to 30 minutes before departure.
  */
 export const zGetDriveResponse = zDriveView;
+
+export const zGetDriveRouteBody = zDriveQuery;
+
+/**
+ * Drive positions and recorded losses. Empty if there are no matching positions.
+ */
+export const zGetDriveRouteResponse = zDriveRoute;
 
 /**
  * The session ended. The response removes the session cookie.

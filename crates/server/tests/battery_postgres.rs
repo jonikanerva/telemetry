@@ -2788,3 +2788,54 @@ async fn drive_detail_confirms_the_gear_pair_and_reads_only_its_observations() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn route_reads_only_location_within_the_confirmed_drive() {
+    use telemetry_web_server::calendar::{drive::DriveQuery, postgres::read_route};
+    let start = "2026-11-24T11:00:00.123456Z";
+    let end = "2026-11-24T11:20:00Z";
+    let fix = |field, t, lat| Signal {
+        location: Some((lat, 12.0)),
+        ..bare(field, at(t), 7)
+    };
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(10, start, 9, 5.0),
+            row(10, end, 9, 2.0),
+            fix(21, "2026-11-24T11:00:00.123455Z", 10.0),
+            fix(21, start, 11.0),
+            fix(111, start, 12.0),
+            fix(112, start, 13.0),
+            row(21, "2026-11-24T11:05:00Z", 10, 0.0),
+            fix(21, "2026-11-24T11:12:00Z", 95.0),
+            fix(21, end, 12.0),
+            fix(21, "2026-11-24T11:20:00.000001Z", 13.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let mut q = DriveQuery {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        };
+        let result = read_route(&mut conn, &q, at(NOW)).await.unwrap();
+        assert_eq!(result.samples.len(), 4);
+        assert_eq!(result.samples[0].at, q.start);
+        assert!(result.samples[0].position.is_some());
+        assert!(result.samples[1].position.is_none());
+        assert!(result.samples[2].position.is_none());
+        assert_eq!(result.samples[3].at, q.end);
+        assert!(!result.truncated);
+        q.start = "2026-11-24T11:00:00Z".parse().unwrap();
+        assert_eq!(
+            read_route(&mut conn, &q, at(NOW))
+                .await
+                .unwrap()
+                .samples
+                .len(),
+            0
+        );
+    })
+    .await;
+}

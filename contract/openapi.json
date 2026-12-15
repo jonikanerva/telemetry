@@ -360,6 +360,107 @@
         }
       }
     },
+    "/api/v1/drive/route": {
+      "post": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Read positions for one completed drive. Browser session and same origin only.",
+        "operationId": "getDriveRoute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Drive positions and recorded losses. Empty if there are no matching positions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveRoute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the application origin.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected a JSON body.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -2001,6 +2102,47 @@
           }
         }
       },
+      "DriveQuery": {
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "end": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Whole drive end, inclusive. The server verifies both gear changes."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Whole drive start as returned by the journal, UTC."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveRoute": {
+        "type": "object",
+        "required": [
+          "samples",
+          "truncated",
+          "gaps"
+        ],
+        "properties": {
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteSample"
+            },
+            "description": "Oldest first. Null positions are breaks, not estimated fixes."
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "DriveSignals": {
         "type": "object",
         "description": "Individual observations in vehicle time, oldest first. Speed is only\navailable during the drive. Temperatures outside and on modules assume °C.",
@@ -2815,6 +2957,27 @@
           }
         }
       },
+      "Position": {
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "A problem details body (RFC 9457) and its status.",
@@ -2992,6 +3155,28 @@
           "truncated": {
             "type": "boolean",
             "description": "True when more starts lie in the range than `items` holds."
+          }
+        }
+      },
+      "RouteSample": {
+        "type": "object",
+        "required": [
+          "at",
+          "position"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "position": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

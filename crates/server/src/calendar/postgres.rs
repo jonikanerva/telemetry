@@ -21,6 +21,20 @@ use telemetry_web_domain::inspection;
 use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
+    fn route<'a>(
+        &'a self,
+        query: &'a drive::DriveQuery,
+        _scenario: Option<&'a str>,
+    ) -> CalendarFuture<'a, super::route::DriveRoute> {
+        Box::pin(self.read_at(async move |now| {
+            query.bounds(now)?;
+            let mut conn = self.connect().await?;
+            let result = read_route(&mut conn, query, now).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a Request,
@@ -285,4 +299,38 @@ pub async fn read_drive(
     let mut detail = inspection::derive(window, &samples);
     detail.truncated |= charges.truncated;
     drive::view(window, &detail, window.charging(&charges, &gears), &events)
+}
+
+/// Read positions only through the restricted function of ADR 0022.
+///
+/// # Errors
+///
+/// An invalid time range or a failed database read returns a source error.
+pub async fn read_route(
+    conn: &mut PgConnection,
+    query: &drive::DriveQuery,
+    now: jiff::Timestamp,
+) -> Result<super::route::DriveRoute, SourceError> {
+    let (_, to) = query.bounds(now)?;
+    let start = query.start.timestamp();
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|error| statement(&error))?;
+    let rows = sqlx::query!(
+        r#"SELECT measured_at AS "at!: jiff_sqlx::Timestamp", latitude, longitude
+           FROM drive_positions($1,$2) ORDER BY measured_at"#,
+        start.to_sqlx() as _,
+        query.end.timestamp().to_sqlx() as _,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|error| statement(&error))?;
+    let events = read_events(&mut tx, start, to).await?;
+    commit(tx).await?;
+    super::route::view(
+        rows.into_iter()
+            .map(|r| (r.at.to_jiff(), r.latitude.zip(r.longitude))),
+        &events,
+    )
 }

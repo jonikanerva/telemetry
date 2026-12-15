@@ -229,6 +229,12 @@ supply an estimate for the whole drive. The journal's one-hour lookback
 still applies to boundary values. The response has no location fields.
 The agent token cannot read this route.
 
+**Ajoreitti** draws the selected route from a separate session-only
+`POST /api/v1/drive/route` request. No map tiles are fetched.
+A recorded loss, invalid fix, or gap over 30 seconds
+breaks the line. A cursor without a position within five seconds has
+no marker.
+
 ## Agent token
 
 The owner's agent reads the API with a token instead of the password

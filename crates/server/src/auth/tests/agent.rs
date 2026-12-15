@@ -69,6 +69,20 @@ impl ConsumptionSource for Counting {
 }
 
 impl crate::calendar::CalendarSource for Counting {
+    fn route<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        _: Option<&'a str>,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::route::DriveRoute> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            crate::calendar::route::view(
+                std::iter::once((query.start.timestamp(), Some((10.0, 20.0)))),
+                &telemetry_web_domain::battery::EventSnapshot::default(),
+            )
+        })
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -790,4 +804,45 @@ async fn drive_details_are_session_only_and_require_both_utc_bounds() {
             .await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
     }
+}
+
+#[tokio::test]
+async fn route_requires_origin_and_owner_even_with_a_valid_agent_token() {
+    let app = App::with_token();
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    let path = "/api/v1/drive/route";
+    let post = |headers: &[(&str, &str)]| {
+        let mut r = request("POST", path, headers);
+        r.headers_mut()
+            .insert(CONTENT_TYPE, "application/json".parse().unwrap());
+        *r.body_mut() =
+            Body::from(r#"{"start":"2026-03-29T11:00:00Z","end":"2026-03-29T11:03:00Z"}"#);
+        r
+    };
+    for headers in [
+        vec![("origin", ORIGIN)],
+        vec![("origin", ORIGIN), ("authorization", token.as_str())],
+        vec![
+            ("origin", ORIGIN),
+            ("authorization", token.as_str()),
+            ("cookie", &cookie),
+        ],
+    ] {
+        assert_unauthenticated(&app.send(post(&headers)).await, path);
+    }
+    let no_origin = app.send(post(&[("cookie", &cookie)])).await;
+    assert_eq!(no_origin.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.calls(), 0);
+    let reply = app
+        .send(post(&[("origin", ORIGIN), ("cookie", &cookie)]))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.body["samples"][0]["position"]["latitude"], 10.0);
+    assert_eq!(app.calls(), 1);
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/DriveRoute"}),
+    );
 }

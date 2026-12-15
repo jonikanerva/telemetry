@@ -31,6 +31,7 @@ import {
   getBattery as generatedGetBattery,
   getCalendar as generatedGetCalendar,
   getDrive as generatedGetDrive,
+  getDriveRoute as generatedGetDriveRoute,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -77,6 +78,9 @@ import type {
   Gaps,
   GetCalendarData,
   GetDriveData,
+  DriveQuery,
+  DriveRoute,
+  RouteSample,
   DriveView,
   DrivePoint,
   DriveSignals,
@@ -99,6 +103,7 @@ import {
   zCalendarView,
   zConsumptionView,
   zDriveView,
+  zDriveRoute,
   zGetCalendarQuery,
   zHealth,
   zProblem,
@@ -107,6 +112,8 @@ import {
 } from './generated/zod.gen.js';
 
 export type {
+  DriveRoute,
+  RouteSample,
   DrivePoint,
   DriveSignals,
   DrivePair,
@@ -231,6 +238,7 @@ export type ApiClient = {
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
   /** One completed drive. Requires a browser session. */
+  readonly getDriveRoute: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveRoute>>;
   readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
   readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
@@ -259,6 +267,7 @@ const healthBody: Success<Health> = { kind: 'json', schema: zHealth };
 const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
+const routeBody: Success<DriveRoute> = { kind: 'json', schema: zDriveRoute };
 const driveBody: Success<DriveView> = { kind: 'json', schema: zDriveView };
 const calendarBody: Success<CalendarView> = { kind: 'json', schema: zCalendarView };
 const consumptionBody: Success<ConsumptionView> = { kind: 'json', schema: zConsumptionView };
@@ -352,6 +361,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getSinceCharge: async (end, request = {}) =>
       run(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
+      ),
+    getDriveRoute: async (body, request = {}) =>
+      run(request.signal, routeBody, async (signal) =>
+        generatedGetDriveRoute({ client, signal, body, cache: 'no-store' }),
       ),
     getDrive: async (query, request = {}) =>
       run(request.signal, driveBody, async (signal) => generatedGetDrive({ client, signal, query })),

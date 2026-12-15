@@ -19,7 +19,8 @@
 //!   fields of its allowlist and, for its summaries, also 179
 //!   `DetailedChargeState`. The calendar reads the seven fields of
 //!   `calendar::FIELDS`, plus `Gear` and `DetailedChargeState` for its journal.
-//!   Other fields are ignored), `created_at`,
+//!   Route reads also use field 21 (Location), represented by
+//!   `position` as a pair of numbers. Other fields are ignored), `created_at`,
 //!   `received_at`, `value_type` (the proto field
 //!   number), and exactly one of `int_value`, `float_value` (a number, or
 //!   `"NaN"`, `"Infinity"`, `"-Infinity"`), `text_value`, `bool_value`:
@@ -177,6 +178,42 @@ impl ConsumptionSource for FakeSource {
 }
 
 impl crate::calendar::CalendarSource for FakeSource {
+    fn route<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        scenario: Option<&'a str>,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::route::DriveRoute> {
+        Box::pin(async move {
+            use telemetry_web_domain::{battery::gaps::events_between, inspection::Window};
+            let scenario = self.scenario(scenario).await?;
+            let span = query.bounds(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(vehicle) = facts.vehicles else {
+                return Err(SourceError::InvalidRequest);
+            };
+            let (gears, _) = state_readings(&scenario, vehicle, span);
+            let start = query.start.timestamp();
+            let end = query.end.timestamp();
+            let matched = Window::select(start, end, &gears).is_some();
+            let mut samples: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    matched
+                        && s.vehicle_id == vehicle
+                        && s.field == 21
+                        && (start..=end).contains(&s.created_at.timestamp())
+                })
+                .map(|s| (s.created_at.timestamp(), s.position))
+                .collect();
+            samples.sort_unstable_by_key(|s| s.0);
+            crate::calendar::route::view(
+                samples.into_iter(),
+                &events_between(start, span.1, &facts.events),
+            )
+        })
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -412,6 +449,8 @@ struct SignalJson {
     text_value: Option<String>,
     #[serde(default)]
     bool_value: Option<bool>,
+    #[serde(default)]
+    position: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -809,17 +848,19 @@ enum ValueColumn {
     Float,
     Text,
     Bool,
+    Position,
 }
 
 /// The column that `value_type` needs: the rule
 /// `vehicle_signal_value_column`. `None` for the types that need
-/// `latitude` or `json_value`, which the scenario format does not have.
+/// `json_value`, which the scenario format does not have.
 const fn required_column(value_type: i16) -> Option<ValueColumn> {
     match value_type {
         1 => Some(ValueColumn::Text),
         4 | 5 => Some(ValueColumn::Float),
         6 | 10 => Some(ValueColumn::Bool),
-        7 | 21 | 31 | 39 => None,
+        7 => Some(ValueColumn::Position),
+        21 | 31 | 39 => None,
         _ => Some(ValueColumn::Int),
     }
 }
@@ -832,6 +873,7 @@ fn value_column(signal: &SignalJson) -> Option<ValueColumn> {
         (signal.float_value.is_some(), ValueColumn::Float),
         (signal.text_value.is_some(), ValueColumn::Text),
         (signal.bool_value.is_some(), ValueColumn::Bool),
+        (signal.position.is_some(), ValueColumn::Position),
     ];
     let mut columns = present
         .into_iter()

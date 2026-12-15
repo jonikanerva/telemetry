@@ -608,6 +608,26 @@ export type DrivePoint = {
     value: number | null;
 };
 
+export type DriveQuery = {
+    /**
+     * Whole drive end, inclusive. The server verifies both gear changes.
+     */
+    end: Instant;
+    /**
+     * Whole drive start as returned by the journal, UTC.
+     */
+    start: Instant;
+};
+
+export type DriveRoute = {
+    gaps: Gaps;
+    /**
+     * Oldest first. Null positions are breaks, not estimated fixes.
+     */
+    samples: Array<RouteSample>;
+    truncated: boolean;
+};
+
 /**
  * Individual observations in vehicle time, oldest first. Speed is only
  * available during the drive. Temperatures outside and on modules assume °C.
@@ -965,6 +985,11 @@ export type Point = {
     min: number;
 };
 
+export type Position = {
+    latitude: number;
+    longitude: number;
+};
+
 /**
  * A problem details body (RFC 9457) and its status.
  */
@@ -1056,6 +1081,11 @@ export type Restarts = {
      * True when more starts lie in the range than `items` holds.
      */
     truncated: boolean;
+};
+
+export type RouteSample = {
+    at: Instant;
+    position: Position | null;
 };
 
 /**
@@ -1537,6 +1567,55 @@ export type GetDriveResponses = {
 };
 
 export type GetDriveResponse = GetDriveResponses[keyof GetDriveResponses];
+
+export type GetDriveRouteData = {
+    body: DriveQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/drive/route';
+};
+
+export type GetDriveRouteErrors = {
+    /**
+     * Invalid selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Stored data or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetDriveRouteError = GetDriveRouteErrors[keyof GetDriveRouteErrors];
+
+export type GetDriveRouteResponses = {
+    /**
+     * Drive positions and recorded losses. Empty if there are no matching positions.
+     */
+    200: DriveRoute;
+};
+
+export type GetDriveRouteResponse = GetDriveRouteResponses[keyof GetDriveRouteResponses];
 
 export type LogoutData = {
     body?: never;

@@ -45,6 +45,14 @@ the map with the cursor. Keep the existing line and charts on failure.
 The tile provider may infer private places from the requested tiles.
 No browser geolocation or geocoding is needed.
 
+### Browser and network boundary
+
+`POST /api/v1/drive/route` accepts UTC boundaries in the JSON body.
+The normal session and origin checks run before the read. The response
+keeps recorded losses and null fixes. Break the line on either and on
+intervals longer than 30 seconds. Only a position within five seconds
+can supply the cursor. The browser has no persistent route cache.
+
 ## Release and recovery
 
 1. Release the additive migration through the normal ingest pre-deploy
