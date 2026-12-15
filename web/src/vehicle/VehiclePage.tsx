@@ -117,7 +117,7 @@ function Details({ snapshot }: { readonly snapshot: VehicleSnapshot }) {
             {item(fi.chargeLimit, signals.ChargeLimitSoc, '%')}
             {item(fi.technical.keeper, signals.ClimateKeeperMode, 'state')}
             {item(fi.technical.precondition, signals.PreconditioningEnabled, 'yesNo')}
-            {item(fi.technical.sentry, signals.SentryMode, 'state')}
+            {item(fi.technical.sentry, signals.SentryMode, 'sentry')}
             {item(fi.technical.locked, signals.Locked, 'yesNo')}
           </dl>
         </section>

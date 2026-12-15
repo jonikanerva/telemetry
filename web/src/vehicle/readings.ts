@@ -12,7 +12,7 @@ export const tyres = [
   ['TpmsPressureRr', wheels.rear_right],
 ] as const;
 
-type Format = 'bar' | '%' | 'min' | 'version' | 'flags' | 'state' | 'yesNo';
+type Format = 'bar' | '%' | 'min' | 'version' | 'flags' | 'state' | 'sentry' | 'yesNo';
 
 function warning(flags: Record<string, boolean>): string {
   const affected: string[] = Object.entries(wheels).flatMap(([key, name]) => (flags[key] === true ? [name] : []));
@@ -31,7 +31,7 @@ export function readingText(value: SignalValue | undefined, format: Format): str
       return fi.technical.notShown;
     case 'enum':
       return (
-        (format === 'state' && value.label !== null ? states[value.label] : undefined) ??
+        ((format === 'state' || format === 'sentry') && value.label !== null ? states[value.label] : undefined) ??
         fi.technical.unknownState(value.number)
       );
     case 'flags':
@@ -42,6 +42,7 @@ export function readingText(value: SignalValue | undefined, format: Format): str
       if (format === 'version') return value.truncated ? fi.technical.shortVersion(value.text) : value.text;
       break;
     case 'boolean':
+      if (format === 'sentry') return value.value ? fi.technical.sentryOn : fi.technical.sentryOff;
       if (format === 'yesNo') return value.value ? fi.technical.yes : fi.technical.no;
       break;
     case 'integer':
