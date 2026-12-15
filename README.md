@@ -221,9 +221,15 @@ up to 30 minutes, starting no earlier than the previous drive's return
 to Park. Active heater and defrost reports show activity only. The energy
 change covers the whole battery.
 
-`GET /api/v1/drive` requires a browser session. Pass the journal's complete
-UTC `start` and `end` instants, including fractions. The server verifies
-both gear boundaries, accepts up to 720 hours per drive, and reads up to
+The dashboard sends the journal's complete UTC `start` and `end` instants,
+including fractions, in the JSON body of `POST /api/v1/drive`. Drive comparison
+sends the calendar selection and drive starts to `POST /api/v1/drive-comparison`
+in the same way. Both require the application origin and an owner session.
+The earlier GET operations remain available for compatibility. The dashboard
+uses POST to keep drive identifiers out of browser and proxy URLs.
+
+For drive measurements the server verifies both gear boundaries,
+accepts up to 720 hours per drive, and reads up to
 20,000 observations per field plus one to detect a cut. A cut field cannot
 supply an estimate for the whole drive. The journal's one-hour lookback
 still applies to boundary values. The response has no location fields.
@@ -231,9 +237,9 @@ The agent token cannot read this route.
 
 **Ajoreitti** draws the selected route from a separate session-only
 `POST /api/v1/drive/route` request. No map tiles are fetched.
-A recorded loss, invalid fix, or gap over 30 seconds
-breaks the line. A cursor without a position within five seconds has
-no marker.
+Two fixes suffice to show the observed endpoints. A recorded loss,
+invalid fix, or gap over 30 seconds breaks the line even with only
+two fixes. A cursor without a position within five seconds has no marker.
 
 ## Inspect charging
 

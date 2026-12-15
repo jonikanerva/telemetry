@@ -311,10 +311,9 @@ export const fi = {
   routeSparse: (n: number) =>
     n === 0
       ? 'Reitiltä ei ole sijaintihavaintoja. Ajon mittaukset näkyvät alla.'
-      : 'Reitillä on vain ' +
-        String(n) +
-        (n === 1 ? ' havainto.' : ' havaintoa.') +
-        ' Viivan piirtämiseen tarvitaan vähintään kolme.',
+      : 'Reitiltä on vain yksi sijaintihavainto. Viivan piirtämiseen tarvitaan vähintään kaksi.',
+  routePair: 'Vain kaksi sijaintihavaintoa. Suora viiva yhdistää pisteet, eikä tarkkaa ajoreittiä tunneta.',
+  routePairGap: 'Vain kaksi sijaintihavaintoa. Niiden välissä on katkos, joten pisteitä ei yhdistetä.',
   routeLoss: 'Tietohäviöiden luettelo jäi vajaaksi. Reittiä ei voida piirtää luotettavasti.',
   routeStart: 'Alku',
   routeEnd: 'Loppu',

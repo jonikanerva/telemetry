@@ -33,9 +33,9 @@ import {
   getCalendar as generatedGetCalendar,
   getCharges as generatedGetCharges,
   getNextCharge as generatedGetNextCharge,
-  getDrive as generatedGetDrive,
+  inspectDrive as generatedInspectDrive,
   getDriveRoute as generatedGetDriveRoute,
-  getDriveComparison as generatedGetDriveComparison,
+  compareDrives as generatedCompareDrives,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -94,11 +94,10 @@ import type {
   Gaps,
   GetCalendarData,
   GetChargesData,
-  GetDriveData,
   DriveQuery,
   DriveRoute,
   RouteSample,
-  GetDriveComparisonData,
+  ComparisonQuery,
   DriveView,
   ComparedDrive,
   DriveComparison,
@@ -284,13 +283,13 @@ export type ApiClient = {
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
   readonly getNextCharge: (options?: RequestOptions) => Promise<ApiResult<NextCharge>>;
   readonly getDriveComparison: (
-    query: GetDriveComparisonData['query'],
+    query: ComparisonQuery,
     options?: RequestOptions,
   ) => Promise<ApiResult<DriveComparison>>;
   readonly getCharges: (query: GetChargesData['query'], options?: RequestOptions) => Promise<ApiResult<ChargesView>>;
   /** One completed drive. Requires a browser session. */
   readonly getDriveRoute: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveRoute>>;
-  readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
+  readonly getDrive: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
   readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
   readonly getBatteryHistory: (range: RangeKey, options?: RequestOptions) => Promise<ApiResult<BatteryHistory>>;
@@ -431,12 +430,16 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, routeBody, async (signal) =>
         generatedGetDriveRoute({ client, signal, body, cache: 'no-store' }),
       ),
-    getDriveComparison: async (query, request = {}) =>
-      run(request.signal, comparisonBody, async (signal) => generatedGetDriveComparison({ client, signal, query })),
+    getDriveComparison: async (body, request = {}) =>
+      run(request.signal, comparisonBody, async (signal) =>
+        generatedCompareDrives({ client, signal, body, cache: 'no-store' }),
+      ),
     getCharges: async (query, request = {}) =>
       run(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
-    getDrive: async (query, request = {}) =>
-      run(request.signal, driveBody, async (signal) => generatedGetDrive({ client, signal, query })),
+    getDrive: async (body, request = {}) =>
+      run(request.signal, driveBody, async (signal) =>
+        generatedInspectDrive({ client, signal, body, cache: 'no-store' }),
+      ),
     getCalendar: async (query, request = {}) => {
       // The SDK rejects malformed dates before fetch. Give that local
       // failure the same non-retryable classification as the server.

@@ -835,18 +835,16 @@ async fn drive_details_are_session_only_and_require_both_utc_bounds() {
     }
 }
 
-#[tokio::test]
-async fn route_requires_origin_and_owner_even_with_a_valid_agent_token() {
+/// Run each body-based read through the real guard before checking the response.
+async fn guarded_selection(path: &str, body: &'static str) -> Reply {
     let app = App::with_token();
     let cookie = app.login().await;
     let token = bearer(TOKEN);
-    let path = "/api/v1/drive/route";
     let post = |headers: &[(&str, &str)]| {
         let mut r = request("POST", path, headers);
         r.headers_mut()
             .insert(CONTENT_TYPE, "application/json".parse().unwrap());
-        *r.body_mut() =
-            Body::from(r#"{"start":"2026-03-29T11:00:00Z","end":"2026-03-29T11:03:00Z"}"#);
+        *r.body_mut() = Body::from(body);
         r
     };
     for headers in [
@@ -862,18 +860,68 @@ async fn route_requires_origin_and_owner_even_with_a_valid_agent_token() {
     }
     let no_origin = app.send(post(&[("cookie", &cookie)])).await;
     assert_eq!(no_origin.status, StatusCode::FORBIDDEN);
-    assert_eq!(app.calls(), 0);
-    let reply = app
-        .send(post(&[("origin", ORIGIN), ("cookie", &cookie)]))
+    let foreign = app
+        .send(post(&[
+            ("origin", "https://foreign.invalid"),
+            ("cookie", &cookie),
+        ]))
         .await;
-    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(foreign.status, StatusCode::FORBIDDEN);
+    let owner = [("origin", ORIGIN), ("cookie", cookie.as_str())];
+    let mut malformed = post(&owner);
+    *malformed.body_mut() = Body::from("{}");
+    let rejected = app.send(malformed).await;
+    assert_eq!(rejected.status, StatusCode::BAD_REQUEST);
+    assert_eq!(rejected.body["code"], "invalid_request");
+    let mut untyped = post(&owner);
+    untyped.headers_mut().remove(CONTENT_TYPE);
+    assert_eq!(
+        app.send(untyped).await.status,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(post(&owner)).await;
     assert_eq!(reply.cache_control, "no-store");
-    assert_eq!(reply.body["samples"][0]["position"]["latitude"], 10.0);
     assert_eq!(app.calls(), 1);
+    reply
+}
+
+#[tokio::test]
+async fn route_requires_origin_and_owner_even_with_a_valid_agent_token() {
+    let reply = guarded_selection(
+        "/api/v1/drive/route",
+        r#"{"start":"2026-03-29T11:00:00Z","end":"2026-03-29T11:03:00Z"}"#,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body["samples"][0]["position"]["latitude"], 10.0);
     crate::battery::tests::check(
         &reply.body,
         &json!({"$ref":"#/components/schemas/DriveRoute"}),
     );
+}
+
+#[tokio::test]
+async fn drive_and_comparison_selections_require_the_same_origin_and_session() {
+    let reply = guarded_selection(
+        "/api/v1/drive",
+        r#"{"start":"2026-03-29T11:00:00.123456Z","end":"2026-03-29T11:03:00Z"}"#,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body["start"], "2026-03-29T11:00:00.123456Z");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/DriveView"}),
+    );
+    // The test source has no matching journal entry.
+    let comparison = guarded_selection(
+        "/api/v1/drive-comparison",
+        r#"{"end":"2026-03-29","days":"7","starts":"2026-03-29T11:00:00Z"}"#,
+    )
+    .await;
+    assert_eq!(comparison.status, StatusCode::BAD_REQUEST);
+    assert_eq!(comparison.body["code"], "invalid_request");
 }
 
 #[tokio::test]

@@ -81,7 +81,7 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
       </g>
     );
   };
-  if (fixes.length < 3 || !first || !last || route.gaps.truncated) {
+  if (fixes.length < 2 || !first || !last || route.gaps.truncated) {
     return <p className="route-sparse">{route.gaps.truncated ? fi.routeLoss : fi.routeSparse(fixes.length)}</p>;
   }
   return (
@@ -89,6 +89,9 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
       <div className="route-heading">
         <h4>{fi.routeTitle}</h4>
         <small>{fi.routeCount(fixes.length)}</small>
+        <span className="route-position">
+          {pin && sample ? fi.routeFix(preciseClock.format(Date.parse(sample.at))) : fi.routeMissing}
+        </span>
       </div>
       <div className="route-surface" ref={surface}>
         <svg
@@ -114,9 +117,6 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
             </g>
           ) : null}
         </svg>
-        <span className="route-position">
-          {pin && sample ? fi.routeFix(preciseClock.format(Date.parse(sample.at))) : fi.routeMissing}
-        </span>
       </div>
       <div className="route-actions">
         <div>
@@ -125,6 +125,7 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
         </div>
       </div>
       {route.truncated ? <p className="day-loss">{fi.routeTruncated}</p> : null}
+      {fixes.length === 2 ? <p className="route-sparse">{last.join ? fi.routePair : fi.routePairGap}</p> : null}
       <p>{fi.routeHelp}</p>
     </section>
   );
