@@ -11,8 +11,10 @@ pub(super) fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Fa
     let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:00:00Z", 27.0);
     let value = match (scenario, query) {
         (Some("charge-outage"), _) => return Err(Failure::Unavailable),
-        (Some("charge-plan"), Query::All) => list(vec![early, night, later, end]),
-        (Some("charge-plan"), Query::Cheapest(minutes, end_time))
+        (Some("charge-plan" | "charge-old-limit"), Query::All) => {
+            list(vec![early, night, later, end])
+        }
+        (Some("charge-plan" | "charge-old-limit"), Query::Cheapest(minutes, end_time))
             if end_time.to_string() == "2026-11-28T05:00:00Z" =>
         {
             let (to, average, prices) = match minutes {

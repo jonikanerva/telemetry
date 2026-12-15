@@ -9,7 +9,7 @@ import { formatClock, formatDateTime, formatDuration, formatFixed, formatNumber 
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import { toViewState } from '../view-state.js';
-import { coverage, euros, headline, observation, savings, timeRange } from './view-state.js';
+import { coverage, euros, headline, observation, reference, savings, timeRange } from './view-state.js';
 import type { Offer } from './view-state.js';
 
 const markers = { very_cheap: '🤑🤑🤑', cheap: '🟢', medium: '🟠', expensive: '🔴' };
@@ -65,8 +65,9 @@ export function NextChargePage() {
 }
 
 function Comparison({ plan }: { readonly plan: NextCharge }) {
+  const comparison = reference(plan);
   const primary = plan.targets.find((t) => t.car_limit)?.recommendation;
-  const band = primary?.state === 'offer' ? primary.band : undefined;
+  const band = plan.battery?.fresh && plan.limit?.fresh && primary?.state === 'offer' ? primary.band : undefined;
   return (
     <>
       <div className="plan-lead" data-band={band}>
@@ -80,6 +81,7 @@ function Comparison({ plan }: { readonly plan: NextCharge }) {
         </div>
         <div className="plan-answer">
           <h2>{headline(plan)}</h2>
+          {comparison === null ? null : <span>{comparison}</span>}
           {band === undefined ? null : <Rating band={band} />}
           {plan.connection.state === 'disconnected' ? <span>{fi.planDisconnected}</span> : null}
         </div>

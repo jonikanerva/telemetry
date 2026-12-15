@@ -304,7 +304,9 @@ for future charging only. Use decimal points.
 - **Plan.** Use the newest `BatteryLevel` and `ChargeLimitSoc` observations.
   A reading older than 20 minutes is stale. Without fresh charge level
   there is no estimate. Without a fresh limit only the independent 80%
-  and 100% comparisons remain. Grid kWh equal usable capacity times the
+  and 100% comparisons remain. The header labels the 80% comparison
+  separately from the missing or stale limit and omits the car's price
+  badge. Grid kWh equal usable capacity times the
   positive percentage-point gain divided by 100 minus the loss percentage.
   The search ends at the next 07:00 in Helsinki. Reserve 15 minutes
   beyond the charging duration and round up to whole minutes only

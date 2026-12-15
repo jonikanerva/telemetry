@@ -32,7 +32,25 @@ export function timeRange(offer: Offer) {
   );
 }
 
-export function headline(plan: Pick<NextCharge, 'battery' | 'limit' | 'targets'>) {
+type Inputs = Pick<NextCharge, 'battery' | 'limit' | 'targets'>;
+
+function startLabel(offer: Offer) {
+  return day(offer.start_tomorrow) + ' ' + fi.timeWord + ' ' + formatClock(Date.parse(offer.from));
+}
+
+export function reference(plan: Inputs) {
+  if (!plan.battery?.fresh || plan.limit?.fresh) return null;
+  const target = plan.targets.find((t) => !t.car_limit && t.percent === 80);
+  const window = target?.recommendation;
+  if (window?.state === 'reached') return fi.planReferenceReached;
+  if (window?.state !== 'offer') return null;
+  if (window.start_now && target?.now_euros != null) {
+    return fi.planReference(fi.planReferenceNow, euros(target.now_euros));
+  }
+  return fi.planReference(startLabel(window), euros(window.euros));
+}
+
+export function headline(plan: Inputs) {
   if (plan.battery === null) return fi.planNoBattery;
   if (!plan.battery.fresh) return fi.planOldBattery;
   if (plan.limit === null) return fi.planNoLimit;
@@ -41,7 +59,7 @@ export function headline(plan: Pick<NextCharge, 'battery' | 'limit' | 'targets'>
   if (window === undefined) return fi.planStates.unavailable;
   if (window.state !== 'offer') return fi.planStates[window.state];
   if (window.start_now) return fi.planNow;
-  return fi.planWait(day(window.start_tomorrow) + ' ' + fi.timeWord + ' ' + formatClock(Date.parse(window.from)));
+  return fi.planWait(startLabel(window));
 }
 
 export function coverage(published: NextCharge['published']) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fi } from '../i18n/fi.js';
-import { coverage, headline, observation, savings, timeRange } from './view-state.js';
+import { coverage, headline, observation, reference, savings, timeRange } from './view-state.js';
 import type { Offer } from './view-state.js';
 
 const offer: Offer = {
@@ -31,6 +31,21 @@ describe('next home charge', () => {
     expect(headline({ ...plan, targets: [{ ...target, recommendation: { ...offer, start_now: true } }] })).toBe(
       fi.planNow,
     );
+  });
+  it('keeps the fixed 80% comparison separate from an old or missing limit', () => {
+    const fixed = { ...target, car_limit: false };
+    const previous = { ...plan, limit: { ...reading, percent: 90, fresh: false }, targets: [fixed] };
+    expect(reference(previous)).toBe('Vertailu 80 % · tänään klo 23.45 · 0,45 €');
+    expect(reference(plan)).toBeNull();
+    expect(reference({ ...previous, battery: { ...reading, fresh: false } })).toBeNull();
+    expect(reference({ ...previous, targets: [{ ...fixed, percent: 100 }] })).toBeNull();
+    expect(
+      reference({ ...previous, limit: null, targets: [{ ...fixed, recommendation: { ...offer, start_now: true } }] }),
+    ).toBe('Vertailu 80 % · nyt · 0,56 €');
+    expect(reference({ ...previous, targets: [{ ...fixed, recommendation: { state: 'reached' } }] })).toBe(
+      fi.planReferenceReached,
+    );
+    expect(reference({ ...previous, targets: [{ ...fixed, recommendation: { state: 'insufficient' } }] })).toBeNull();
   });
   it('does not present a different target as the vehicle limit', () => {
     expect(headline({ ...plan, limit: null })).toBe(fi.planNoLimit);
