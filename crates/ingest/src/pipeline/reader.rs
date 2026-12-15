@@ -6,9 +6,9 @@
 //!   PUB socket, and subscribes to the topic prefix `tesla_telemetry_`.
 //! - **The reader owns the life of the socket.** It does not depend on the
 //!   reconnect of the crate: `zeromq` 0.7.0 can send `Connected` for a peer
-//!   that it never registered, and then never reconnects (review round 2
-//!   of PR #22, finding B2; ADR 0001, "SUB socket"). The reader replaces
-//!   the whole socket ([`Rebuild`]) when the child stops, when the socket
+//!   that it never registered, and then never reconnects (ADR 0001,
+//!   "SUB socket"). The reader replaces the whole socket ([`Rebuild`])
+//!   when the child stops, when the socket
 //!   reports `Disconnected`, when the subscription cannot be sent, and when
 //!   the stall rule of the shortfall check finds no received record while
 //!   the child dispatches ([`super::shortfall::Liveness`]). The crate has

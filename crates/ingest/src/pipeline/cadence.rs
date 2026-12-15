@@ -4,10 +4,10 @@
 //! | Failure | Next attempt |
 //! | ------- | ------------ |
 //! | No answer ([`is_no_answer`]) | after 1 s, doubling to at most 5 minutes, with jitter |
-//! | Answered, other than the failure before | as for no answer |
-//! | Answered with the same code for the third time in a row | after 60 minutes, until an attempt succeeds |
+//! | First or second consecutive answered failure with the same code | as for no answer |
+//! | Third or later consecutive answered failure with the same code and no progress | after 60 minutes |
 //!
-//! Decisions that ADR 0001 leaves open (ADR 0001 records them):
+//! Writer rules (ADR 0001):
 //!
 //! - **What counts as no answer for the cadence.** The storage classes
 //!   ([`FailureClass`]) follow the session: SQLSTATE class `08`

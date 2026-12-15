@@ -411,9 +411,8 @@ impl Ingest {
 /// numbers as written. Only the value of the top-level `"timestamp"` pair is
 /// blanked first, and only when it is a valid instant: its fraction of a
 /// second can hold a numeric sentinel by chance. For example a line written
-/// at second 24 and millisecond 938 holds the longitude sentinel `24.938`
-/// (PR #25, flake protocol). A timestamp value that is not an instant stays
-/// in the search.
+/// at second 24 and millisecond 938 holds the longitude sentinel `24.938`.
+/// A timestamp value that is not an instant stays in the search.
 pub fn line_holds(line: &str, secret: &str) -> bool {
     let timestamp = serde_json::from_str::<Value>(line)
         .ok()

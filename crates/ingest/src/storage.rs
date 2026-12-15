@@ -23,13 +23,13 @@
 //! | Call | Class | What is stored | What the caller does |
 //! | ---- | ----- | -------------- | -------------------- |
 //! | [`Writer::write`] | `Ok` | Every record: rows, or `unprocessed_record` rows | Remove the records from the queue. |
-//! | [`Writer::write`] | [`FailureClass::NoAnswer`] | `records[..committed]` ([`WriteError::committed`]); after a break or a passed 90 s deadline during a `COMMIT`, also up to one more transaction | Keep every record. Retry after 1 s, doubling to at most 5 minutes (ADR 0001). The records before `committed` become duplicates, or the caller removes them first. |
-//! | [`Writer::write`] | [`FailureClass::Answered`] | `records[..committed]` | Keep every record. Retry as above; after three equal codes in a row, retry once each 60 minutes (ADR 0001). |
+//! | [`Writer::write`] | [`FailureClass::NoAnswer`] | `records[..committed]` ([`WriteError::committed`]); after a break or a passed 90 s deadline during a `COMMIT`, also up to one more transaction | Retry `records[committed..]` after 1 s, doubling to at most 5 minutes plus jitter (ADR 0001). |
+//! | [`Writer::write`] | [`FailureClass::Answered`] | `records[..committed]` | Retry `records[committed..]` as above. Three consecutive identical answered failures without progress slow retries to once an hour, except for SQLSTATE prefixes `08` and `57P`. |
 //! | [`Writer::write`] | [`FailureClass::Data`] | `records[..committed]` | A defect: the database refused even the `database_rejected` row of the record `records[committed]`, so its bytes cannot be stored. Log the code and the count, remove `records[..=committed]` from the queue, and write the rest. A retry would fail the same way without end. |
 //! | [`write_events`] | `Ok` | Every event, except the counted `rejected` ones | Remove the events; log a count of rejected events, which cannot be stored. |
 //! | [`write_events`] | `NoAnswer` or `Answered` | Not known exactly. The first insert holds all events; when the connection breaks before its answer, it can be committed. After a data error of that insert, the function inserts each event on its own: a later failure leaves the events before it stored, and the failed insert can be committed too. | Keep every event and retry with the cadence above. The insert is idempotent, so a stored event becomes a duplicate. |
 //! | [`check_migrations`] | `NoAnswer` | | Retry; degraded mode after 120 s (ADR 0001, gate condition 3). |
-//! | [`check_migrations`] | `Answered` | | Keep the gate closed; retry with the cadence above. |
+//! | [`check_migrations`] | `Answered` | | Treat SQLSTATE prefixes `08` and `57P` as `NoAnswer`. Otherwise keep the gate closed and retry with the cadence above. |
 //!
 //! The classes in detail (`error.rs`):
 //!
@@ -42,10 +42,9 @@
 //!   migration, a missing schema, and every SQLSTATE in a session outside
 //!   classes 22 and 23. This includes `57014` (statement timeout), `53100`
 //!   (disk full), `40P01` (deadlock), and `57P01` (the server ended the
-//!   session, for example at a compute restart; the transaction rolls back
-//!   and a retry stores every row once, tested by the reviewer of PR #19).
-//!   So three `57P01` in a row move the retry to the 60-minute cadence; the
-//!   pipeline may treat class `57P` and `08` as no answer for its cadence.
+//!   session, for example at a compute restart). For retries and gate
+//!   condition 3, the pipeline treats SQLSTATE prefixes `08` and `57P` as
+//!   no answer. Repeated `57P01` errors never trigger the hourly delay.
 //! - `Data`: classes 22 and 23. `write` handles them by the split and
 //!   returns them only in the defect case of the table.
 //!
@@ -143,8 +142,8 @@
 //! The split runs each part in a transaction of its own. N records that
 //! the database rejects in one transaction need about 2N - 1 failed
 //! attempts and N to 2N reject inserts ([`WriteOutcome::attempts`]).
-//! Measured by the reviewer of PR #19 on the test branch, at a round trip
-//! of about 240 ms: 16 such records took 67 s, about 4.2 s for each record.
+//! On the test branch with a round trip of about 240 ms, 16 such records
+//! took 67 s, about 4.2 s per record.
 //! The other records of the batch still commit.
 //!
 //! Savepoints in one transaction would save the `BEGIN` and `COMMIT` of

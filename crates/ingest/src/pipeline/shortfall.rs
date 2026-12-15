@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn the_microsecond_window_of_the_counter_is_a_known_false_stall() {
-        // ADR 0001, "SUB socket", note N11: the reader counts a record
+        // ADR 0001, "SUB socket": the reader counts a record
         // before `fleet-telemetry` adds it to `dispatch_total`. When the
         // snapshot before the request and the response both fall into that
         // gap of microseconds, and no other record follows, the rule asks
@@ -721,11 +721,11 @@ mod tests {
 
     #[test]
     fn sporadic_dispatch_loses_records_of_two_dispatching_intervals_at_most() {
-        // Review round 3, the sporadic case: a record at 0.5 s arrives, a
-        // record at 1.5 s is lost, and the child is idle from 2 s to
-        // 100 s. The rule decides at the first read after the dispatch
-        // starts again: the records of 100 s to 107 s are lost too. In
-        // time with dispatches, the bound of the timeline test holds.
+        // The record at 0.5 s arrives and the one at 1.5 s is lost.
+        // The child is idle from 2 s to 100 s. The first read after
+        // dispatch resumes detects the stall at 107 s. The records from
+        // 100 s to 107 s are also lost, within the timeline test's bound
+        // on time with dispatches.
         let decided = first_request(500, 500, 2_000..100_000, &[]).unwrap();
         assert_eq!(decided, 107_000);
     }
@@ -1200,9 +1200,7 @@ mod tests {
 ///
 /// Each time assertion is either one-directional (scheduling delay can only
 /// make the measured value larger, or only smaller, than the bound needs)
-/// or a threshold that names the delay it tolerates. The mutations of
-/// review round 4 (Z1 to Z4) fail a count or a one-directional assertion,
-/// or a threshold with at least 230 ms of distance on each side.
+/// or a threshold that names the delay it tolerates.
 #[cfg(test)]
 mod loop_tests {
     use std::sync::Mutex;
@@ -1226,9 +1224,8 @@ mod loop_tests {
     /// A slow answer inside the deadline.
     const SLOW: Duration = Duration::from_millis(70);
     /// The scheduling delay of the read loop that the loss assertions
-    /// tolerate. It was 60 ms before; an extra read period (`P`, 400 ms)
-    /// still fails them, and the index of the deciding read is asserted
-    /// exactly.
+    /// tolerate. An extra read period (`P`, 400 ms) still fails them.
+    /// The tests also check the exact index of the deciding read.
     const LOST_MARGIN: Duration = Duration::from_millis(200);
     /// The read at which the stall starts, just after its snapshot.
     const STALL_AT: usize = 1;
@@ -1593,10 +1590,10 @@ mod loop_tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_stall_over_episodes_of_unreadable_metrics_meets_the_total_bound() {
-        // Review round 4, finding B4: the read that ends an episode of
-        // unreadable metrics cannot decide, so more failed reads can follow
-        // with the gate open. Up to four failed reads with the gate open,
-        // up to three openings, and less than 4P + 2D + G in total.
+        // In these cases the read that reopens the gate cannot yet
+        // detect the stall. The gate can be open for up to four failed
+        // reads across up to three openings, for less than 4P + 2D + G
+        // in total.
         let cases = [
             (vec![F, S, F, F, S], 3, 2, 6),
             (vec![F, F, S, F, S], 3, 2, 6),
@@ -1651,9 +1648,8 @@ mod loop_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn the_reads_keep_their_schedule() {
-        // Mutation Z4 of review round 4: the next read is due one period
-        // after the start of the last read, not after its end. All reads
-        // succeed, and each takes one grace (100 ms).
+        // Read starts must stay one period apart even though each
+        // successful read takes a 100 ms grace period.
         const PERIOD: Duration = Duration::from_millis(200);
         const GRACE: Duration = Duration::from_millis(100);
         const READS: u32 = 6;
@@ -1729,8 +1725,8 @@ mod loop_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_shutdown_during_the_grace_ends_the_loop_at_once() {
-        // Mutation Z3 of review round 4: the request of the final read ends
-        // the grace of a periodic read at once.
+        // A final read request must interrupt the periodic read's grace
+        // period immediately.
         const GRACE: Duration = Duration::from_millis(900);
         let world = World::new();
         let port = world.serve(Vec::new(), usize::MAX).await;

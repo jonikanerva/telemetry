@@ -182,10 +182,9 @@ async fn a_gate_close_ends_a_connection_with_a_flow_to_the_client() {
 
 #[tokio::test]
 async fn a_cancelled_connection_task_ends_its_copy_task() {
-    // Review round 2, finding A: the connection task can be cancelled
-    // before it aborts the copy task (the abort of the stop at the close
-    // deadline, or a dropped connection set). The copy task must end with
-    // it and close both streams.
+    // The close deadline or a dropped connection set can cancel the
+    // connection task before it aborts the copy task. The copy task must
+    // still end and close both streams.
     let (_readiness, gate) = open_gate();
     let (mut client, mut upstream, task) = start_forward(gate);
     upstream.write_all(b"s").await.unwrap();
@@ -610,9 +609,8 @@ async fn start_ordered_connection() -> OrderedConnection {
 
 #[tokio::test]
 async fn an_abort_drops_both_streams_before_the_slot() {
-    // Review round 1 of PR #24, note 1: the fields of `SlottedCopy` drop
-    // in declaration order, so the slot is free only after both sockets
-    // are closed. The slot records the order when it is dropped.
+    // The fields of `SlottedCopy` drop in declaration order. The slot
+    // records whether both sockets have already closed when it drops.
     let connection = start_ordered_connection().await;
     connection.task.abort();
     assert!(connection.task.await.unwrap_err().is_cancelled());
@@ -739,8 +737,8 @@ async fn an_abort_frees_the_slot_only_after_the_copy_task_has_dropped_its_socket
 /// stream always has data to read; a silent stream never has data. Both
 /// take every byte that is written at once. So a copy from a flowing
 /// stream always has work and returns `Pending` only when the cooperative
-/// budget of its task runs out, the condition of review finding 1. The
-/// tests need no loopback socket, so they do not disturb other tests.
+/// budget of its task runs out. The tests need no loopback socket, so
+/// they do not disturb other tests.
 struct Endless {
     flowing: bool,
 }
