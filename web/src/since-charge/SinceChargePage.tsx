@@ -10,6 +10,7 @@ import { FailureNotice } from '../battery/BatteryPage.js';
 import { failureReason, statusText } from '../battery/view-state.js';
 import { formatClock, formatDate, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
+import { DriveInspection } from '../inspection/DriveInspection.js';
 import { DateSelector } from '../overview/OverviewPage.js';
 import type { Selection } from '../overview/selection.js';
 import { measured, preciseClock } from '../overview/view-state.js';
@@ -274,6 +275,7 @@ function EventRow({ item, group }: { readonly item: EnergyEvent; readonly group:
         </dl>
         {note === null ? null : <p>{note}</p>}
         {item.data_loss ? <p className="day-loss">{fi.energyGap}</p> : null}
+        {drive && item.end !== null ? <DriveInspection start={item.start} end={item.end} /> : null}
       </div>
     </details>
   );

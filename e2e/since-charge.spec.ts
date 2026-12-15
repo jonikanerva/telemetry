@@ -35,6 +35,10 @@ for (const width of [1280, 320]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
         expect((await new AxeBuilder({ page }).withTags(WCAG_AA_TAGS).analyze()).violations).toEqual([]);
       }
+      await events.getByRole('button', { name: 'Tutki ajoa' }).click();
+      await expect(events.locator('.inspection-stats')).toContainText('207 Wh/km');
+      await expect(events.getByRole('slider')).toHaveAttribute('aria-valuetext', /^08\.00\.00/);
+      await events.getByRole('button', { name: 'Piilota ajon mittaukset' }).click();
       await first.press('Enter');
       await net.getByRole('button', { name: /Pysäköinti/ }).click();
       await expect(events.locator('summary')).toHaveCount(3);
