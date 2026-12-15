@@ -67,6 +67,7 @@ export function NextChargePage() {
 
 function Comparison({ plan }: { readonly plan: NextCharge }) {
   const comparison = reference(plan);
+  const limitLabel = plan.limit?.fresh === false ? fi.planLastLimit : fi.planLimit;
   const primary = plan.targets.find((t) => t.car_limit)?.recommendation;
   const band = plan.battery?.fresh && plan.limit?.fresh && primary?.state === 'offer' ? primary.band : undefined;
   return (
@@ -77,7 +78,7 @@ function Comparison({ plan }: { readonly plan: NextCharge }) {
           <Icon name="charge" />
         </div>
         <div className="plan-level">
-          <span>{fi.planLevel}</span>
+          <span>{plan.battery?.fresh === false ? fi.planLastLevel : fi.planLevel}</span>
           <strong>{plan.battery === null ? fi.notYet : formatNumber(plan.battery.percent) + ' %'}</strong>
         </div>
         <div className="plan-answer">
@@ -92,12 +93,12 @@ function Comparison({ plan }: { readonly plan: NextCharge }) {
           {fi.planLevel} {observation(plan.battery)}
         </span>
         <span>
-          {fi.planLimit} {observation(plan.limit)}
+          {limitLabel} {observation(plan.limit)}
         </span>
       </div>
       <div className="plan-targets">
         {plan.targets.map((target) => (
-          <Target target={target} key={target.percent} />
+          <Target target={target} limitLabel={limitLabel} key={target.percent} />
         ))}
       </div>
       <div className="plan-notes">
@@ -123,12 +124,12 @@ function Rating({ band }: { readonly band: Offer['band'] }) {
   );
 }
 
-function Target({ target }: { readonly target: ChargeTarget }) {
+function Target({ target, limitLabel }: { readonly target: ChargeTarget; readonly limitLabel: string }) {
   const offer = target.recommendation;
   return (
     <section className="plan-target" data-limit={target.car_limit}>
       <h2>
-        {formatNumber(target.percent)} % {target.car_limit ? <span>{fi.planLimit}</span> : null}
+        {formatNumber(target.percent)} % {target.car_limit ? <span>{limitLabel}</span> : null}
       </h2>
       {offer.state === 'offer' ? (
         <>

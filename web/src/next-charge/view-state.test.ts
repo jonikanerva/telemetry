@@ -42,12 +42,13 @@ describe('next home charge', () => {
       fi.planNow,
     );
   });
-  it('keeps the fixed 80% comparison separate from an old or missing limit', () => {
+  it('keeps the fixed 80% comparison separate from a missing limit even while asleep', () => {
     const fixed = { ...target, car_limit: false };
-    const previous = { ...plan, limit: { ...reading, percent: 90, fresh: false }, targets: [fixed] };
+    const previous = { ...plan, limit: null, targets: [fixed] };
     expect(reference(previous)).toBe('Vertailu 80 % · tänään klo 23.45 · 0,45 €');
     expect(reference(plan)).toBeNull();
-    expect(reference({ ...previous, battery: { ...reading, fresh: false } })).toBeNull();
+    expect(reference({ ...previous, battery: { ...plan.battery, fresh: false } })).toBe(reference(previous));
+    expect(reference({ ...previous, battery: null })).toBeNull();
     expect(reference({ ...previous, targets: [{ ...fixed, percent: 100 }] })).toBeNull();
     expect(
       reference({ ...previous, limit: null, targets: [{ ...fixed, recommendation: { ...offer, start_now: true } }] }),
@@ -57,11 +58,23 @@ describe('next home charge', () => {
     );
     expect(reference({ ...previous, targets: [{ ...fixed, recommendation: { state: 'insufficient' } }] })).toBeNull();
   });
+  it('quotes the last known target without claiming a live recommendation', () => {
+    const previous = { ...plan, battery: { ...plan.battery, fresh: false } };
+    expect(headline(previous)).toBe('Arvio 80 %:iin · 0,45 €');
+    expect(headline({ ...plan, limit: { ...reading, fresh: false } })).toBe(headline(previous));
+    expect(headline({ ...previous, targets: [{ ...target, recommendation: { ...offer, start_now: true } }] })).toBe(
+      'Arvio 80 %:iin · 0,56 €',
+    );
+    expect(headline({ ...previous, targets: [{ ...target, recommendation: { state: 'reached' } }] })).toBe(
+      fi.planLastReached,
+    );
+    expect(headline({ ...previous, targets: [{ ...target, recommendation: { state: 'insufficient' } }] })).toBe(
+      fi.planStates.insufficient,
+    );
+  });
   it('does not present a different target as the vehicle limit', () => {
     expect(headline({ ...plan, limit: null })).toBe(fi.planNoLimit);
-    expect(headline({ ...plan, limit: { ...reading, fresh: false } })).toBe(fi.planOldLimit);
     expect(headline({ ...plan, battery: null })).toBe(fi.planNoBattery);
-    expect(headline({ ...plan, battery: { ...reading, fresh: false } })).toBe(fi.planOldBattery);
     expect(
       headline({
         ...plan,
