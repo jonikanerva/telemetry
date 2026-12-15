@@ -93,6 +93,92 @@ fn only_matching_boundaries_get_a_percentage() {
 }
 
 #[test]
+fn equal_decimal_changes_keep_the_whole_share_at_different_counter_scales() {
+    for tenths in 11..=50 {
+        let value = observed(&[
+            (ASSISTED, 1, 10.0),
+            (ASSISTED, 8, f64::from(100 + tenths) / 10.0),
+            (TOTAL, 1, 100.0),
+            (TOTAL, 8, f64::from(1000 + tenths) / 10.0),
+        ]);
+        let Evidence::Observed {
+            assisted_km,
+            share_percent: Some(share),
+            ..
+        } = value
+        else {
+            panic!("equal increments of {tenths} tenths: {value:?}");
+        };
+        assert!((assisted_km - f64::from(tenths) / 10.0 * MILE_IN_KM).abs() < 1e-12);
+        assert!((99.999_999_999..=100.0).contains(&share));
+    }
+}
+
+#[test]
+fn decimal_changes_matching_the_odometer_keep_the_measured_share() {
+    let rows = [
+        (5, 0, 1000.0),
+        (5, 10, 1002.3),
+        (ASSISTED, 0, 10.0),
+        (ASSISTED, 10, 11.5),
+        (TOTAL, 0, 100.0),
+        (TOTAL, 10, 102.3),
+    ];
+    let Evidence::Observed {
+        share_percent: Some(share),
+        ..
+    } = report(&rows, &Limited::default())
+    else {
+        panic!("matching total and odometer changes must be usable");
+    };
+    assert!((share - 1.5 / 2.3 * 100.0).abs() < 1e-10);
+}
+
+#[test]
+fn the_odometer_still_bounds_assisted_miles_without_a_total_pair() {
+    let unpaired = |end| {
+        report(
+            &[
+                (5, 0, 1000.0),
+                (5, 10, 1002.3),
+                (ASSISTED, 0, 10.0),
+                (ASSISTED, 10, end),
+            ],
+            &Limited::default(),
+        )
+    };
+    assert!(matches!(
+        unpaired(12.3),
+        Evidence::Observed {
+            share_percent: None,
+            ..
+        }
+    ));
+    assert_eq!(unpaired(12.300_000_001), Evidence::Inconsistent);
+}
+
+#[test]
+fn real_excesses_and_counter_decreases_stay_invalid() {
+    for (assisted, total, odometer) in [
+        (12.100_000_001, 102.1, 1004.0),
+        (11.5, 102.300_000_001, 1002.3),
+        (12.3, 102.3, 1_002.299_999_999),
+        (10.0_f64.next_up(), 100.0, 1001.0),
+        (10.0_f64.next_down(), 101.0, 1001.0),
+    ] {
+        let rows = [
+            (5, 0, 1000.0),
+            (5, 10, odometer),
+            (ASSISTED, 0, 10.0),
+            (ASSISTED, 10, assisted),
+            (TOTAL, 0, 100.0),
+            (TOTAL, 10, total),
+        ];
+        assert_eq!(report(&rows, &Limited::default()), Evidence::Inconsistent);
+    }
+}
+
+#[test]
 fn missing_is_not_zero_and_outside_samples_never_count() {
     assert_eq!(observed(&[]), Evidence::Missing);
     assert_eq!(

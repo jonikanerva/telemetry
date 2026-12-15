@@ -109,7 +109,32 @@ fn broken(rows: &[Reading]) -> bool {
             .any(|(a, b)| b.miles < a.miles)
 }
 
-fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<f64>) -> Evidence {
+#[derive(Clone, Copy)]
+struct Change {
+    miles: f64,
+    roundoff: f64,
+}
+
+impl Change {
+    fn between(start: f64, end: f64) -> Self {
+        Self {
+            miles: end - start,
+            // Subtracting large counters can leave a small difference.
+            // Its precision depends on the original readings.
+            roundoff: f64::EPSILON * start.abs().max(end.abs()),
+        }
+    }
+
+    fn exceeds(self, limit: Self) -> bool {
+        // An unchanged counter cannot support any positive distance.
+        if limit.miles == 0.0 {
+            return self.miles > 0.0;
+        }
+        self.miles - limit.miles > self.roundoff + limit.roundoff
+    }
+}
+
+fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) -> Evidence {
     if broken(assisted) || broken(totals) {
         return Evidence::Inconsistent;
     }
@@ -122,28 +147,31 @@ fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<f64>) -> 
     let (Some(start), Some(end)) = (first.miles, last.miles) else {
         return Evidence::Inconsistent;
     };
-    let delta = end - start;
+    let delta = Change::between(start, end);
     let total_at = |at| {
         let index = totals.binary_search_by_key(&at, |r| r.at).ok()?;
         totals.get(index)?.miles
     };
     let total = total_at(first.at)
         .zip(total_at(last.at))
-        .map(|(a, b)| b - a);
+        .map(|(a, b)| Change::between(a, b));
     // Even the first sample in a drive can be a transient low reading.
     // Use the journal distance as a ceiling, never as the percentage base.
-    if distance.is_none() && (delta > 0.0 || total.is_some_and(|d| d > 0.0)) {
+    if distance.is_none() && (delta.miles > 0.0 || total.is_some_and(|d| d.miles > 0.0)) {
         return Evidence::MissingDistance;
     }
     if assisted.iter().any(|r| {
         r.miles
             .zip(total_at(r.at))
             .is_some_and(|(a, t)| a > t || t == 0.0)
-    }) || total.is_some_and(|d| delta > d)
-        || distance.is_some_and(|d| delta > d || total.is_some_and(|n| n > d))
+    }) || total.is_some_and(|d| delta.exceeds(d))
+        || distance.is_some_and(|d| delta.exceeds(d) || total.is_some_and(|n| n.exceeds(d)))
     {
         return Evidence::Inconsistent;
     }
+    // Only a rounding excess can remain. Keep the share within 0..=100.
+    let total = total.map(|d| d.miles);
+    let delta = total.map_or(delta.miles, |d| delta.miles.min(d));
     Evidence::Observed {
         from: first.at,
         to: last.at,
@@ -195,9 +223,12 @@ pub fn drives(
                 start: span.start,
                 end: Some(span.end),
             };
-            let distance = drive_pair(&samples, ValueField::Odometer, span.start, span.end)
-                .change()
-                .filter(|d| *d >= 0.0 && (d * MILE_IN_KM).is_finite());
+            let pair = drive_pair(&samples, ValueField::Odometer, span.start, span.end);
+            let distance = pair
+                .start
+                .zip(pair.end)
+                .map(|(a, b)| Change::between(a.value, b.value))
+                .filter(|d| d.miles >= 0.0 && (d.miles * MILE_IN_KM).is_finite());
             let evidence = if meets_loss(period, span.end, &gaps.items) {
                 Evidence::Loss
             } else if truncated {
@@ -207,7 +238,9 @@ pub fn drives(
             };
             Drive {
                 span,
-                distance_km: distance.filter(|_| !truncated).map(|d| d * MILE_IN_KM),
+                distance_km: distance
+                    .filter(|_| !truncated)
+                    .map(|d| d.miles * MILE_IN_KM),
                 evidence,
             }
         })
