@@ -52,11 +52,11 @@
     },
     {
       "vehicle_id": 1,
-      "field": 187,
+      "field": 188,
       "created_at": "2026-11-25T08:50:10Z",
       "received_at": "2026-11-25T08:50:10Z",
-      "value_type": 6,
-      "bool_value": true
+      "value_type": 36,
+      "int_value": 3
     },
     {
       "vehicle_id": 1,

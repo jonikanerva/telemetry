@@ -3,13 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, unwrap } from 'telemetry-web-api-client';
 import type { DrivePair, DriveView, EventReading } from 'telemetry-web-api-client';
-import { formatDate, formatNumber } from '../format/format.js';
+import { formatDate, formatDuration, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
 import { measured, preciseClock } from '../overview/view-state.js';
 import { toViewState } from '../view-state.js';
 import { Timeline } from './Timeline.js';
 import type { Group } from './Timeline.js';
-import { delta, span, valid } from './trace.js';
 
 type Selection = { readonly start: string; readonly end: string };
 
@@ -91,21 +90,16 @@ function Pair({ pair, label, unit }: { readonly pair: DrivePair; readonly label:
 }
 
 function Stats({ view }: { readonly view: DriveView }) {
-  const speeds = valid(view.during.speed_kmh).map((p) => p.value);
-  const outside = valid(view.during.outside_c).map((p) => p.value);
-  const duration = Date.parse(view.end) - Date.parse(view.start);
-  const distance = delta(view.odometer_km);
-  const speed = distance !== null && duration > 0 ? (distance * 3600000) / duration : null;
-  const peak = speeds.length ? Math.max(...speeds) : null;
-  const average = outside.length ? outside.reduce((sum, v) => sum + v, 0) / outside.length : null;
-  const energy = delta(view.energy_kwh);
+  const seconds = view.duration_seconds;
   const metrics = [
     [fi.estimate, view.wh_per_km === null ? fi.noEstimate : formatNumber(view.wh_per_km, 0) + ' Wh/km'],
-    [fi.energyUsed, measured(energy === null ? null : -energy, 'kWh')],
-    [fi.inspectChange, measured(delta(view.soc_percent), '%-yks.', true)],
-    [fi.inspectMean, measured(speed, 'km/h')],
-    [fi.inspectPeak, measured(peak, 'km/h')],
-    [fi.inspectOutside, measured(average, '°C')],
+    [fi.journalDistance, measured(view.distance_km, 'km')],
+    [fi.journalDuration, seconds < 60 ? fi.journalSeconds(Math.round(seconds)) : formatDuration(seconds * 1000)],
+    [fi.energyUsed, measured(view.energy_used_kwh, 'kWh')],
+    [fi.inspectChange, measured(view.soc_change_points, '%-yks.', true)],
+    [fi.inspectMean, measured(view.mean_speed_kmh, 'km/h')],
+    [fi.inspectPeak, measured(view.peak_speed_kmh, 'km/h')],
+    [fi.inspectOutside, measured(view.mean_outside_c, '°C')],
   ] as const;
   return (
     <>
@@ -117,17 +111,16 @@ function Stats({ view }: { readonly view: DriveView }) {
           </div>
         ))}
       </dl>
-      {energy !== null &&
-      view.energy_kwh.start !== null &&
-      Date.parse(view.energy_kwh.start.at) < Date.parse(view.start) ? (
-        <p className="day-loss">{fi.inspectEarlier}</p>
-      ) : null}
+      {view.includes_pre_departure ? <p className="day-loss">{fi.inspectEarlier}</p> : null}
       <details>
         <summary>{fi.inspectSource}</summary>
         <Pair label={fi.inspectOdometer} pair={view.odometer_km} unit="km" />
         <Pair label={fi.inspectSoc} pair={view.soc_percent} unit="%" />
         <Pair label={fi.energyRemaining} pair={view.energy_kwh} unit="kWh" />
         <p>{fi.inspectLimits}</p>
+        <h4>{fi.inspectCadence}</h4>
+        <p>{fi.inspectIntervals}</p>
+        <p>{fi.inspectExtras}</p>
         <p>{fi.inspectSampling}</p>
       </details>
     </>
@@ -135,7 +128,6 @@ function Stats({ view }: { readonly view: DriveView }) {
 }
 
 function Before({ view }: { readonly view: DriveView }) {
-  const energy = span(view.before.energy_kwh);
   const observations = [
     [fi.inspectDefrost, view.defrost_at],
     [fi.inspectHeater, view.heater_at],
@@ -147,10 +139,10 @@ function Before({ view }: { readonly view: DriveView }) {
         {at(view.from)} – {at(view.start)}. {fi.inspectWindow}
       </p>
       {view.charging_observed ? <strong>{fi.inspectCharging}</strong> : null}
-      <Pair label={fi.inspectCabin} pair={span(view.before.inside_c)} unit="°C" />
-      <Pair label={fi.energyRemaining} pair={energy} unit="kWh" />
+      <Pair label={fi.inspectCabin} pair={view.before_cabin_c} unit="°C" />
+      <Pair label={fi.energyRemaining} pair={view.before_energy_kwh} unit="kWh" />
       <p>
-        {fi.journalEnergy} · <strong>{measured(delta(energy), 'kWh', true)}</strong>
+        {fi.journalEnergy} · <strong>{measured(view.before_energy_change_kwh, 'kWh', true)}</strong>
       </p>
       {observations.every(([, time]) => time === null) ? (
         <p>{fi.inspectNoActivity}</p>

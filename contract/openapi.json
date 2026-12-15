@@ -2077,7 +2077,18 @@
           "soc_percent",
           "odometer_km",
           "energy_kwh",
+          "duration_seconds",
+          "distance_km",
+          "energy_used_kwh",
+          "soc_change_points",
           "wh_per_km",
+          "mean_speed_kmh",
+          "peak_speed_kmh",
+          "mean_outside_c",
+          "includes_pre_departure",
+          "before_cabin_c",
+          "before_energy_kwh",
+          "before_energy_change_kwh",
           "heater_at",
           "defrost_at",
           "hvac_at",
@@ -2088,6 +2099,20 @@
         "properties": {
           "before": {
             "$ref": "#/components/schemas/DriveSignals"
+          },
+          "before_cabin_c": {
+            "$ref": "#/components/schemas/DrivePair"
+          },
+          "before_energy_change_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Last minus first, null without two usable pre-departure readings."
+          },
+          "before_energy_kwh": {
+            "$ref": "#/components/schemas/DrivePair"
           },
           "charging_observed": {
             "type": "boolean"
@@ -2102,6 +2127,18 @@
               }
             ]
           },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Elapsed time between the confirmed gear transitions, including fractional seconds."
+          },
           "during": {
             "$ref": "#/components/schemas/DriveSignals"
           },
@@ -2110,6 +2147,14 @@
           },
           "energy_kwh": {
             "$ref": "#/components/schemas/DrivePair"
+          },
+          "energy_used_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Energy used is positive when the stored battery estimate falls."
           },
           "from": {
             "$ref": "#/components/schemas/Instant",
@@ -2139,9 +2184,40 @@
               }
             ]
           },
+          "includes_pre_departure": {
+            "type": "boolean"
+          },
+          "mean_outside_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "mean_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
           "odometer_km": {
             "$ref": "#/components/schemas/DrivePair",
             "description": "Stored miles converted to kilometres."
+          },
+          "peak_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "soc_change_points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           },
           "soc_percent": {
             "$ref": "#/components/schemas/DrivePair"

@@ -30,6 +30,15 @@ for (const phone of [false, true]) {
       await expect(panel).toContainText('621 Wh/km');
       await expect(panel).toContainText('Energian lähtölukema edeltää ajoa');
       await expect(panel).toContainText('6 °C');
+      await expect(panel.locator('.inspection-stats')).toContainText('2 min');
+      await expect(panel.locator('.inspection-stats')).toContainText('1,61 km');
+      await expect(panel.locator('.inspection-stats')).toContainText('−2 %-yks.');
+      await expect(panel.locator('.inspection-stats')).toContainText('48,28 km/h');
+      const sources = panel.getByText('Lukemien ajat ja yksiköt');
+      await sources.click();
+      await expect(panel.getByText(/Nopeus 2 s, matkamittari ja akun energia 30 s, varaustaso 60 s/)).toBeVisible();
+      await expect(panel.getByText(/Vaihteen ja lataustilan muutokset/)).toBeVisible();
+      await sources.click();
       const slider = panel.getByRole('slider');
       const speed = panel.locator('[data-channel="speed_kmh"]');
       const chart = speed.locator('svg');
@@ -84,7 +93,7 @@ for (const phone of [false, true]) {
       }
       await expect(panel).toContainText('Jakson aikana havaittiin latausta.');
       await expect(panel).toContainText('Akun energiamuutos · +1 kWh');
-      await expect(panel).toContainText('Sulatus');
+      await expect(panel).toContainText('Sulatus · 10.50.10');
       await expect(panel).toContainText('Akun lämmitys');
       await slider.press('Escape');
       await expect(rows.first()).toBeFocused();
@@ -92,6 +101,7 @@ for (const phone of [false, true]) {
       await rows.last().click();
       await inspect.click();
       await expect(panel).toContainText('Ei arviota');
+      await expect(panel.locator('.inspection-stats')).toContainText('22 s');
       await expect(speed).toContainText('Ei havaintoja');
       await panel.getByRole('button', { name: 'Lämpötilat' }).click();
       await expect(panel.locator('[data-channel="outside_c"]')).toContainText('Ei havaintoja');

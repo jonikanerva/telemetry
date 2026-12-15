@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Gaps } from 'telemetry-web-api-client';
-import { nearby, trace, delta, span } from './trace.js';
+import { nearby, trace } from './trace.js';
 
 const clear: Gaps = { items: [], truncated: false };
 const at = (ms: number) => new Date(ms).toISOString();
@@ -28,9 +28,8 @@ describe('shared drive cursor', () => {
     expect(trace(speed, 'speed_kmh', { ...clear, truncated: true }, 0, 30000)?.path).not.toContain('L');
     expect(trace([row(3000, null)], 'outside_c', clear, 0, 30000)).toBeNull();
   });
-  it('keeps an unknown change distinct from a measured zero and a rise', () => {
-    expect(delta(span([row(1, 1)]))).toBeNull();
-    expect(delta(span([row(1, 1), row(2, 1)]))).toBe(0);
-    expect(delta(span([row(1, 1), row(2, 2)]))).toBe(1);
+  it('plots measured zero while keeping an absent series empty', () => {
+    expect(trace([], 'energy_kwh', clear, 0, 30000)).toBeNull();
+    expect(nearby([row(1, 0)], 1, 'energy_kwh', clear)).toEqual({ time: 1, value: 0 });
   });
 });

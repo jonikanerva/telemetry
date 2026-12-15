@@ -2725,6 +2725,8 @@ async fn drive_detail_confirms_the_gear_pair_and_reads_only_its_observations() {
             row(85, pre, 5, 20.0),
             row(55, pre, 6, 1.0),
             row(187, pre, 6, 1.0),
+            row(188, "2026-11-24T17:58:00Z", 36, 3.0),
+            row(255, "2026-11-24T17:57:00Z", 6, 1.0),
             row(201, pre, 38, 3.0),
             row(158, pre, 5, 55.0),
             row(158, end, 5, 53.0),
@@ -2762,7 +2764,17 @@ async fn drive_detail_confirms_the_gear_pair_and_reads_only_its_observations() {
         assert_eq!(view.energy_kwh.start.unwrap().at.timestamp(), at(pre));
         assert!((view.wh_per_km.unwrap() - 2000.0 / 16.093_44).abs() < 1e-8);
         assert!(view.charging_observed);
-        for t in [view.heater_at, view.defrost_at, view.hvac_at] {
+        assert_eq!(
+            view.defrost_at.unwrap().timestamp(),
+            at("2026-11-24T17:57:00Z")
+        );
+        assert!((view.duration_seconds - 599.876_544).abs() < 1e-8);
+        assert!(view.includes_pre_departure);
+        assert_eq!(view.before_energy_change_kwh, None);
+        assert_eq!(view.energy_used_kwh, Some(2.0));
+        assert_eq!(view.mean_outside_c, Some(-2.5));
+        assert_eq!(view.soc_change_points, None);
+        for t in [view.heater_at, view.hvac_at] {
             assert_eq!(t.unwrap().timestamp(), at(pre));
         }
         query.start = "2026-11-24T18:00:02Z".parse().unwrap();

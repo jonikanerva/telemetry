@@ -37,6 +37,7 @@ for (const width of [1280, 320]) {
       }
       await events.getByRole('button', { name: 'Tutki ajoa' }).click();
       await expect(events.locator('.inspection-stats')).toContainText('207 Wh/km');
+      await expect(events.locator('.inspection-stats')).toContainText('30 min');
       await expect(events.getByRole('slider')).toHaveAttribute('aria-valuetext', /^08\.00\.00/);
       await events.getByRole('button', { name: 'Piilota ajon mittaukset' }).click();
       await first.press('Enter');

@@ -629,11 +629,26 @@ export type DriveState = 'ended' | 'in_progress';
 
 export type DriveView = {
     before: DriveSignals;
+    before_cabin_c: DrivePair;
+    /**
+     * Last minus first, null without two usable pre-departure readings.
+     */
+    before_energy_change_kwh: number | null;
+    before_energy_kwh: DrivePair;
     charging_observed: boolean;
     defrost_at: Instant | null;
+    distance_km: number | null;
+    /**
+     * Elapsed time between the confirmed gear transitions, including fractional seconds.
+     */
+    duration_seconds: number;
     during: DriveSignals;
     end: Instant;
     energy_kwh: DrivePair;
+    /**
+     * Energy used is positive when the stored battery estimate falls.
+     */
+    energy_used_kwh: number | null;
     /**
      * Start of the pre-departure observations. The drive starts at `start`.
      */
@@ -641,10 +656,15 @@ export type DriveView = {
     gaps: Gaps;
     heater_at: Instant | null;
     hvac_at: Instant | null;
+    includes_pre_departure: boolean;
+    mean_outside_c: number | null;
+    mean_speed_kmh: number | null;
     /**
      * Stored miles converted to kilometres.
      */
     odometer_km: DrivePair;
+    peak_speed_kmh: number | null;
+    soc_change_points: number | null;
     soc_percent: DrivePair;
     start: Instant;
     truncated: boolean;

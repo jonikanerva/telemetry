@@ -3,14 +3,14 @@
 use jiff::{SignedDuration, Timestamp};
 
 use crate::battery::{
-    Field, SignalRow,
+    Field, Sample, SignalRow,
     value::{Extracted, extract},
 };
 use crate::calendar::MAX_HISTORY;
 use crate::charge::{ChargeBefore, ChargeInput, ChargeState};
 use crate::consumption::{
     Before, Gear, GearInput, MILE_IN_KM, MIN_DISTANCE_KM, Samples, ValueField, lookback_start,
-    periods, sample,
+    mean, periods, sample,
 };
 use crate::journal::{Readings, drive_pair};
 use crate::snapshot::SnapshotField;
@@ -29,10 +29,24 @@ const HVAC: i32 = SnapshotField::HvacPower.number();
 const HOT: i32 = 29;
 const COLD: i32 = 31;
 const HEATER: i32 = 55;
-const DEFROST: i32 = 187;
+const PRECONDITION_DEFROST: i32 = 187;
+const DEFROST_MODE: i32 = 188;
+const REAR_DEFROST: i32 = 255;
 
-pub const FIELDS: [i32; 11] = [
-    SPEED, SOC, ENERGY, ODOMETER, OUTSIDE, INSIDE, HOT, COLD, HEATER, DEFROST, HVAC,
+pub const FIELDS: [i32; 13] = [
+    SPEED,
+    SOC,
+    ENERGY,
+    ODOMETER,
+    OUTSIDE,
+    INSIDE,
+    HOT,
+    COLD,
+    HEATER,
+    PRECONDITION_DEFROST,
+    DEFROST_MODE,
+    REAR_DEFROST,
+    HVAC,
 ];
 
 /// Only a complete shift out of Park and back can supply drive boundaries.
@@ -126,7 +140,62 @@ pub struct Detail {
     pub truncated: bool,
 }
 
+#[derive(Debug)]
+pub struct Summary {
+    pub duration: SignedDuration,
+    pub distance_km: Option<f64>,
+    pub energy_used_kwh: Option<f64>,
+    pub soc_change_points: Option<f64>,
+    pub mean_speed_kmh: Option<f64>,
+    pub peak_speed_kmh: Option<f64>,
+    pub mean_outside_c: Option<f64>,
+    pub includes_pre_departure: bool,
+    pub before_cabin: Readings,
+    pub before_energy: Readings,
+}
+
+fn endpoints(points: &[Point]) -> Readings {
+    let mut valid = points.iter().filter_map(|p| {
+        Some(Sample {
+            at: p.at,
+            value: p.value?,
+        })
+    });
+    Readings {
+        start: valid.next(),
+        end: valid.next_back(),
+    }
+}
+
 impl Detail {
+    /// Full drive estimates use the journal pairs. Pre-departure changes
+    /// use only distinct observations inside that separate window.
+    #[must_use]
+    pub fn summary(&self, window: Window) -> Summary {
+        let duration = window.end.duration_since(window.start);
+        let distance_km = self.distance_km();
+        let energy_used_kwh = self.energy.change().map(|delta| -delta);
+        let hours = duration.as_secs_f64() / 3600.0;
+        Summary {
+            duration,
+            distance_km,
+            energy_used_kwh,
+            soc_change_points: self.soc.change(),
+            mean_speed_kmh: distance_km.filter(|_| hours > 0.0).map(|km| km / hours),
+            peak_speed_kmh: self
+                .during
+                .speed_kmh
+                .iter()
+                .filter_map(|p| p.value)
+                .reduce(f64::max),
+            mean_outside_c: mean(self.during.outside_c.iter().filter_map(|p| p.value)),
+            includes_pre_departure: energy_used_kwh.is_some()
+                && self.energy.start.is_some_and(|s| s.at < window.start),
+            before_cabin: endpoints(&self.before.inside_c),
+            before_energy: endpoints(&self.before.energy_kwh),
+        }
+    }
+
     #[must_use]
     pub fn distance_km(&self) -> Option<f64> {
         self.odometer.change().map(|mi| mi * MILE_IN_KM)
@@ -161,8 +230,14 @@ impl Detail {
                         HEATER if enabled => {
                             self.heater_at.get_or_insert(at);
                         }
-                        DEFROST if enabled => {
-                            self.defrost_at.get_or_insert(at);
+                        PRECONDITION_DEFROST | REAR_DEFROST if enabled => {
+                            self.record_defrost(at);
+                        }
+                        // Normal, Max, and AutoDefog. Unknown and Off are not activity.
+                        DEFROST_MODE
+                            if raw.value_type == 36 && matches!(raw.int_value, Some(2..=4)) =>
+                        {
+                            self.record_defrost(at);
                         }
                         HVAC if raw.value_type == 38 && matches!(raw.int_value, Some(2 | 3)) => {
                             self.hvac_at.get_or_insert(at);
@@ -179,6 +254,11 @@ impl Detail {
             Extracted::Excluded(_) => None,
         };
         series.push(Point { at, value });
+    }
+
+    fn record_defrost(&mut self, at: Timestamp) {
+        // The input is processed by field, not by time across all three fields.
+        self.defrost_at = Some(self.defrost_at.map_or(at, |old| old.min(at)));
     }
 }
 

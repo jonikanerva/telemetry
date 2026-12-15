@@ -190,6 +190,11 @@ export const fi = {
   inspectOdometer: 'Matkamittari',
   inspectLimits:
     'Matka ja nopeus muunnetaan maileista ja maileista tunnissa. Kulutusarvio perustuu akun energiamuutokseen vähintään kilometrin matkalla. Keskinopeus lasketaan matkasta ja kestosta. Ulkolämpötilan ja moduulien yksiköksi oletetaan °C.',
+  inspectCadence: 'Nykyiset näytteenottoasetukset',
+  inspectIntervals:
+    'Nopeus 2 s, matkamittari ja akun energia 30 s, varaustaso 60 s, akkumoduulien lämpötilat 120 s sekä sisä- ja ulkolämpötila 300 s. Vaihteen, latauksen, ilmastoinnin, lämmityksen ja sulatuksen tilat 1 s.',
+  inspectExtras:
+    'Havaintoja voi tulla harvemmin, jos arvo ei muutu. Matkustamon ja moduulien lämpötiloissa muutosraja on 0,5 °C. Vaihteen ja lataustilan muutokset voivat tuoda ylimääräisiä energia- ja varaustietoja, vaihteen muutos myös matkamittarin lukeman. Aiemmilla ajoilla asetukset voivat poiketa näistä.',
   inspectSampling:
     '± kertoo, kuinka kaukaa valitusta hetkestä havainto haetaan. Nopeuskäyrä katkeaa yli 15 sekunnin, varaus ja energia yli 90 sekunnin ja moduulien lämpötilat yli 4 minuutin väleissä. Matkustamon ja ulkoilman lämpötilat näkyvät pisteinä.',
   inspectEarlier: 'Energian lähtölukema edeltää ajoa. Arvio voi sisältää kulutusta ennen lähtöä.',

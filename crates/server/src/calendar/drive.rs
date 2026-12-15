@@ -67,8 +67,29 @@ pub struct DriveView {
     /// Stored miles converted to kilometres.
     pub odometer_km: DrivePair,
     pub energy_kwh: DrivePair,
+    /// Elapsed time between the confirmed gear transitions, including fractional seconds.
+    pub duration_seconds: f64,
+    #[schema(required = true)]
+    pub distance_km: Option<f64>,
+    /// Energy used is positive when the stored battery estimate falls.
+    #[schema(required = true)]
+    pub energy_used_kwh: Option<f64>,
+    #[schema(required = true)]
+    pub soc_change_points: Option<f64>,
     #[schema(required = true)]
     pub wh_per_km: Option<f64>,
+    #[schema(required = true)]
+    pub mean_speed_kmh: Option<f64>,
+    #[schema(required = true)]
+    pub peak_speed_kmh: Option<f64>,
+    #[schema(required = true)]
+    pub mean_outside_c: Option<f64>,
+    pub includes_pre_departure: bool,
+    pub before_cabin_c: DrivePair,
+    pub before_energy_kwh: DrivePair,
+    /// Last minus first, null without two usable pre-departure readings.
+    #[schema(required = true)]
+    pub before_energy_change_kwh: Option<f64>,
     /// First observed active states in [from, start). Null means no evidence.
     #[schema(required = true)]
     pub heater_at: Option<Instant>,
@@ -157,10 +178,14 @@ pub(crate) fn view(
 ) -> Result<DriveView, SourceError> {
     let losses = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
     let build = || -> Result<DriveView, MapError> {
-        let wh_per_km = detail.wh_per_km();
-        if wh_per_km.is_some_and(|v| !v.is_finite()) {
-            return Err(MapError);
-        }
+        let summary = detail.summary(window);
+        let finite = |value: Option<f64>| {
+            if value.is_some_and(|v| !v.is_finite()) {
+                Err(MapError)
+            } else {
+                Ok(value)
+            }
+        };
         Ok(DriveView {
             from: instant(window.from)?,
             start: instant(window.start)?,
@@ -173,7 +198,18 @@ pub(crate) fn view(
                 telemetry_web_domain::consumption::MILE_IN_KM,
             )?,
             energy_kwh: pair(detail.energy, 1.0)?,
-            wh_per_km,
+            duration_seconds: summary.duration.as_secs_f64(),
+            distance_km: finite(summary.distance_km)?,
+            energy_used_kwh: finite(summary.energy_used_kwh)?,
+            soc_change_points: finite(summary.soc_change_points)?,
+            wh_per_km: finite(detail.wh_per_km())?,
+            mean_speed_kmh: finite(summary.mean_speed_kmh)?,
+            peak_speed_kmh: finite(summary.peak_speed_kmh)?,
+            mean_outside_c: finite(summary.mean_outside_c)?,
+            includes_pre_departure: summary.includes_pre_departure,
+            before_cabin_c: pair(summary.before_cabin, 1.0)?,
+            before_energy_kwh: pair(summary.before_energy, 1.0)?,
+            before_energy_change_kwh: finite(summary.before_energy.change())?,
             heater_at: detail.heater_at.map(instant).transpose()?,
             defrost_at: detail.defrost_at.map(instant).transpose()?,
             hvac_at: detail.hvac_at.map(instant).transpose()?,

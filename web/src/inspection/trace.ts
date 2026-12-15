@@ -1,4 +1,4 @@
-import type { DrivePair, DrivePoint, DriveSignals, Gaps } from 'telemetry-web-api-client';
+import type { DrivePoint, DriveSignals, Gaps } from 'telemetry-web-api-client';
 import { linearScale, nearestIndex } from '../chart/geometry.js';
 import { fi } from '../i18n/fi.js';
 
@@ -13,19 +13,6 @@ export const channels = {
 } satisfies Record<keyof DriveSignals, { label: string; unit: string; near: number; join: number }>;
 
 export type Field = keyof typeof channels;
-
-export function delta(pair: DrivePair): number | null {
-  return pair.start === null || pair.end === null ? null : pair.end.value - pair.start.value;
-}
-
-export function valid(points: readonly DrivePoint[]) {
-  return points.filter((p): p is { at: string; value: number } => p.value !== null);
-}
-
-export function span(points: readonly DrivePoint[]): DrivePair {
-  const usable = valid(points);
-  return { start: usable[0] ?? null, end: usable.length > 1 ? (usable.at(-1) ?? null) : null };
-}
 
 function crosses(gaps: Gaps, a: number, b: number) {
   return (
@@ -44,7 +31,7 @@ export function nearby(rows: readonly DrivePoint[], t: number, field: Field, gap
 }
 
 export function trace(rows: readonly DrivePoint[], field: Field, gaps: Gaps, from: number, to: number) {
-  const values = valid(rows).map((p) => p.value);
+  const values = rows.map((p) => p.value).filter((value) => value !== null);
   const x = linearScale([from, to], [0, 1000]).at;
   if (values.length === 0) return null;
   const min = Math.min(...values);
