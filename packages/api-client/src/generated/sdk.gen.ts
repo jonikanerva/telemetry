@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveQuery, zGetDriveResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -74,6 +74,20 @@ export const getConsumption = <ThrowOnError extends boolean = false>(options: Op
     }).parseAsync(data),
     responseTransformer: async (data) => await zGetConsumptionResponse.parseAsync(data),
     url: '/api/v1/consumption',
+    ...options
+});
+
+/**
+ * Inspect a completed journal drive. Requires an owner session.
+ */
+export const getDrive = <ThrowOnError extends boolean = false>(options: Options<GetDriveData, ThrowOnError>): RequestResult<GetDriveResponses, GetDriveErrors, ThrowOnError> => (options.client ?? client).get<GetDriveResponses, GetDriveErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetDriveQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetDriveResponse.parseAsync(data),
+    url: '/api/v1/drive',
     ...options
 });
 

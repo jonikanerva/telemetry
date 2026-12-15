@@ -129,7 +129,7 @@ export function rangePoints(series: Series): Point[] {
 }
 
 /** The index of the point nearest to an instant, or -1 for no point. */
-export function nearestIndex(points: readonly Point[], atMs: number): number {
+export function nearestIndex(points: readonly Pick<Point, 'at'>[], atMs: number): number {
   if (points.length === 0) {
     return -1;
   }

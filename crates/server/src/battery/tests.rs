@@ -47,6 +47,14 @@ impl crate::calendar::CalendarSource for Unreachable {
         Box::pin(async { Err(SourceError::Internal("unreachable")) })
     }
 
+    fn drive<'a>(
+        &'a self,
+        _: &'a crate::calendar::drive::DriveQuery,
+        _: Option<&'a str>,
+    ) -> crate::calendar::drive::DriveFuture<'a> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+
     fn calendar<'a>(
         &'a self,
         _: &'a crate::calendar::Request,

@@ -228,6 +228,48 @@ impl crate::calendar::CalendarSource for FakeSource {
         })
     }
 
+    fn drive<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        scenario: Option<&'a str>,
+    ) -> crate::calendar::drive::DriveFuture<'a> {
+        Box::pin(async move {
+            use telemetry_web_domain::{
+                battery::{ContractViolation, gaps::events_between},
+                inspection,
+            };
+            let scenario = self.scenario(scenario).await?;
+            let span = query.bounds(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let id = match facts.vehicles {
+                VehicleCount::One(id) => id,
+                VehicleCount::None => return Err(SourceError::InvalidRequest),
+                VehicleCount::Many => {
+                    return Err(SourceError::Contract(ContractViolation::SecondVehicle));
+                }
+            };
+            let (gears, charges) = state_readings(&scenario, id, span);
+            let window =
+                inspection::Window::select(query.start.timestamp(), query.end.timestamp(), &gears)
+                    .ok_or(SourceError::InvalidRequest)?;
+            let rows: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| s.vehicle_id == id)
+                .map(|s| (s.field, signal_row(s)))
+                .collect();
+            let mut detail = inspection::derive(window, &rows);
+            detail.truncated |= charges.truncated;
+            let events = events_between(span.0, span.1, &facts.events);
+            crate::calendar::drive::view(
+                window,
+                &detail,
+                window.charging(&charges, &gears),
+                &events,
+            )
+        })
+    }
+
     fn calendar<'a>(
         &'a self,
         request: &'a crate::calendar::Request,

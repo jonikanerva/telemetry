@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT f.field AS \"field!\", s.created_at AS \"at!: jiff_sqlx::Timestamp\",\n               s.received_at AS \"receipt!: jiff_sqlx::Timestamp\",\n               s.value_type AS \"value_type!\", s.int_value, s.float_value,\n               left(s.text_value, 33) AS \"text_value\", s.bool_value\n        FROM unnest($2::integer[]) AS f (field)\n        CROSS JOIN LATERAL (\n            SELECT created_at, received_at, value_type, int_value, float_value, text_value, bool_value\n            FROM vehicle_signal\n            WHERE vehicle_id = $1 AND field = f.field AND created_at >= $3 AND created_at < $4\n            ORDER BY created_at LIMIT $5\n        ) AS s\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "field!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "receipt!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "value_type!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "value_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "int_value",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "int_value"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "float_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "float_value"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text_value",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bool_value",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "vehicle_signal",
+            "name": "bool_value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int2",
+        "Int4Array",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "e2b387d5b5892b4ae0267f6e5dd234f6c29859d0fb09768544ca2f54fb248cd2"
+}

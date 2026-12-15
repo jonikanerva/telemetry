@@ -274,9 +274,33 @@ export const zDrive = z.object({
     start: zInstant
 });
 
+export const zDrivePoint = z.object({
+    at: zInstant,
+    value: z.number().nullable()
+});
+
+/**
+ * Individual observations in vehicle time, oldest first. Speed is only
+ * available during the drive. Temperatures outside and on modules assume °C.
+ */
+export const zDriveSignals = z.object({
+    energy_kwh: z.array(zDrivePoint),
+    inside_c: z.array(zDrivePoint),
+    module_max_c: z.array(zDrivePoint),
+    module_min_c: z.array(zDrivePoint),
+    outside_c: z.array(zDrivePoint),
+    soc_percent: z.array(zDrivePoint),
+    speed_kmh: z.array(zDrivePoint)
+});
+
 export const zEventReading = z.object({
     at: zInstant,
     value: z.number()
+});
+
+export const zDrivePair = z.object({
+    end: zEventReading.nullable(),
+    start: zEventReading.nullable()
 });
 
 export const zEnergyEvent = z.object({
@@ -343,6 +367,24 @@ export const zGap = z.object({
 export const zGaps = z.object({
     items: z.array(zGap),
     truncated: z.boolean()
+});
+
+export const zDriveView = z.object({
+    before: zDriveSignals,
+    charging_observed: z.boolean(),
+    defrost_at: zInstant.nullable(),
+    during: zDriveSignals,
+    end: zInstant,
+    energy_kwh: zDrivePair,
+    from: zInstant,
+    gaps: zGaps,
+    heater_at: zInstant.nullable(),
+    hvac_at: zInstant.nullable(),
+    odometer_km: zDrivePair,
+    soc_percent: zDrivePair,
+    start: zInstant,
+    truncated: z.boolean(),
+    wh_per_km: z.number().nullable()
 });
 
 /**
@@ -823,6 +865,16 @@ export const zGetConsumptionQuery = z.object({
  * The drives of the range.
  */
 export const zGetConsumptionResponse = zConsumptionView;
+
+export const zGetDriveQuery = z.object({
+    start: zInstant,
+    end: zInstant
+});
+
+/**
+ * Observations for one drive and up to 30 minutes before departure.
+ */
+export const zGetDriveResponse = zDriveView;
 
 /**
  * The session ended. The response removes the session cookie.

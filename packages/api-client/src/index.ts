@@ -30,6 +30,7 @@ import type { Client } from './generated/client/index.js';
 import {
   getBattery as generatedGetBattery,
   getCalendar as generatedGetCalendar,
+  getDrive as generatedGetDrive,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
@@ -75,6 +76,11 @@ import type {
   GapKind,
   Gaps,
   GetCalendarData,
+  GetDriveData,
+  DriveView,
+  DrivePoint,
+  DriveSignals,
+  DrivePair,
   Health,
   Point,
   ProblemCode,
@@ -92,6 +98,7 @@ import {
   zBatteryView,
   zCalendarView,
   zConsumptionView,
+  zDriveView,
   zGetCalendarQuery,
   zHealth,
   zProblem,
@@ -100,6 +107,10 @@ import {
 } from './generated/zod.gen.js';
 
 export type {
+  DrivePoint,
+  DriveSignals,
+  DrivePair,
+  DriveView,
   BatteryCharts,
   BatteryRange,
   BatteryStatus,
@@ -219,6 +230,8 @@ export type ApiClient = {
   readonly logout: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
+  /** One completed drive. Requires a browser session. */
+  readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
   readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
   /** GET /api/v1/battery?range=<range>: the battery view of one range. */
@@ -246,6 +259,7 @@ const healthBody: Success<Health> = { kind: 'json', schema: zHealth };
 const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
+const driveBody: Success<DriveView> = { kind: 'json', schema: zDriveView };
 const calendarBody: Success<CalendarView> = { kind: 'json', schema: zCalendarView };
 const consumptionBody: Success<ConsumptionView> = { kind: 'json', schema: zConsumptionView };
 const noContent: Success<undefined> = { kind: 'no_content', value: undefined };
@@ -339,6 +353,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
       ),
+    getDrive: async (query, request = {}) =>
+      run(request.signal, driveBody, async (signal) => generatedGetDrive({ client, signal, query })),
     getCalendar: async (query, request = {}) => {
       // The SDK rejects malformed dates before fetch. Give that local
       // failure the same non-retryable classification as the server.

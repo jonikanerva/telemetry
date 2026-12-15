@@ -212,6 +212,23 @@ names the variable and the reason, never the value.
 To change the password, repeat the steps. To end every session without a
 password change, redeploy or restart the service.
 
+## Inspect a drive
+
+Open a completed drive in the dashboard journal and select **Tutki ajoa**.
+The speed, usable charge, energy, and temperature charts use one cursor.
+Each value shows its own observation time. The pre-departure view covers
+up to 30 minutes, starting no earlier than the previous drive's return
+to Park. Active heater and defrost reports show activity only. The energy
+change covers the whole battery.
+
+`GET /api/v1/drive` requires a browser session. Pass the journal's complete
+UTC `start` and `end` instants, including fractions. The server verifies
+both gear boundaries, accepts up to 720 hours per drive, and reads up to
+20,000 observations per field plus one to detect a cut. A cut field cannot
+supply an estimate for the whole drive. The journal's one-hour lookback
+still applies to boundary values. The response has no location fields.
+The agent token cannot read this route.
+
 ## Agent token
 
 The owner's agent reads the API with a token instead of the password

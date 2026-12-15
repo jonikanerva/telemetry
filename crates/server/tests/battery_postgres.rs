@@ -2703,3 +2703,73 @@ async fn since_charge_rebuilds_the_session_and_pairs_at_the_exclusive_end() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn drive_detail_confirms_the_gear_pair_and_reads_only_its_observations() {
+    use telemetry_web_server::calendar::{drive::DriveQuery, postgres::read_drive};
+    let start = "2026-11-24T18:00:00.123456Z";
+    let end = "2026-11-24T18:10:00Z";
+    let pre = "2026-11-24T17:59:00Z";
+    let prev_end = "2026-11-24T17:52:00Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(10, "2026-11-24T16:00:00Z", 9, 5.0),
+            row(10, prev_end, 9, 2.0),
+            row(10, start, 9, 3.0),
+            row(10, "2026-11-24T18:00:02Z", 9, 5.0),
+            row(10, end, 9, 2.0),
+            row(179, "2026-11-24T17:54:00Z", 32, 4.0),
+            row(179, "2026-11-24T17:55:00Z", 32, 5.0),
+            row(85, "2026-11-24T17:51:59Z", 5, 15.0),
+            row(85, pre, 5, 20.0),
+            row(55, pre, 6, 1.0),
+            row(187, pre, 6, 1.0),
+            row(201, pre, 38, 3.0),
+            row(158, pre, 5, 55.0),
+            row(158, end, 5, 53.0),
+            row(5, start, 5, 400.0),
+            row(5, end, 5, 410.0),
+            row(4, pre, 5, 50.0),
+            row(4, start, 1, 25.0),
+            row(4, end, 5, 0.0),
+            row(4, "2026-11-24T18:10:00.000001Z", 5, 10.0),
+            row(8, start, 10, 0.0),
+            row(8, end, 5, 60.0),
+            row(86, end, 5, -2.5),
+            row(29, end, 5, 13.0),
+            row(31, end, 5, 10.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let mut query = DriveQuery {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        };
+        let view = read_drive(&mut conn, &query, at(NOW)).await.unwrap();
+        assert_eq!(view.from.timestamp(), at(prev_end));
+        assert_eq!(view.before.inside_c.len(), 1);
+        assert_eq!(view.before.speed_kmh.len(), 0);
+        assert_eq!(view.during.speed_kmh.len(), 2);
+        assert_eq!(view.during.speed_kmh[0].value, Some(25.0 * 1.609_344));
+        assert_eq!(view.during.speed_kmh[1].value, Some(0.0));
+        assert_eq!(view.during.module_min_c[0].value, Some(10.0));
+        assert_eq!(view.during.module_max_c[0].value, Some(13.0));
+        assert_eq!(view.during.soc_percent[0].value, None);
+        assert_eq!(view.during.outside_c[0].value, Some(-2.5));
+        assert!(view.soc_percent.start.is_none());
+        assert_eq!(view.energy_kwh.start.unwrap().at.timestamp(), at(pre));
+        assert!((view.wh_per_km.unwrap() - 2000.0 / 16.093_44).abs() < 1e-8);
+        assert!(view.charging_observed);
+        for t in [view.heater_at, view.defrost_at, view.hvac_at] {
+            assert_eq!(t.unwrap().timestamp(), at(pre));
+        }
+        query.start = "2026-11-24T18:00:02Z".parse().unwrap();
+        assert!(matches!(
+            read_drive(&mut conn, &query, at(NOW)).await,
+            Err(SourceError::InvalidRequest)
+        ));
+    })
+    .await;
+}

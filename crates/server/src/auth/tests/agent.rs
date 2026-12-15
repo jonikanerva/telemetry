@@ -83,6 +83,29 @@ impl crate::calendar::CalendarSource for Counting {
         })
     }
 
+    fn drive<'a>(
+        &'a self,
+        query: &'a crate::calendar::drive::DriveQuery,
+        _: Option<&'a str>,
+    ) -> crate::calendar::drive::DriveFuture<'a> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            use telemetry_web_domain::inspection::{Detail, Window};
+            let (from, _) = query.bounds("2026-03-30T12:00:00Z".parse().unwrap())?;
+            let window = Window {
+                from: from + jiff::SignedDuration::from_secs(1800),
+                start: query.start.timestamp(),
+                end: query.end.timestamp(),
+            };
+            crate::calendar::drive::view(
+                window,
+                &Detail::default(),
+                false,
+                &telemetry_web_domain::battery::EventSnapshot::default(),
+            )
+        })
+    }
+
     fn calendar<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -729,5 +752,42 @@ async fn since_charge_is_session_only_and_uses_the_helsinki_cut() {
             .await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST);
         assert_eq!(reply.body["code"], "invalid_request");
+    }
+}
+
+#[tokio::test]
+async fn drive_details_are_session_only_and_require_both_utc_bounds() {
+    let app = App::with_token();
+    let uri = "/api/v1/drive?start=2026-03-29T11:00:00.123456Z&end=2026-03-29T11:03:00Z";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.body["start"], "2026-03-29T11:00:00.123456Z");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/DriveView"}),
+    );
+    for query in [
+        "start=2026-03-29T11:00:00Z",
+        "start=2026-03-29&end=2026-03-30",
+        "start=2026-03-29T11:00:00Z&end=2026-03-29T11:00:00Z",
+        "start=2026-03-29T11:00:00Z&end=2026-03-31T12:00:00Z",
+        "start=2026-01-01T11:00:00Z&end=2026-03-29T12:00:00Z",
+    ] {
+        let path = format!("/api/v1/drive?{query}");
+        let reply = app
+            .send(request("GET", &path, &[("cookie", &cookie)]))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
     }
 }

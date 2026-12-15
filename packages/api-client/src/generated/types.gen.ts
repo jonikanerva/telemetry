@@ -595,10 +595,61 @@ export type Drive = {
     start: Instant;
 };
 
+export type DrivePair = {
+    end: EventReading | null;
+    start: EventReading | null;
+};
+
+export type DrivePoint = {
+    at: Instant;
+    /**
+     * Null marks an invalid or unusable observation.
+     */
+    value: number | null;
+};
+
+/**
+ * Individual observations in vehicle time, oldest first. Speed is only
+ * available during the drive. Temperatures outside and on modules assume °C.
+ */
+export type DriveSignals = {
+    energy_kwh: Array<DrivePoint>;
+    inside_c: Array<DrivePoint>;
+    module_max_c: Array<DrivePoint>;
+    module_min_c: Array<DrivePoint>;
+    outside_c: Array<DrivePoint>;
+    soc_percent: Array<DrivePoint>;
+    speed_kmh: Array<DrivePoint>;
+};
+
 /**
  * Whether a drive has ended.
  */
 export type DriveState = 'ended' | 'in_progress';
+
+export type DriveView = {
+    before: DriveSignals;
+    charging_observed: boolean;
+    defrost_at: Instant | null;
+    during: DriveSignals;
+    end: Instant;
+    energy_kwh: DrivePair;
+    /**
+     * Start of the pre-departure observations. The drive starts at `start`.
+     */
+    from: Instant;
+    gaps: Gaps;
+    heater_at: Instant | null;
+    hvac_at: Instant | null;
+    /**
+     * Stored miles converted to kilometres.
+     */
+    odometer_km: DrivePair;
+    soc_percent: DrivePair;
+    start: Instant;
+    truncated: boolean;
+    wh_per_km: number | null;
+};
 
 export type EnergyEvent = {
     before_departure: boolean;
@@ -1416,6 +1467,56 @@ export type GetConsumptionResponses = {
 };
 
 export type GetConsumptionResponse = GetConsumptionResponses[keyof GetConsumptionResponses];
+
+export type GetDriveData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Whole drive start as returned by the journal, UTC.
+         */
+        start: Instant;
+        /**
+         * Whole drive end, inclusive. The server verifies both gear changes.
+         */
+        end: Instant;
+    };
+    url: '/api/v1/drive';
+};
+
+export type GetDriveErrors = {
+    /**
+     * Invalid bounds or no matching completed drive.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetDriveError = GetDriveErrors[keyof GetDriveErrors];
+
+export type GetDriveResponses = {
+    /**
+     * Observations for one drive and up to 30 minutes before departure.
+     */
+    200: DriveView;
+};
+
+export type GetDriveResponse = GetDriveResponses[keyof GetDriveResponses];
 
 export type LogoutData = {
     body?: never;
