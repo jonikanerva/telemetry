@@ -2,6 +2,12 @@
 
 import * as z from 'zod';
 
+export const zCalendarDays = z.enum([
+    '1',
+    '7',
+    '30'
+]);
+
 export const zCalendarEnd = z.enum([
     'ended',
     'in_progress',
@@ -61,6 +67,12 @@ export const zChargeSessionState = z.enum([
     'in_progress',
     'end_unknown'
 ]);
+
+export const zComparisonQuery = z.object({
+    days: zCalendarDays,
+    end: z.iso.date(),
+    starts: z.string()
+});
 
 /**
  * The totals of the ended drives of the range. `distance`,
@@ -1059,6 +1071,13 @@ export const zGetDriveQuery = z.object({
  */
 export const zGetDriveResponse = zDriveView;
 
+export const zInspectDriveBody = zDriveQuery;
+
+/**
+ * Observations for one drive and up to 30 minutes before departure.
+ */
+export const zInspectDriveResponse = zDriveView;
+
 export const zGetDriveComparisonQuery = z.object({
     end: z.iso.date(),
     days: z.enum([
@@ -1073,6 +1092,13 @@ export const zGetDriveComparisonQuery = z.object({
  * Selected drives, eligibility and distance-weighted consumption.
  */
 export const zGetDriveComparisonResponse = zDriveComparison;
+
+export const zCompareDrivesBody = zComparisonQuery;
+
+/**
+ * Selected drives, eligibility and distance-weighted consumption.
+ */
+export const zCompareDrivesResponse = zDriveComparison;
 
 export const zGetDriveRouteBody = zDriveQuery;
 

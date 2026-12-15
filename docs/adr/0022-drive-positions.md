@@ -47,9 +47,15 @@ No browser geolocation or geocoding is needed.
 
 ### Browser and network boundary
 
-`POST /api/v1/drive/route` accepts UTC boundaries in the JSON body.
-The normal session and origin checks run before the read. The response
-keeps recorded losses and null fixes. Break the line on either and on
+The dashboard sends the UTC boundaries in the JSON bodies of
+`POST /api/v1/drive` and `POST /api/v1/drive/route`. It also sends selected
+start times in the body of `POST /api/v1/drive-comparison`. This keeps
+drive identifiers out of resource timing URLs even when the owner opens
+a route from a comparison. The earlier GET operations for measurements
+and comparisons remain compatible and never return positions.
+
+The normal session and origin checks run before each POST read. The route
+response keeps recorded losses and null fixes. Break the line on either and on
 intervals longer than 30 seconds. Only a position within five seconds
 can supply the cursor. The browser has no persistent route cache.
 
