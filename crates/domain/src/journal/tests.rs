@@ -421,3 +421,45 @@ fn comparison_uses_whole_selected_drives_and_only_their_usable_distance() {
     assert!(read(&[150]).is_none());
     assert!(read(&[50, 151]).is_none());
 }
+
+#[test]
+fn parking_distinguishes_a_charger_reconnect_from_a_pause_and_an_interruption() {
+    use crate::battery::{Limited, RangeKey, Window};
+    let window = Window::ending_at(RangeKey::Day, at(5000)).unwrap();
+    let gears = gear_input(None, vec![], 10);
+    let spans = |between, gaps| {
+        let charges = charge_input(
+            None,
+            vec![
+                (at(900), Charging),
+                (at(750), between),
+                (at(700), Complete),
+                (at(100), Charging),
+            ],
+            10,
+        );
+        parking::spans(
+            window,
+            &gears,
+            &charges,
+            &Limited {
+                items: gaps,
+                truncated: false,
+            },
+        )
+        .items
+    };
+    assert_eq!(spans(Starting, vec![]), []);
+    assert_eq!(spans(Disconnected, vec![]), [(at(700), at(900))]);
+    assert_eq!(spans(Disconnected, vec![loss(805)]), []);
+    let stays = parking::observe(
+        Limited {
+            items: vec![(at(700), at(900))],
+            truncated: false,
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(stays.items[0].count, 0);
+    assert_eq!(stays.items[0].soc.change(), None);
+}

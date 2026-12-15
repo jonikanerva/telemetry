@@ -28,7 +28,7 @@ async function setScenario(page: Page, baseURL: string | undefined, name: string
 function batteryRequests(page: Page): Request[] {
   const requests: Request[] = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/v1/battery') {
+    if (new URL(request.url()).pathname === '/api/v1/battery/history') {
       requests.push(request);
     }
   });

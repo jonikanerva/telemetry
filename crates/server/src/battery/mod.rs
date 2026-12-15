@@ -27,6 +27,7 @@ pub mod dto;
 #[cfg(feature = "test-server")]
 pub mod fake;
 pub mod handler;
+pub mod history;
 pub mod map;
 pub mod postgres;
 pub mod source;

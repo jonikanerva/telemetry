@@ -21,6 +21,16 @@ use telemetry_web_domain::inspection;
 use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
+    fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, super::charging::Rows> {
+        Box::pin(self.read_at(async move |now| {
+            let period = request.period(now)?;
+            let mut conn = self.connect().await?;
+            let result = super::charging::read(&mut conn, &period).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a Request,
@@ -237,6 +247,25 @@ pub async fn read_drive(
     let window = inspection::Window::select(start, query.end.timestamp(), &gears)
         .ok_or(SourceError::InvalidRequest)?;
     let events = read_events(&mut tx, from, to).await?;
+    let mut detail = read_history(&mut tx, vehicle_id, &inspection::FIELDS, from, to, |rows| {
+        inspection::derive(window, rows)
+    })
+    .await?;
+    commit(tx).await?;
+    detail.truncated |= charges.truncated;
+    drive::view(window, &detail, window.charging(&charges, &gears), &events)
+}
+
+// Keep borrowed text inside the bounded read. Both inspections use the
+// same per-field row limit and SQLx statement.
+pub(super) async fn read_history<T>(
+    conn: &mut PgConnection,
+    vehicle_id: i16,
+    fields: &[i32],
+    from: jiff::Timestamp,
+    to: jiff::Timestamp,
+    derive: impl FnOnce(&[(i32, SignalRow<'_>)]) -> T,
+) -> Result<T, SourceError> {
     let rows = sqlx::query!(
         r#"
         SELECT f.field AS "field!", s.created_at AS "at!: jiff_sqlx::Timestamp",
@@ -252,15 +281,14 @@ pub async fn read_drive(
         ) AS s
         "#,
         vehicle_id,
-        &inspection::FIELDS,
+        fields,
         from.to_sqlx() as _,
         to.to_sqlx() as _,
         i64::try_from(MAX_HISTORY + 1).map_err(|_| SourceError::Internal("history_limit"))?,
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(conn)
     .await
     .map_err(|error| statement(&error))?;
-    commit(tx).await?;
     let samples: Vec<_> = rows
         .iter()
         .map(|row| {
@@ -282,7 +310,5 @@ pub async fn read_drive(
             )
         })
         .collect();
-    let mut detail = inspection::derive(window, &samples);
-    detail.truncated |= charges.truncated;
-    drive::view(window, &detail, window.charging(&charges, &gears), &events)
+    Ok(derive(&samples))
 }

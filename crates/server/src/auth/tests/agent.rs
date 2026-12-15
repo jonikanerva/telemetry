@@ -53,6 +53,21 @@ struct Counting {
 }
 
 impl BatterySource for Counting {
+    fn history<'a>(
+        &'a self,
+        request: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, crate::battery::history::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let report = crate::battery::tests::one_vehicle_snapshot(request.key);
+        Box::pin(async move {
+            Ok(crate::battery::history::Rows {
+                report,
+                extra: crate::battery::history::ExtraSeries::default(),
+                parking: telemetry_web_domain::battery::Limited::default(),
+            })
+        })
+    }
+
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let snapshot = crate::battery::tests::one_vehicle_snapshot(request.key);
@@ -69,6 +84,20 @@ impl ConsumptionSource for Counting {
 }
 
 impl crate::calendar::CalendarSource for Counting {
+    fn charging<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::charging::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let period = request.period("2026-03-30T12:00:00Z".parse().unwrap())?;
+            crate::calendar::charging::Rows::empty(
+                &period,
+                telemetry_web_domain::battery::VehicleCount::None,
+            )
+        })
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -816,4 +845,83 @@ async fn comparison_requires_a_session_and_only_accepts_journal_drives() {
         assert_eq!(reply.body["code"], "invalid_request");
     }
     assert_eq!(app.calls(), 1);
+}
+
+#[tokio::test]
+async fn battery_history_needs_a_session_and_the_agent_report_does_not_change() {
+    let app = App::with_token();
+    let uri = "/api/v1/battery/history?range=7d";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/BatteryHistory"}),
+    );
+    let old = app
+        .send(request(
+            "GET",
+            "/api/v1/battery?range=7d",
+            &[("authorization", &token)],
+        ))
+        .await;
+    assert_eq!(old.body, reply.body["report"]);
+    assert_eq!(old.body["charts"].as_object().unwrap().len(), 2);
+    assert!(old.body.get("parking").is_none());
+    let bad = app
+        .send(request(
+            "GET",
+            "/api/v1/battery/history?range=2d",
+            &[("cookie", &cookie)],
+        ))
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad.body["code"], "invalid_request");
+}
+
+#[tokio::test]
+async fn charge_history_and_comparison_require_an_owner_session() {
+    let app = App::with_token();
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    let uri = "/api/v1/charges?end=2026-03-29&days=7&first=2026-03-28T11:00:00Z&second=2026-03-29T11:00:00Z";
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.body["sessions"], json!([]));
+    assert!(reply.body["comparison"].is_null());
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/ChargesView"}),
+    );
+    for query in [
+        "end=2026-03-29&days=31",
+        "end=2026-03-31&days=1",
+        "end=2026-03-29&days=1&first=2026-03-29T11:00:00Z",
+        "end=2026-03-29&days=1&location=true",
+    ] {
+        let path = format!("/api/v1/charges?{query}");
+        let reply = app
+            .send(request("GET", &path, &[("cookie", &cookie)]))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+    }
 }

@@ -21,7 +21,7 @@ import { CarPanel, Totals } from './Summary.js';
 import { hasHistory, overviewState, refreshStatus } from './view-state.js';
 
 type SelectionProps = { readonly current: Selection; readonly today: string };
-const dayCounts = { 1: '1', 7: '7', 30: '30' } as const;
+export const dayCounts = { 1: '1', 7: '7', 30: '30' } as const;
 
 export function OverviewPage({ current, today }: SelectionProps) {
   const { end, days } = current;
@@ -37,31 +37,14 @@ export function OverviewPage({ current, today }: SelectionProps) {
           <h1 id="overview-title">{fi.overview}</h1>
           <p role="status">{refreshStatus(state, query.isFetching)}</p>
         </div>
-        <div className="report-controls">
-          <nav className="range-selector" aria-label={fi.rangeLabel}>
-            <ul>
-              {([1, 7, 30] as const).map((count) => (
-                <li key={count}>
-                  <Link to="/" search={{ ...current, days: count }} className="range-link">
-                    {fi.calendarDays[count]}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <DateSelector current={current} today={today} />
-          <button
-            type="button"
-            className="refresh"
-            aria-label={fi.refresh}
-            aria-disabled={query.isFetching || undefined}
-            onClick={() => {
-              if (!query.isFetching) void query.refetch();
-            }}
-          >
-            <Icon name="refresh" />
-          </button>
-        </div>
+        <PeriodControls
+          current={current}
+          today={today}
+          fetching={query.isFetching}
+          refresh={() => {
+            void query.refetch();
+          }}
+        />
       </div>
       {state.kind === 'loading' ? <div className="chart-placeholder overview-placeholder" aria-hidden="true" /> : null}
       {state.kind === 'unavailable' || state.kind === 'stale_usable' ? (
@@ -72,6 +55,41 @@ export function OverviewPage({ current, today }: SelectionProps) {
       ) : null}
       {'view' in state ? <OverviewData view={state.view} current={current} /> : null}
     </section>
+  );
+}
+
+export function PeriodControls({
+  current,
+  today,
+  fetching,
+  refresh,
+}: SelectionProps & { readonly fetching: boolean; readonly refresh: () => void }) {
+  return (
+    <div className="report-controls">
+      <nav className="range-selector" aria-label={fi.rangeLabel}>
+        <ul>
+          {([1, 7, 30] as const).map((count) => (
+            <li key={count}>
+              <Link to="/" search={{ ...current, days: count }} className="range-link">
+                {fi.calendarDays[count]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <DateSelector current={current} today={today} />
+      <button
+        type="button"
+        className="refresh"
+        aria-label={fi.refresh}
+        aria-disabled={fetching || undefined}
+        onClick={() => {
+          if (!fetching) refresh();
+        }}
+      >
+        <Icon name="refresh" />
+      </button>
+    </div>
   );
 }
 
@@ -142,11 +160,18 @@ function OverviewData({ view, current }: { readonly view: CalendarView; readonly
         {last?.partial === false && soc !== null && soc.value !== null ? (
           <span>{fi.historicSoc(formatNumber(soc.value), formatDateTime(Date.parse(soc.created_at)))}</span>
         ) : null}
-        <Link className="energy-link" to="/" search={{ ...current, view: 'energy' }}>
-          <Icon name="charge" />
-          {fi.sinceCharge}
-          <Icon name="next" />
-        </Link>
+        <div className="overview-links">
+          <Link className="energy-link" to="/" search={{ ...current, view: 'charges' }}>
+            <Icon name="charge" />
+            {fi.journalKinds.charge}
+            <Icon name="next" />
+          </Link>
+          <Link className="energy-link" to="/" search={{ ...current, view: 'energy' }}>
+            <Icon name="charge" />
+            {fi.sinceCharge}
+            <Icon name="next" />
+          </Link>
+        </div>
       </div>
       {cut ? <p className="losses">{fi.calendarTruncated}</p> : null}
       {view.gaps.items.length > 0 ? <p className="losses">{fi.calendarLoss(view.gaps.items.length)}</p> : null}

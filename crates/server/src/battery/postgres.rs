@@ -37,12 +37,12 @@ use telemetry_web_domain::battery::gaps::{
     EventSnapshot, Limited, MAX_GAPS, MAX_RESTARTS, loss_order,
 };
 use telemetry_web_domain::battery::{
-    ConnectivityRow, ContractViolation, EventKind, EventRow, ExcludedCounts, Field, PerField,
-    Point, RowTimes, Sample, SeriesPair, SeriesSnapshot, Snapshot, TileSnapshot, VehicleCount,
-    Window,
+    ConnectivityRow, ContractViolation, EventKind, EventRow, Field, PerField, Point, RowTimes,
+    Sample, SeriesPair, SeriesSnapshot, Snapshot, TileSnapshot, VehicleCount, Window,
 };
 use tokio::sync::Semaphore;
 
+use super::history::{ExtraSeries, MODULE_MAX, MODULE_MIN, Rows};
 use super::source::{BatterySource, SnapshotFuture, SourceError, SourceRequest};
 
 /// The largest number of reads at the same time. The role has CONNECTION
@@ -227,6 +227,15 @@ pub(crate) async fn close(conn: PgConnection, read_ok: bool) {
 }
 
 impl BatterySource for PostgresSource {
+    fn history<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a, Rows> {
+        Box::pin(self.read_with(request, async |window| {
+            let mut conn = self.connect().await?;
+            let result = read_history(&mut conn, window).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a> {
         Box::pin(self.read(request))
     }
@@ -343,10 +352,20 @@ pub async fn read_snapshot_with(
         .await
         .map_err(|error| statement(&error))?;
 
-    let (vehicles, connectivity) = read_header(&mut tx, window.to()).await?;
+    let report = read_report(&mut tx, window, after_first, None).await?;
+    commit(tx).await?;
+    Ok(report)
+}
+
+async fn read_report(
+    conn: &mut PgConnection,
+    window: Window,
+    after_first: impl AsyncFnOnce(),
+    mut extra: Option<&mut ExtraSeries>,
+) -> Result<Snapshot, SourceError> {
+    let (vehicles, connectivity) = read_header(conn, window.to()).await?;
     after_first().await;
     let VehicleCount::One(vehicle_id) = vehicles else {
-        commit(tx).await?;
         return Ok(Snapshot {
             window,
             vehicles,
@@ -357,10 +376,10 @@ pub async fn read_snapshot_with(
         });
     };
 
-    let (tiles, mut series) = read_tiles(&mut tx, vehicle_id, window).await?;
-    read_buckets(&mut tx, vehicle_id, window, &mut series).await?;
-    let events = read_events(&mut tx, window.from(), window.to()).await?;
-    commit(tx).await?;
+    let (tiles, mut series) =
+        read_tiles_with(conn, vehicle_id, window, extra.as_deref_mut()).await?;
+    read_buckets(conn, vehicle_id, window, &mut series, extra).await?;
+    let events = read_events(conn, window.from(), window.to()).await?;
     Ok(Snapshot {
         window,
         vehicles,
@@ -368,6 +387,30 @@ pub async fn read_snapshot_with(
         series,
         events,
         connectivity,
+    })
+}
+
+/// The full rolling battery report for a browser session.
+///
+/// # Errors
+/// Returns the classified database error or a stored data violation.
+pub async fn read_history(conn: &mut PgConnection, window: Window) -> Result<Rows, SourceError> {
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|e| statement(&e))?;
+    let mut extra = ExtraSeries::default();
+    let report = read_report(&mut tx, window, async || {}, Some(&mut extra)).await?;
+    let parking = if let VehicleCount::One(id) = report.vehicles {
+        super::history::read_parking(&mut tx, id, &report).await?
+    } else {
+        Limited::default()
+    };
+    commit(tx).await?;
+    Ok(Rows {
+        report,
+        extra,
+        parking,
     })
 }
 
@@ -422,16 +465,28 @@ pub(crate) async fn commit(tx: sqlx::Transaction<'_, sqlx::Postgres>) -> Result<
     tx.commit().await.map_err(|error| statement(&error))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one checked query with four lookups; the SQL text is most of the lines"
-)]
 pub(crate) async fn read_tiles(
     conn: &mut PgConnection,
     vehicle_id: i16,
     window: Window,
 ) -> Result<(PerField<TileSnapshot>, SeriesPair<SeriesSnapshot>), SourceError> {
-    let fields: Vec<i32> = Field::ALL.iter().map(|field| field.number()).collect();
+    read_tiles_with(conn, vehicle_id, window, None).await
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one checked query with four lookups; the SQL text is most of the lines"
+)]
+async fn read_tiles_with(
+    conn: &mut PgConnection,
+    vehicle_id: i16,
+    window: Window,
+    mut extra: Option<&mut ExtraSeries>,
+) -> Result<(PerField<TileSnapshot>, SeriesPair<SeriesSnapshot>), SourceError> {
+    let mut fields: Vec<i32> = Field::ALL.iter().map(|field| field.number()).collect();
+    if extra.is_some() {
+        fields.extend([MODULE_MIN, MODULE_MAX]);
+    }
     let from = window.from().to_sqlx();
     let to = window.to().to_sqlx();
     // The usable value of a row (`telemetry_web_domain::battery::value::extract`).
@@ -510,9 +565,6 @@ pub(crate) async fn read_tiles(
     let mut tiles = PerField::<TileSnapshot>::default();
     let mut series = SeriesPair::<SeriesSnapshot>::default();
     for row in rows {
-        let Some(field) = Field::from_number(row.field) else {
-            return Err(SourceError::Internal("unexpected_field"));
-        };
         let latest_row = match (row.latest_created_at, row.latest_received_at) {
             (Some(created_at), Some(received_at)) => Some(RowTimes {
                 created_at: ts(created_at),
@@ -520,14 +572,27 @@ pub(crate) async fn read_tiles(
             }),
             _ => None,
         };
-        *tiles.get_mut(field) = TileSnapshot {
-            latest_row,
-            latest_usable: sample(row.usable_at, row.usable_value),
-        };
-        let target = match field {
-            Field::Soc => &mut series.soc,
-            Field::NominalFullPackEnergy => &mut series.nominal_full_pack_energy,
-            Field::EnergyRemaining | Field::OutsideTemp => continue,
+        let field = Field::from_number(row.field);
+        if let Some(field) = field {
+            *tiles.get_mut(field) = TileSnapshot {
+                latest_row,
+                latest_usable: sample(row.usable_at, row.usable_value),
+            };
+        }
+        let target = match (field, extra.as_deref_mut()) {
+            (Some(Field::Soc), _) => &mut series.soc,
+            (Some(Field::NominalFullPackEnergy), _) => &mut series.nominal_full_pack_energy,
+            (Some(Field::EnergyRemaining), Some(more)) => &mut more.energy,
+            (Some(Field::EnergyRemaining | Field::OutsideTemp), _) => continue,
+            (None, Some(more)) if matches!(row.field, MODULE_MIN | MODULE_MAX) => {
+                more.module_rows.extend(latest_row);
+                if row.field == MODULE_MIN {
+                    &mut more.cold
+                } else {
+                    &mut more.hot
+                }
+            }
+            (None, _) => return Err(SourceError::Internal("unexpected_field")),
         };
         target.carry_in = sample(row.carry_at, row.carry_value);
         target.first_in_range = sample(row.first_at, row.first_value);
@@ -540,8 +605,23 @@ async fn read_buckets(
     vehicle_id: i16,
     window: Window,
     series: &mut SeriesPair<SeriesSnapshot>,
+    extra: Option<&mut ExtraSeries>,
 ) -> Result<(), SourceError> {
-    let fields: Vec<i32> = Field::SERIES.iter().map(|field| field.number()).collect();
+    let mut targets = vec![
+        (Field::Soc.number(), &mut series.soc),
+        (
+            Field::NominalFullPackEnergy.number(),
+            &mut series.nominal_full_pack_energy,
+        ),
+    ];
+    if let Some(extra) = extra {
+        targets.extend([
+            (Field::EnergyRemaining.number(), &mut extra.energy),
+            (MODULE_MIN, &mut extra.cold),
+            (MODULE_MAX, &mut extra.hot),
+        ]);
+    }
+    let fields: Vec<i32> = targets.iter().map(|(field, _)| *field).collect();
     let rows = sqlx::query!(
         r#"
         SELECT
@@ -576,25 +656,21 @@ async fn read_buckets(
     .await
     .map_err(|error| statement(&error))?;
 
-    let mut totals: [(u64, u64); 2] = [(0, 0); 2];
     for row in rows {
-        let index = match Field::from_number(row.field) {
-            Some(Field::Soc) => 0,
-            Some(Field::NominalFullPackEnergy) => 1,
-            _ => return Err(SourceError::Internal("unexpected_field")),
+        let (_, target) = targets
+            .iter_mut()
+            .find(|(field, _)| *field == row.field)
+            .ok_or(SourceError::Internal("unexpected_field"))?;
+        let add = |old: u32, n: i64| {
+            old.checked_add(count(n)?)
+                .ok_or(SourceError::Contract(ContractViolation::CountTooLarge))
         };
-        let invalid = u64::try_from(row.invalid).map_err(|_| SourceError::Internal("count"))?;
-        let all = u64::try_from(row.rows).map_err(|_| SourceError::Internal("count"))?;
-        let usable = u64::try_from(row.usable).map_err(|_| SourceError::Internal("count"))?;
-        let entry = &mut totals[index];
-        entry.0 += invalid;
-        entry.1 += all.saturating_sub(usable).saturating_sub(invalid);
+        target.excluded.invalid_marker = add(target.excluded.invalid_marker, row.invalid)?;
+        target.excluded.not_numeric = add(
+            target.excluded.not_numeric,
+            row.rows - row.usable - row.invalid,
+        )?;
         if let (Some(at), Some(last), Some(min), Some(max)) = (row.at, row.last, row.min, row.max) {
-            let target = if index == 0 {
-                &mut series.soc
-            } else {
-                &mut series.nominal_full_pack_energy
-            };
             target.points.push(Point {
                 at: ts(at),
                 last,
@@ -603,17 +679,6 @@ async fn read_buckets(
                 count: count(row.usable)?,
             });
         }
-    }
-    for (index, (invalid, not_numeric)) in totals.into_iter().enumerate() {
-        let target = if index == 0 {
-            &mut series.soc
-        } else {
-            &mut series.nominal_full_pack_energy
-        };
-        target.excluded = ExcludedCounts {
-            invalid_marker: count(i64::try_from(invalid).unwrap_or(i64::MAX))?,
-            not_numeric: count(i64::try_from(not_numeric).unwrap_or(i64::MAX))?,
-        };
     }
     Ok(())
 }

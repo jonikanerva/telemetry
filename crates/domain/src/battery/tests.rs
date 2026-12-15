@@ -323,3 +323,16 @@ fn a_recorded_loss_splits_the_series_and_restarts_are_markers() {
         }
     );
 }
+
+#[test]
+fn one_temperature_observation_is_data_only_for_the_browser_history() {
+    let empty = snapshot(&PerField::default(), &[], &[]);
+    let module = float_row("2026-11-27T11:59:00Z", 5.5);
+    let view = available(derive_with_modules(&empty, &[module.times]).unwrap());
+    assert_eq!(view.latest_data_at, module.times.created_at);
+    assert_eq!(view.freshness, Freshness::Current);
+    assert_eq!(
+        derive_view(&empty),
+        Ok(View::NoDataYet { window: window() })
+    );
+}

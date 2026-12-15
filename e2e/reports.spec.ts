@@ -26,6 +26,7 @@ test('keyboard order follows the header, range, refresh and chart', async ({ pag
     nav.getByRole('link', { name: 'Yleiskatsaus' }),
     nav.getByRole('link', { name: 'Akku' }),
     nav.getByRole('link', { name: 'Kulutus' }),
+    page.getByRole('link', { name: 'Auton tiedot' }),
     ...(await range.getByRole('link').all()),
     page.getByRole('button', { name: 'Päivitä' }),
   ]) {

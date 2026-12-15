@@ -42,14 +42,20 @@ pub enum SourceError {
 }
 
 /// A boxed future of a source.
-pub type SnapshotFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<Snapshot, SourceError>> + Send + 'a>>;
+pub type SnapshotFuture<'a, T = Snapshot> =
+    Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
 
 /// A source of one [`Snapshot`] for each request.
 ///
 /// The implementation owns its clock: the PostgreSQL source reads the
 /// system clock, and the fake source the fixed time of its scenario.
 pub trait BatterySource: Send + Sync + fmt::Debug {
+    /// Session-only history, with the original report from the same transaction.
+    fn history<'a>(
+        &'a self,
+        request: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, super::history::Rows>;
+
     /// Reads the snapshot of the range that ends now.
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a>;
 }

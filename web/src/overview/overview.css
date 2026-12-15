@@ -557,3 +557,9 @@
     padding-inline: 0;
   }
 }
+
+.overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}

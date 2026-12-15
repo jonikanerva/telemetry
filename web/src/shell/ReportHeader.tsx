@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import type { RangeKey } from 'telemetry-web-api-client';
 
 import { RangeSelector } from '../battery/RangeSelector.js';
@@ -16,7 +17,14 @@ export function ReportHeader({ page, range, status, fetching, refresh }: ReportH
   return (
     <div className="report-header">
       <div>
-        <h1 id={`${page}-title`}>{page === 'battery' ? fi.batteryTitle : fi.consumptionTitle}</h1>
+        <div className="report-title">
+          <h1 id={`${page}-title`}>{page === 'battery' ? fi.batteryTitle : fi.consumptionTitle}</h1>
+          {page === 'battery' ? (
+            <Link className="vehicle-link" to="/vehicle" search={{ range }}>
+              <Icon name="car" /> {fi.technical.title} <Icon name="next" />
+            </Link>
+          ) : null}
+        </div>
         <p role="status" data-testid="fetched-at">
           {status}
         </p>
