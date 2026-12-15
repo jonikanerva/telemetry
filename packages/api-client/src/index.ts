@@ -33,6 +33,7 @@ import {
   getBatteryHistory as generatedGetBatteryHistory,
   getCalendar as generatedGetCalendar,
   getCharges as generatedGetCharges,
+  getNextCharge as generatedGetNextCharge,
   inspectDrive as generatedInspectDrive,
   getDriveRoute as generatedGetDriveRoute,
   compareDrives as generatedCompareDrives,
@@ -70,6 +71,10 @@ import type {
   ChargeDetail,
   ChargePoint,
   ChargesView,
+  NextCharge,
+  ChargeTarget,
+  ChargeWindow,
+  ChargeCost,
   DcComparison,
   DcPoint,
   Connection,
@@ -121,6 +126,7 @@ import {
   zBatteryHistory,
   zCalendarView,
   zChargesView,
+  zNextCharge,
   zConsumptionView,
   zDriveView,
   zDriveRoute,
@@ -167,6 +173,10 @@ export type {
   ChargeDetail,
   ChargePoint,
   ChargesView,
+  NextCharge,
+  ChargeTarget,
+  ChargeWindow,
+  ChargeCost,
   DcComparison,
   DcPoint,
   Connection,
@@ -272,6 +282,7 @@ export type ApiClient = {
   readonly logout: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
   readonly getSinceCharge: (end: string, options?: RequestOptions) => Promise<ApiResult<SinceChargeView>>;
+  readonly getNextCharge: (options?: RequestOptions) => Promise<ApiResult<NextCharge>>;
   readonly getDriveComparison: (
     query: ComparisonQuery,
     options?: RequestOptions,
@@ -310,6 +321,7 @@ const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
 const batteryHistoryBody: Success<BatteryHistory> = { kind: 'json', schema: zBatteryHistory };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
+const planBody: Success<NextCharge> = { kind: 'json', schema: zNextCharge };
 const routeBody: Success<DriveRoute> = { kind: 'json', schema: zDriveRoute };
 const comparisonBody: Success<DriveComparison> = { kind: 'json', schema: zDriveComparison };
 const chargesBody: Success<ChargesView> = { kind: 'json', schema: zChargesView };
@@ -413,6 +425,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
       ),
+    getNextCharge: async (request = {}) =>
+      run(request.signal, planBody, async (signal) => generatedGetNextCharge({ client, signal })),
     getDriveRoute: async (body, request = {}) =>
       run(request.signal, routeBody, async (signal) =>
         generatedGetDriveRoute({ client, signal, body, cache: 'no-store' }),

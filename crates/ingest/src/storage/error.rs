@@ -33,9 +33,9 @@ pub enum FailureClass {
     /// The database answered with a failure that is not a data error: an
     /// authentication error, a missing or changed migration, a missing
     /// schema, a full storage, a timeout of a statement, or any other
-    /// SQLSTATE outside classes 22 and 23. ADR 0001 calls this an
-    /// "answered failure". The caller retries it, and slows down after
-    /// three equal codes in a row.
+    /// SQLSTATE outside classes 22 and 23. For retries and gate condition
+    /// 3, the pipeline treats codes starting with `08` or `57P` as no
+    /// answer (ADR 0001).
     Answered,
     /// SQLSTATE class 22 (data exception) or 23 (integrity constraint
     /// violation). Retrying the same rows gives the same error. The writer
@@ -112,9 +112,8 @@ pub enum ErrorCode {
     /// A client deadline passed: the connect timeout, the deadline of a
     /// transaction attempt, or the deadline of a whole call.
     Timeout,
-    /// A `SQLx` pool is closed. The storage opens no pool since review
-    /// round 2 of PR #19; the code stays for the classification of every
-    /// `SQLx` error.
+    /// A `SQLx` pool closed or a worker crashed. Storage uses no pool,
+    /// but the classifier covers both errors.
     PoolClosed,
     /// The server sent a message that the client did not expect.
     Protocol,

@@ -218,9 +218,8 @@ async fn publisher() -> (zeromq::PubSocket, String) {
 #[tokio::test]
 async fn a_child_stop_replaces_the_socket_without_a_disconnect() {
     // The PUB socket of the test stays open, so the SUB socket sees no
-    // `Disconnected` event: only the child stop replaces the socket (review
-    // round 1, mutation M7). The stop and the start come before the
-    // reader runs, so the watch channel merges them (note N3).
+    // `Disconnected` event. Only the child stop can trigger a rebuild.
+    // The watch channel merges the stop and start before the reader runs.
     let (publisher, endpoint) = publisher().await;
     let run = Run::start(endpoint);
     run.wait_ready_on(1).await;
@@ -366,8 +365,7 @@ async fn in_a_stall_wait() -> (zeromq::PubSocket, Run) {
 
 #[tokio::test]
 async fn a_child_stop_ends_the_wait_after_a_stall() {
-    // Review round 3, note N8: a restarted child does not wait for the
-    // rest of a stall wait (here 60 s).
+    // A restart must interrupt the 60 s stall wait.
     let (publisher, run) = in_a_stall_wait().await;
     run.readiness.set_child_running(false);
     run.readiness.set_child_running(true);
@@ -377,15 +375,12 @@ async fn a_child_stop_ends_the_wait_after_a_stall() {
     drop(publisher);
 }
 
-/// The limit of a shutdown of the reader in the two tests below. A correct
-/// reader ends within the shutdown drain (100 ms) and a few turns; the
-/// faults wait for the stall wait (60 s) or the rebuild drain (10 s). The
-/// limit was 1 s, and now tolerates about 5 s of delay.
+/// Allow scheduling delay beyond the 100 ms shutdown drain while still
+/// catching a reader that waits for the stall (60 s) or rebuild drain (10 s).
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
 #[tokio::test]
 async fn a_shutdown_in_a_stall_wait_ends_the_reader_at_once() {
-    // Review round 3, note N12.
     let (publisher, run) = in_a_stall_wait().await;
     let started = Instant::now();
     run.stop().await;
@@ -399,8 +394,8 @@ async fn a_shutdown_in_a_stall_wait_ends_the_reader_at_once() {
 
 #[tokio::test]
 async fn a_shutdown_in_the_drain_of_a_rebuild_ends_the_reader_within_its_bound() {
-    // Review round 3, note N12. The old socket keeps its live peer, so its
-    // drain would last 10 s; the shutdown drain of 100 ms ends it.
+    // The old socket keeps its live peer, so its drain would last 10 s.
+    // The 100 ms shutdown drain must cut it short.
     let (publisher, endpoint) = publisher().await;
     let limits = Limits {
         rebuild_quiet: Duration::from_secs(10),
@@ -447,9 +442,8 @@ async fn a_rebuild_reads_every_message_that_the_old_socket_received() {
     drop(publisher);
 }
 
-/// A child that ends right after the ZMTP handshake, with the READY of the
-/// SUB socket unread (review round 2 of PR #22, finding B2; the fake peer
-/// of the reviewer).
+/// A child that exits after the ZMTP handshake without reading the SUB
+/// socket's READY frame.
 async fn child_that_ends_after_the_handshake(listener: tokio::net::TcpListener) {
     let (mut stream, _) = tokio::time::timeout(Duration::from_secs(20), listener.accept())
         .await
@@ -491,9 +485,8 @@ enum Trial {
     NoStop,
 }
 
-/// One trial of the reproduction of the reviewer: a healthy child, a child
-/// that ends after the handshake, then a healthy child again. Returns true
-/// when the last child's records arrive within 10 s.
+/// After a child exits at the handshake, return true if a record from
+/// the next healthy child arrives within 10 s.
 async fn trial(kind: Trial) -> bool {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -557,12 +550,10 @@ async fn trial(kind: Trial) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_child_that_ends_after_the_handshake_does_not_stop_the_subscription() {
-    // Review round 2 of PR #22, finding B2. The trigger is a race, so the
-    // trial count can be raised with `READER_B2_TRIALS` for evidence runs.
-    // One round has one trial of each kind with a reported stop and eight
-    // trials without one: only those show the order of connect and
-    // subscribe (review round 3, note N9), and each of them finds the old
-    // order in about 3 of 5 trials.
+    // Only trials without a reported stop expose the race when the
+    // reader subscribes before connecting. It reproduced in about three
+    // of five such trials, so each round runs eight of them. Increase
+    // `READER_B2_TRIALS` to repeat the whole round.
     let trials: usize = std::env::var("READER_B2_TRIALS")
         .ok()
         .and_then(|value| value.parse().ok())

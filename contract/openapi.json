@@ -959,6 +959,77 @@
         }
       }
     },
+    "/api/v1/next-charge": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Compare the configured limit, 80% and 100% using only published prices.\nA browser session is required. This operation never controls the car.",
+        "operationId": "getNextCharge",
+        "responses": {
+          "200": {
+            "description": "Observations, assumptions, coverage and independent target estimates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextCharge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid, or it carries more than one session cookie.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Data contract or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -2264,12 +2335,116 @@
           }
         }
       },
+      "ChargeCost": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unconfirmed_home"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "no_input"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "missing"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "euros",
+              "priced_kwh",
+              "complete",
+              "state"
+            ],
+            "properties": {
+              "complete": {
+                "type": "boolean",
+                "description": "False if either meter or tariff coverage is partial."
+              },
+              "euros": {
+                "type": "number",
+                "format": "double"
+              },
+              "priced_kwh": {
+                "type": "number",
+                "format": "double"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "estimate"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "ChargeDetail": {
         "type": "object",
         "required": [
           "event",
           "mode",
           "place",
+          "cost",
           "pauses",
           "energy_start",
           "energy_end",
@@ -2292,6 +2467,9 @@
               "$ref": "#/components/schemas/ChargePoint"
             },
             "description": "`ACChargingPower` in original units. Tesla does not specify the unit."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/ChargeCost"
           },
           "dc_kw": {
             "type": "array",
@@ -2408,6 +2586,31 @@
           "unknown"
         ]
       },
+      "ChargeObservation": {
+        "type": "object",
+        "required": [
+          "at",
+          "percent",
+          "fresh",
+          "age_seconds"
+        ],
+        "properties": {
+          "age_seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "fresh": {
+            "type": "boolean"
+          },
+          "percent": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "ChargePlace": {
         "type": "string",
         "enum": [
@@ -2446,6 +2649,181 @@
           "ended",
           "in_progress",
           "end_unknown"
+        ]
+      },
+      "ChargeTarget": {
+        "type": "object",
+        "required": [
+          "percent",
+          "car_limit",
+          "grid_kwh",
+          "minutes",
+          "now_euros",
+          "recommendation"
+        ],
+        "properties": {
+          "car_limit": {
+            "type": "boolean"
+          },
+          "grid_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "now_euros": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "percent": {
+            "type": "number",
+            "format": "double"
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/ChargeWindow"
+          }
+        }
+      },
+      "ChargeWindow": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "reached"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "too_long"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "insufficient"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "start_tomorrow",
+              "end_tomorrow",
+              "average_cents_kwh",
+              "band",
+              "euros",
+              "window_euros",
+              "saving_euros",
+              "start_now",
+              "state"
+            ],
+            "properties": {
+              "average_cents_kwh": {
+                "type": "number",
+                "format": "double"
+              },
+              "band": {
+                "$ref": "#/components/schemas/PriceBand"
+              },
+              "end_tomorrow": {
+                "type": "boolean"
+              },
+              "euros": {
+                "type": "number",
+                "format": "double"
+              },
+              "from": {
+                "$ref": "#/components/schemas/Instant"
+              },
+              "saving_euros": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "start_now": {
+                "type": "boolean"
+              },
+              "start_tomorrow": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "offer"
+                ]
+              },
+              "to": {
+                "$ref": "#/components/schemas/Instant"
+              },
+              "window_euros": {
+                "type": "number",
+                "format": "double",
+                "description": "Same energy priced at the average of the full reserved window."
+              }
+            }
+          }
         ]
       },
       "ChargesView": {
@@ -3935,6 +4313,84 @@
           }
         }
       },
+      "NextCharge": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "valid_until",
+          "connection",
+          "battery",
+          "limit",
+          "capacity_kwh",
+          "power_kw",
+          "loss_percent",
+          "deadline",
+          "reserve_minutes",
+          "published",
+          "targets"
+        ],
+        "properties": {
+          "battery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChargeObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "deadline": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChargeObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loss_percent": {
+            "type": "number",
+            "format": "double"
+          },
+          "power_kw": {
+            "type": "number",
+            "format": "double"
+          },
+          "published": {
+            "$ref": "#/components/schemas/Published"
+          },
+          "reserve_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeTarget"
+            }
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Hide the plan and price indicators at this UTC instant."
+          }
+        }
+      },
       "NotShownReason": {
         "type": "string",
         "description": "Why a stored value is not shown.",
@@ -4115,6 +4571,15 @@
           }
         }
       },
+      "PriceBand": {
+        "type": "string",
+        "enum": [
+          "very_cheap",
+          "cheap",
+          "medium",
+          "expensive"
+        ]
+      },
       "Problem": {
         "type": "object",
         "description": "A problem details body (RFC 9457) and its status.",
@@ -4181,6 +4646,78 @@
           "timeout",
           "data_contract_violation",
           "internal_error"
+        ]
+      },
+      "Published": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "missing"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "gaps",
+              "state"
+            ],
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/Instant"
+              },
+              "gaps": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "coverage"
+                ]
+              },
+              "to": {
+                "$ref": "#/components/schemas/Instant"
+              }
+            }
+          }
         ]
       },
       "RangeKey": {

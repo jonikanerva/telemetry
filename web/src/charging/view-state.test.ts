@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fi } from '../i18n/fi.js';
 import { validateSelection } from '../overview/selection.js';
-import { comparisonNote, elapsed, peak } from './view-state.js';
+import { comparisonNote, costLabel, elapsed, peak } from './view-state.js';
 
 describe('charging', () => {
   it('keeps the selected period and view in the URL', () => {
@@ -24,4 +24,12 @@ describe('charging', () => {
     expect(comparisonNote({ first, second: first, shared: null })).toBe(fi.compareDisjoint);
     expect(elapsed(119.9)).toBe('2 min 0 s');
   });
+});
+
+it('keeps an unknown price distinct from a zero estimate and a negative subtotal', () => {
+  expect(costLabel({ state: 'missing' })).toBe(fi.chargeCost.missing);
+  expect(costLabel({ state: 'disabled' })).toBe(fi.chargeCost.disabled);
+  expect(costLabel({ state: 'unconfirmed_home' })).toBe(fi.chargeCost.unconfirmed_home);
+  expect(costLabel({ state: 'estimate', complete: false, euros: -0.1, priced_kwh: 2 })).toBe('Osasumma · −0,10 €');
+  expect(costLabel({ state: 'estimate', complete: true, euros: 0, priced_kwh: 1 })).toBe('Hinta-arvio · 0,00 €');
 });

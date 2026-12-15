@@ -740,16 +740,17 @@ the ingest image. The web image has other facts, and the entries of
   program.
 - **W3. Libraries (checked).** The server links only glibc (`libc.so.6`,
   `libm.so.6`, the ELF interpreter) and `libgcc_s.so.1` (gcc-14), as
-  `ingest` does. It does not load `libstdc++.so.6`. It links no TLS
-  library and does not load the Debian OpenSSL; the C code of
-  `aws-lc-sys` (SQLx TLS) is linked statically.
+  `ingest` does. It does not load `libstdc++.so.6`. It loads no Debian
+  TLS library. The C code of `aws-lc-sys` (SQLx and spot-price TLS)
+  is linked statically.
 - **W4. Network input.** The service `telemetry-web` has a public
   address: the custom domain `tesla.calmdonut.com`. The Railway edge ends
   TLS and forwards HTTP to the container. The service has no TCP proxy.
   The server parses each request with hyper (Rust); no Debian library
   parses request bytes. The session guard and the narrow agent allowlist
   govern the dashboard reads. Public and authenticated requests can
-  reach the HTTP server. The server uses DNS for Neon. The process environment
+  reach the HTTP server. The server uses DNS for Neon and, when
+  configured, for the fixed spot-price origin (ADR 0023). The process environment
   comes from the image `ENV` lines and the Railway service variables. An
   HTTP request cannot set a process environment variable: the server
   spawns no process (no `std::process::Command` in `crates/server/src`);

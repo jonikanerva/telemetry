@@ -1,7 +1,7 @@
 //! The rules of the consumption view: drives and their Wh/km.
 //!
-//! The real drives cannot be checked yet (no drive is stored), so each
-//! rule below is an assumption:
+//! The view derives drives from Gear readings and estimates consumption
+//! from the available samples. It makes the following assumptions.
 //!
 //! - **Gear.** Only `value_type` 9 (`ShiftState`) with P (2), R (3), N (4),
 //!   or D (5) is a reading. Unknown (0), Invalid (1), SNA (6), the invalid

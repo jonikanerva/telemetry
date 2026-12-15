@@ -16,7 +16,7 @@ import { Icon } from '../shell/Icon.js';
 import { toViewState } from '../view-state.js';
 import { Comparison } from './Comparison.js';
 import { Session } from './Session.js';
-import { duration } from './view-state.js';
+import { costLabel, duration } from './view-state.js';
 
 export function ChargesPage({ current, today }: { readonly current: Selection; readonly today: string }) {
   const { end, days, kind } = current;
@@ -28,10 +28,16 @@ export function ChargesPage({ current, today }: { readonly current: Selection; r
   const back = { end, days, ...(kind === undefined ? {} : { kind }) };
   return (
     <section className="battery overview charges" aria-labelledby="charges-heading" data-state={state.kind}>
-      <Link to="/" search={back} className="energy-link">
-        <Icon name="previous" />
-        {fi.backToOverview}
-      </Link>
+      <div className="charge-links">
+        <Link to="/" search={back} className="energy-link">
+          <Icon name="previous" />
+          {fi.backToOverview}
+        </Link>
+        <Link to="/next-charge" className="energy-link">
+          <Icon name="charge" />
+          {fi.plan}
+        </Link>
+      </div>
       <div className="report-header">
         <div>
           <h1 id="charges-heading">{fi.journalKinds.charge}</h1>
@@ -140,6 +146,7 @@ function SessionLabel({ item }: { readonly item: ChargeDetail }) {
           {fi.socChange(formatNumber(start.value), formatNumber(end.value))}
         </span>
       ) : null}
+      {item.cost.state === 'estimate' ? <b className="charge-price">{costLabel(item.cost)}</b> : null}
       {event.data_loss ? <small className="day-loss">{fi.loss}</small> : null}
     </>
   );

@@ -20,7 +20,7 @@ import it.
 - **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
 - **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
   - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
-  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, and `WEB_AGENT_TOKEN_SHA256`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
+  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
   - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_config.json` (ADR 0018).
   - The release path and its checks: the Railway settings of the services `telemetry` and `telemetry-web` (§15), every image input (the watch paths of §15), the CI jobs `ci`, `vuln`, and `image-check` (`.github/workflows/ci.yml`), the check tasks of `mise.toml`, `deny.toml`, `scripts/`, and the ignore files in `docs/security/`.
 - A hard line is about the consequence, not the file path.
@@ -457,7 +457,9 @@ of the web server. A feature that only the web server uses is in
 | utoipa-axum, web | 0.3.0 | none | Ties the documented routes to the registered routes | MIT OR Apache-2.0 |
 | tower-http, web | 0.7.1 | server crate: `catch-panic`, `fs` | Panic containment; static files with precompressed gzip | MIT |
 | tower, web dev | 0.5.3 | server tests: `util` | `oneshot` in the HTTP tests | MIT |
-| rustls, web test server | 0.23.49 | server crate, optional (feature `test-server`): `aws_lc_rs`, `std`, `tls12` | TLS 1.2 and 1.3 of `serve-test` with the explicit aws-lc-rs provider; PEM parser of `rustls-pki-types` | Apache-2.0 OR ISC OR MIT |
+| reqwest, web | 0.13.5 | server crate: `rustls` | Shared HTTPS client for spot-price (ADR 0023) | MIT OR Apache-2.0 |
+| webpki-roots, web | 1.0.12 | none | Mozilla trust roots for the outgoing client, also used by SQLx | CDLA-Permissive-2.0 |
+| rustls, web | 0.23.49 | server crate: `aws_lc_rs`, `std`, `tls12` | HTTPS client and local TLS of `serve-test` with explicit aws-lc-rs provider | Apache-2.0 OR ISC OR MIT |
 | tokio-rustls, web test server | 0.26.6 | server crate, optional (feature `test-server`): none | Tokio TLS acceptor of `serve-test` | MIT OR Apache-2.0 |
 | argon2, web | 0.6.0 | server crate: `alloc`, `password-hash` | Argon2id verification of the login and the command `hash-password` (ADR 0012); `opt-level = 3` in the dev profile | MIT OR Apache-2.0 |
 | subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) and agent token digests (ADR 0020) | BSD-3-Clause |
@@ -465,8 +467,10 @@ of the web server. A feature that only the web server uses is in
 
 The web server adds the axum features `json` and `matched-path` and, in the
 tests, the tokio feature `test-util`, in `crates/server/Cargo.toml`.
-Only the feature `test-server` enables rustls and tokio-rustls, so the
-release image has no TLS code; the Railway proxy ends TLS.
+The server also enables `serde_json/float_roundtrip` for price thresholds.
+Only `test-server` serves HTTPS. The Railway proxy ends inbound TLS in
+production. The price client uses rustls and the same trust roots as SQLx.
+Reqwest brings tower-http 0.6.11 alongside the server's 0.7.1.
 
 ### Pinned npm packages
 
@@ -870,6 +874,8 @@ and checks that this table holds the same values.
 | Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address; the password login protects the data (ADR 0003, ADR 0012). |
 | `WEB_PUBLIC_ORIGIN`     | `https://tesla.calmdonut.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
 | `WEB_PASSWORD_HASH`     | The Argon2id PHC string of the owner password; a secret | Variable `WEB_PASSWORD_HASH`, set by the owner | The login checks the password against it (ADR 0003, ADR 0012); the server stops at the start without a valid hash. |
+| `SPOT_PRICE_API_KEY` | Optional secret, raw bearer key | Web service variable only | Enables historical and published prices from spot-price (ADR 0023). Unset disables prices. |
+| `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. README gives accepted ranges. |
 | `WEB_AGENT_TOKEN_SHA256` | Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits | Variable `WEB_AGENT_TOKEN_SHA256`, set by the owner | The guard checks the agent token against it (ADR 0020); unset turns agent access off; a malformed value stops the server at the start. |
 
 The service variable `DATABASE_URL` holds a secret: a URL of the role

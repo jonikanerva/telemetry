@@ -69,6 +69,48 @@ fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &
 }
 
 #[test]
+fn price_requests_cover_only_supported_home_days_and_split_at_31_inclusive_dates() {
+    use crate::pricing::history_ranges;
+    let mut h = history(
+        &[(10, Charging), (110, Stopped)],
+        &[(AC, 10, 7.0), (GRID, 10, 10.0), (GRID, 110, 11.0)],
+        &[],
+    );
+    let zone = jiff::tz::TimeZone::tzif(
+        "Europe/Helsinki",
+        include_bytes!("/usr/share/zoneinfo/Europe/Helsinki"),
+    )
+    .unwrap();
+    for place in [Place::Unknown, Place::Away, Place::Work, Place::Favorite] {
+        h.sessions[0].place = place;
+        assert_eq!(history_ranges(&h, &zone).len(), 0);
+    }
+    h.sessions[0].place = Place::Home;
+    h.sessions[0].grid.intervals = vec![
+        GridInterval {
+            from: "2026-03-01T22:00:00Z".parse().unwrap(),
+            to: "2026-04-02T21:00:00Z".parse().unwrap(),
+            kwh: 1.0,
+        },
+        GridInterval {
+            from: "2026-04-05T20:00:00Z".parse().unwrap(),
+            to: "2026-04-05T21:00:00Z".parse().unwrap(),
+            kwh: 1.0,
+        },
+    ];
+    let ranges = history_ranges(&h, &zone);
+    let labels: Vec<_> = ranges.iter().map(|(a, b)| format!("{a}/{b}")).collect();
+    assert_eq!(
+        labels,
+        [
+            "2026-03-02/2026-04-01",
+            "2026-04-02/2026-04-02",
+            "2026-04-05/2026-04-05"
+        ]
+    );
+}
+
+#[test]
 fn ac_needs_coincident_endpoints_for_efficiency_and_never_uses_the_counter_as_a_total() {
     let states = [(10, Charging), (110, Stopped)];
     for initial in [9, 10] {

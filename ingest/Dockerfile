@@ -20,7 +20,7 @@
 
 # Stage 1: the release build of ingest. The tag is the Rust version of
 # rust-toolchain.toml on the Debian release of the final stage, so that the
-# binary links against the same glibc. The vuln task checks both parts.
+# binary uses a compatible glibc. The vuln task skips the builder image.
 # rust-toolchain.toml is not copied: it also names rustfmt and Clippy,
 # which the build does not need and the slim image does not have.
 FROM rust:1.100.1-slim-trixie AS build
@@ -67,8 +67,9 @@ RUN chmod 0755 /entrypoint.sh \
 
 # The fixed settings of ingest run (crates/ingest/src/config.rs). The ports
 # must equal the ports of ingest/server_config.json; the deployment test
-# (crates/ingest/tests/deployment.rs) checks this. The Railway service
-# variables hold PORT, DATABASE_URL, TLS_CERT, and TLS_KEY.
+# (crates/ingest/tests/deployment.rs) checks this. Railway service variables
+# supply PORT, DATABASE_URL, TLS_CERT, and TLS_KEY at startup. The pre-deploy
+# command (ingest migrate) uses MIGRATION_DATABASE_URL.
 ENV INGEST_GATE_PORT=4443
 ENV INGEST_UPSTREAM_PORT=4444
 ENV INGEST_ZMQ_PORT=5284

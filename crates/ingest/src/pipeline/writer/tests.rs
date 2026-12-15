@@ -730,8 +730,8 @@ fn two_item_limits() -> Limits {
 
 #[tokio::test(start_paused = true)]
 async fn a_refused_last_record_does_not_keep_the_gate_closed() {
-    // Review round 1 of PR #22, finding B1: a failed write, then the defect
-    // case removes the last record.
+    // After a failed write, the retry commits one record and drops the
+    // refused last record. The empty queue must release the gate now.
     let script = Script {
         writes: [
             fail(NO_ANSWER),
@@ -812,10 +812,9 @@ async fn a_full_queue_in_degraded_mode_opens_the_gate_when_a_check_passes() {
 
 #[tokio::test]
 async fn the_database_store_passes_the_progress_hook_to_the_storage() {
-    // Review round 1 of PR #22, mutation M10. The storage calls the hook
-    // after the connect. The fake server answers the startup without TLS
-    // and refuses each query, so each call ends at once with an answered
-    // failure.
+    // Storage calls the hook after connecting. The fake server accepts
+    // startup without TLS and refuses each query, so each call ends
+    // immediately with an answered failure.
     use crate::storage::deadline_tests::{FakeServer, Mode};
     let server = FakeServer::start(Mode::Refuse);
     let mut store = DatabaseStore::new(server.options(), Uuid::nil());
@@ -916,8 +915,7 @@ async fn a_call_that_waits_past_the_limit_ends_the_writer_through_the_watchdog()
     assert!(watchdog_acts(script, secs(1), secs(3)).await);
 }
 
-// Three tests of the reviewer of round 2 of PR #22: the opposite fault of
-// finding B1, where a rule opens the gate too early.
+// The gate must stay closed until both the database and queue allow it.
 
 #[tokio::test(start_paused = true)]
 async fn a_refused_check_keeps_the_gate_closed_with_a_full_queue_then_opens() {

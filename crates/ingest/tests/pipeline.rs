@@ -194,8 +194,8 @@ fn a_shortfall_is_reported_once_after_two_reads() {
 
 #[test]
 fn a_socket_that_receives_nothing_while_the_child_dispatches_is_replaced() {
-    // Defence 2 of review round 2 (ADR 0001, "SUB socket"): the counter
-    // grows, and no record arrives in the next periods.
+    // The dispatch counter grows, but no record arrives in the following
+    // periods (ADR 0001, "SUB socket").
     let mut ingest = start(&[("INGEST_TEST_SHORTFALL_PERIOD_MS", "200")]);
     ingest.read_event("degraded_mode");
     ingest.read_event("gate_opened");

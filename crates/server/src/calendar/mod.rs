@@ -54,13 +54,16 @@ impl Request {
     ///
     /// An invalid selection gives 400. A broken time zone gives 500.
     pub fn period(&self, now: Timestamp) -> Result<Period, SourceError> {
-        let helsinki = TimeZone::tzif(
-            "Europe/Helsinki",
-            include_bytes!("/usr/share/zoneinfo/Europe/Helsinki"),
-        )
-        .map_err(|_| SourceError::Internal("calendar_time_zone"))?;
-        Period::ending_on(self.end, self.days, now, &helsinki).ok_or(SourceError::InvalidRequest)
+        Period::ending_on(self.end, self.days, now, &helsinki()?).ok_or(SourceError::InvalidRequest)
     }
+}
+
+pub(crate) fn helsinki() -> Result<TimeZone, SourceError> {
+    TimeZone::tzif(
+        "Europe/Helsinki",
+        include_bytes!("/usr/share/zoneinfo/Europe/Helsinki"),
+    )
+    .map_err(|_| SourceError::Internal("calendar_time_zone"))
 }
 
 /// One snapshot, including the latest connection at `period.now`.
@@ -130,6 +133,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_calendar))
         .routes(routes!(charging::get_charges))
+        .routes(routes!(crate::spot::plan::get_next_charge))
         .routes(routes!(since_charge::get_since_charge))
         .routes(routes!(drive::get_drive, drive::inspect_drive))
         .routes(routes!(route::get_drive_route))

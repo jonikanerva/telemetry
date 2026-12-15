@@ -1028,3 +1028,27 @@ async fn charge_history_and_comparison_require_an_owner_session() {
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
     }
 }
+
+#[tokio::test]
+async fn only_the_owner_can_read_the_next_charge() {
+    let app = App::with_token();
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    let uri = "/api/v1/next-charge";
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.body["published"]["state"], "disabled");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/NextCharge"}),
+    );
+}

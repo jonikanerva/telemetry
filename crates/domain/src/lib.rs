@@ -18,4 +18,5 @@ pub mod charge;
 pub mod consumption;
 pub mod inspection;
 pub mod journal;
+pub mod pricing;
 pub mod snapshot;

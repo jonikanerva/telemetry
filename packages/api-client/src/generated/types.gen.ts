@@ -419,11 +419,32 @@ export type ChargeBoundary = {
     state: CalendarEnd;
 };
 
+export type ChargeCost = {
+    state: 'unconfirmed_home';
+} | {
+    state: 'no_input';
+} | {
+    state: 'disabled';
+} | {
+    state: 'unavailable';
+} | {
+    state: 'missing';
+} | {
+    /**
+     * False if either meter or tariff coverage is partial.
+     */
+    complete: boolean;
+    euros: number;
+    priced_kwh: number;
+    state: 'estimate';
+};
+
 export type ChargeDetail = {
     /**
      * `ACChargingPower` in original units. Tesla does not specify the unit.
      */
     ac_power: Array<ChargePoint>;
+    cost: ChargeCost;
     dc_kw: Array<ChargePoint>;
     /**
      * Battery change over charger input, for coincident complete endpoints.
@@ -453,6 +474,13 @@ export type ChargeDetail = {
 
 export type ChargeMode = 'ac' | 'dc' | 'mixed' | 'unknown';
 
+export type ChargeObservation = {
+    age_seconds: number;
+    at: Instant;
+    fresh: boolean;
+    percent: number;
+};
+
 export type ChargePlace = 'home' | 'work' | 'favorite' | 'away' | 'unknown';
 
 export type ChargePoint = {
@@ -468,6 +496,42 @@ export type ChargePoint = {
  * Whether a charge session has ended.
  */
 export type ChargeSessionState = 'ended' | 'in_progress' | 'end_unknown';
+
+export type ChargeTarget = {
+    car_limit: boolean;
+    grid_kwh: number;
+    minutes: number;
+    now_euros: number | null;
+    percent: number;
+    recommendation: ChargeWindow;
+};
+
+export type ChargeWindow = {
+    state: 'reached';
+} | {
+    state: 'too_long';
+} | {
+    state: 'disabled';
+} | {
+    state: 'insufficient';
+} | {
+    state: 'unavailable';
+} | {
+    average_cents_kwh: number;
+    band: PriceBand;
+    end_tomorrow: boolean;
+    euros: number;
+    from: Instant;
+    saving_euros: number | null;
+    start_now: boolean;
+    start_tomorrow: boolean;
+    state: 'offer';
+    to: Instant;
+    /**
+     * Same energy priced at the average of the full reserved window.
+     */
+    window_euros: number;
+};
 
 export type ChargesView = {
     comparison: DcComparison | null;
@@ -1101,6 +1165,24 @@ export type LoginRequest = {
     password: string;
 };
 
+export type NextCharge = {
+    battery: ChargeObservation | null;
+    capacity_kwh: number;
+    connection: Connection;
+    deadline: Instant;
+    generated_at: Instant;
+    limit: ChargeObservation | null;
+    loss_percent: number;
+    power_kw: number;
+    published: Published;
+    reserve_minutes: number;
+    targets: Array<ChargeTarget>;
+    /**
+     * Hide the plan and price indicators at this UTC instant.
+     */
+    valid_until: Instant;
+};
+
 /**
  * Why a stored value is not shown.
  */
@@ -1154,6 +1236,8 @@ export type Position = {
     longitude: number;
 };
 
+export type PriceBand = 'very_cheap' | 'cheap' | 'medium' | 'expensive';
+
 /**
  * A problem details body (RFC 9457) and its status.
  */
@@ -1190,6 +1274,19 @@ export type Problem = {
  * contract change.
  */
 export type ProblemCode = 'unauthenticated' | 'invalid_credentials' | 'login_throttled' | 'forbidden_origin' | 'invalid_request' | 'unsupported_media_type' | 'payload_too_large' | 'not_found' | 'method_not_allowed' | 'database_unavailable' | 'service_busy' | 'timeout' | 'data_contract_violation' | 'internal_error';
+
+export type Published = {
+    state: 'disabled';
+} | {
+    state: 'unavailable';
+} | {
+    state: 'missing';
+} | {
+    from: Instant;
+    gaps: boolean;
+    state: 'coverage';
+    to: Instant;
+};
 
 /**
  * A time range that ends at the time of the response. Each range has a
@@ -2034,6 +2131,47 @@ export type GetDriveRouteResponses = {
 };
 
 export type GetDriveRouteResponse = GetDriveRouteResponses[keyof GetDriveRouteResponses];
+
+export type GetNextChargeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/next-charge';
+};
+
+export type GetNextChargeErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetNextChargeError = GetNextChargeErrors[keyof GetNextChargeErrors];
+
+export type GetNextChargeResponses = {
+    /**
+     * Observations, assumptions, coverage and independent target estimates.
+     */
+    200: NextCharge;
+};
+
+export type GetNextChargeResponse = GetNextChargeResponses[keyof GetNextChargeResponses];
 
 export type LogoutData = {
     body?: never;

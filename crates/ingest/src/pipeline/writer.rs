@@ -20,11 +20,11 @@
 //! # Flush
 //!
 //! After the check, the writer flushes when the oldest item of the queue or
-//! of the event buffer is [`Writer::flush_interval`] old (900 s), when
+//! of the event buffer is [`Writer::flush_interval`] old (default 900 s), when
 //! [`Limits::flush_rows`] (5,000) signal rows wait, or when the queue has
-//! closed the gate at its high mark. The last trigger is not in ADR 0001:
-//! without it, a burst of records without signal rows could keep the gate
-//! closed for up to one flush interval (ADR 0001 records the decision).
+//! closed the gate at its high mark (ADR 0001, step 4). Without the high
+//! mark trigger, a burst of records without signal rows could keep the
+//! gate closed for up to one flush interval.
 //!
 //! A flush writes the queue from the front in batches of one transaction:
 //! at most [`MAX_SIGNAL_ROWS_PER_TRANSACTION`] signal rows and

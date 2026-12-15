@@ -56,6 +56,7 @@ pub struct Config {
     pub auth: crate::auth::Config,
     /// The variables of the battery API (`crate::battery`).
     pub battery: crate::battery::Config,
+    pub(crate) spot: crate::spot::Spot,
 }
 
 /// Read access to the variables of the process, for the configuration of
@@ -138,6 +139,7 @@ impl Config {
             version,
             auth,
             battery,
+            spot: crate::spot::Spot::from_vars(&vars)?,
         })
     }
 }

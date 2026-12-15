@@ -4,7 +4,7 @@ import { formatDate, formatDateTime, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
 import { measured } from '../overview/view-state.js';
 import { Plot } from './Plot.js';
-import { duration, peak, stamp } from './view-state.js';
+import { costLabel, duration, peak, stamp } from './view-state.js';
 
 type Props = { readonly item: ChargeDetail };
 
@@ -60,6 +60,16 @@ export function Session({ item }: Props) {
           <dd>{peak(item)}</dd>
         </div>
       </dl>
+      <div className="charge-cost">
+        <strong>{costLabel(item.cost)}</strong>
+        {item.cost.state === 'estimate' && item.grid_kwh !== null ? (
+          <>
+            <span>{fi.costCoverage(formatNumber(item.cost.priced_kwh, 3), formatNumber(item.grid_kwh, 3))}</span>
+            {item.cost.complete ? null : <span>{fi.costPartial}</span>}
+            <span>{fi.costBasis}</span>
+          </>
+        ) : null}
+      </div>
       {event.data_loss ? <p className="day-loss">{fi.journalLoss}</p> : null}
       {item.pauses > 0 ? <p>{fi.chargePause(item.pauses)}</p> : null}
       {mode === 'unknown' && item.ac_power.length === 0 && item.dc_kw.length === 0 ? (
@@ -101,7 +111,7 @@ export function Session({ item }: Props) {
         {mode === 'dc' ? fi.chargeDcInput : item.grid_kwh === null ? fi.chargeMissingInput : fi.chargeInput}
       </p>
       {item.efficiency_percent === null ? <p className="events-note">{fi.chargeNoEfficiency}</p> : null}
-      <p>{fi.chargeCost}</p>
+
       <Evidence item={item} />
     </section>
   );

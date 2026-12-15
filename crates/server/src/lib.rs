@@ -41,6 +41,7 @@ pub mod problem;
 pub mod server;
 pub mod shutdown;
 pub mod snapshot;
+mod spot;
 #[cfg(feature = "test-server")]
 pub mod test_routes;
 #[cfg(feature = "test-server")]
