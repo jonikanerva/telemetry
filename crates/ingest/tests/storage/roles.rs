@@ -168,7 +168,7 @@ async fn the_roles_get_the_privileges_of_adr_0002() {
 
         // The migrator applies the migrations and owns every object.
         let outcome = migrate(&roles.migrator, &db.schema).await.unwrap();
-        assert_eq!(outcome.applied, 1);
+        assert_eq!(outcome.applied, 2);
         let owners: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT relowner::regrole::text FROM pg_class
              WHERE relnamespace = $1::regnamespace",
@@ -724,4 +724,54 @@ async fn a_second_run_removes_a_wrong_grant_to_the_web_role() {
         owner.close().await.unwrap();
     })
     .await;
+}
+
+#[tokio::test]
+async fn drive_positions_upgrades_existing_data_and_grants_only_complete_drives() {
+    with_roles(|db, roles:TestRoles|async move{
+        let mut migrator=PgConnection::connect_with(&roles.migrator).await.unwrap();
+        let previous=sqlx::migrate::Migrator::with_migrations(ingest::storage::MIGRATOR.iter().take(1).cloned().collect());
+        previous.run(&mut migrator).await.unwrap();
+        execute(&mut migrator,"
+            INSERT INTO vehicle (vin,first_seen_at) VALUES ('TESTVIN0000000001', '2020-01-01T00:00:00Z');
+            INSERT INTO vehicle_signal (vehicle_id,created_at,received_at,field,value_type,is_resend,int_value)
+            SELECT 1,to_timestamp(t),to_timestamp(t),10,9,false,gear
+            FROM (VALUES (1,2),(5,3),(6,5),(10,2),(15,5),(20,2),(25,5)) g(t,gear);
+            INSERT INTO vehicle_signal (vehicle_id,created_at,received_at,field,value_type,is_resend,latitude,longitude)
+            SELECT 1,to_timestamp(t),to_timestamp(t),field,7,false,1,2
+            FROM (VALUES (4,21),(5,21),(6,111),(6,112),(7,21),(10,21),(11,21),(15,21),(27,21)) p(t,field);
+            INSERT INTO vehicle_signal (vehicle_id,created_at,received_at,field,value_type,is_resend,bool_value)
+            VALUES (1,to_timestamp(8),to_timestamp(8),21,10,false,true)
+        ").await;
+        let change=migrate(&roles.migrator,&db.schema).await.unwrap();
+        assert_eq!((change.applied,change.embedded),(1,2));
+        let mut owner=db.owner().await;
+        let mut web=PgConnection::connect_with(&roles.web).await.unwrap();
+        let mut ingest=PgConnection::connect_with(&roles.ingest).await.unwrap();
+        let sql="SELECT * FROM drive_positions(to_timestamp(5),to_timestamp(10))";
+        assert_eq!(sqlstate(&mut web,sql).await.as_deref(),Some("42501"));
+        rerun_roles(&mut owner,&roles).await;
+        assert_eq!(sqlstate(&mut ingest,sql).await.as_deref(),Some("42501"));
+        assert_eq!(sqlstate(&mut web,"SELECT latitude FROM vehicle_signal").await.as_deref(), Some("42501"));
+        let points:Vec<(i64,bool)>=sqlx::query_as(
+            "SELECT extract(epoch from measured_at)::bigint, latitude IS NULL AND longitude IS NULL
+             FROM drive_positions(to_timestamp(5),to_timestamp(10)) ORDER BY 1")
+            .fetch_all(&mut web).await.unwrap();
+        assert_eq!(points,[(5,false),(7,false),(8,true),(10,false)]);
+        for (start,end) in [(6,10),(5,20),(5,9),(10,15),(25,28),(1,30)]{
+            let count:i64=sqlx::query_scalar("SELECT count(*) FROM drive_positions(to_timestamp($1),to_timestamp($2))")
+              .bind(f64::from(start)).bind(f64::from(end)).fetch_one(&mut web).await.unwrap();
+            assert_eq!(count,0);
+        }
+        execute(&mut migrator,&format!("REVOKE EXECUTE ON FUNCTION drive_positions(timestamptz,timestamptz) FROM {}",roles.setup.web_role)).await;
+        assert_eq!(sqlstate(&mut web,sql).await.as_deref(),Some("42501"));
+        assert_eq!(sqlstate(&mut web,"SELECT created_at FROM vehicle_signal").await,None);
+        assert_eq!(sqlstate(&mut web,"SELECT longitude FROM vehicle_signal").await.as_deref(),Some("42501"));
+        rerun_roles(&mut owner,&roles).await;
+        assert_eq!(sqlstate(&mut web,sql).await,None);
+        web.close().await.unwrap();
+        ingest.close().await.unwrap();
+        owner.close().await.unwrap();
+        migrator.close().await.unwrap();
+    }).await;
 }

@@ -43,7 +43,10 @@ use telemetry_web_server::snapshot::postgres::read_rows;
 const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
 const ROLES_SQL: &str = include_str!("../../../db/roles.sql");
 /// The migrations, in order. A new migration file joins this list.
-const MIGRATIONS: [&str; 1] = [include_str!("../../../migrations/0001_raw_tables.sql")];
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../../../migrations/0001_raw_tables.sql"),
+    include_str!("../../../migrations/0002_drive_positions.sql"),
+];
 
 fn test_url() -> String {
     let url = std::env::var("TEST_DATABASE_URL").expect(

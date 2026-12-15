@@ -487,8 +487,10 @@ only read, and only the columns that the web uses. Each grant is a
 `SELECT` on a list of columns, never on a whole table. The array
 `web_columns` in `db/roles.sql` holds the list.
 
-The web role cannot read the location (`latitude` and `longitude` of
-`vehicle_signal`), `is_resend`, the VIN, `unprocessed_record`,
+The web role has no direct access to `vehicle_signal.latitude` or
+`longitude`. After migration 2 and a new role setup, it can call
+`drive_positions` for one complete drive (ADR 0022). It cannot read
+`is_resend`, the VIN, `unprocessed_record`,
 `vehicle_alert`, or `vehicle_error`. It reads `bool_value` and
 `json_value` for the vehicle snapshot (ADR 0020). A column that a migration adds
 stays unreadable for the web role.
@@ -508,8 +510,10 @@ the exact set again, in one transaction.
 
 A new column or table in a query of the web needs a new grant: add it
 to `web_columns` in `db/roles.sql`, and run the script again after the
-migration that creates it. A later view that shows the route reads the
-location. That view needs its own grant and its own review.
+migration that creates it. The route uses a separate function grant.
+Run the password-free procedure after migration 2 and before releasing
+the route API. See [ADR 0022](docs/adr/0022-drive-positions.md) for
+privilege verification and recovery.
 
 The procedure needs no `psql`. It runs the script through the same Rust
 code that the tests use:
