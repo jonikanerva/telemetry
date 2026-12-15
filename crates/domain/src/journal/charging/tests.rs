@@ -1,0 +1,308 @@
+use super::*;
+use crate::battery::{
+    RawValue, RowTimes,
+    gaps::{CountUnit, GapCount, GapKind},
+};
+use crate::charge::{
+    ChargeState::{Charging, Disconnected, Stopped},
+    charge_input,
+};
+use crate::consumption::gear_input;
+
+fn at(second: i64) -> Timestamp {
+    Timestamp::from_second(second).unwrap()
+}
+
+fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &[i64]) -> History {
+    let period = Period::ending_on(
+        "1970-01-01".parse().unwrap(),
+        1,
+        at(30000),
+        &jiff::tz::TimeZone::UTC,
+    )
+    .unwrap();
+    let states = charge_input(
+        None,
+        states.iter().rev().map(|&(s, v)| (at(s), v)).collect(),
+        100,
+    );
+    let gears = gear_input(None, Vec::new(), 100);
+    let rows: Vec<_> = samples
+        .iter()
+        .map(|&(field, t, v)| {
+            let boolean = matches!(field, HOME | WORK | FAVORITE);
+            let value = RawValue {
+                value_type: if boolean { 6 } else { 5 },
+                float_value: (!boolean).then_some(v),
+                bool_value: boolean.then_some(v > 0.0),
+                int_value: None,
+                text_value: None,
+            };
+            (
+                field,
+                SignalRow {
+                    times: RowTimes {
+                        created_at: at(t),
+                        received_at: at(t),
+                    },
+                    value,
+                },
+            )
+        })
+        .collect();
+    let gaps = Limited {
+        items: losses
+            .iter()
+            .map(|&s| Gap {
+                from: at(s),
+                to: at(s),
+                kind: GapKind::QueueFull,
+                count: GapCount {
+                    value: 1,
+                    of: CountUnit::Records,
+                },
+            })
+            .collect(),
+        truncated: false,
+    };
+    Timeline::charges(&gears, &states, &period, period.now).charging(&period, &states, &rows, &gaps)
+}
+
+#[test]
+fn ac_needs_coincident_endpoints_for_efficiency_and_never_uses_the_counter_as_a_total() {
+    let states = [(10, Charging), (110, Stopped)];
+    for initial in [9, 10] {
+        let h = history(
+            &states,
+            &[
+                (HOME, 10, 1.0),
+                (AC, 10, 7.0),
+                (DC, 10, 0.0),
+                (34, 10, 55.0),
+                (GRID, 9, 0.0),
+                (GRID, 10, 99.0),
+                (GRID, 60, 99.0),
+                (GRID, 110, 104.0),
+                (ENERGY, initial, 50.0),
+                (ENERGY, 110, 54.0),
+            ],
+            &[],
+        );
+        let s = &h.sessions[0];
+        assert_eq!((s.place, s.mode), (Place::Home, Mode::Ac));
+        assert_eq!(s.grid.subtotal(), Some(5.0));
+        assert!(s.grid.complete);
+        assert_eq!(
+            s.grid.intervals[0],
+            GridInterval {
+                from: at(10),
+                to: at(60),
+                kwh: 0.0
+            }
+        );
+        assert_eq!(s.grid.efficiency_percent, (initial == 10).then_some(80.0));
+    }
+}
+
+#[test]
+fn pauses_resets_invalid_markers_and_losses_break_counter_coverage() {
+    let h = history(
+        &[
+            (10, Charging),
+            (60, Stopped),
+            (70, Charging),
+            (140, Stopped),
+        ],
+        &[
+            (HOME, 9, 1.0),
+            (AC, 10, 7.0),
+            (DC, 65, 155.0),
+            (AC, 80, 8.0),
+            (GRID, 10, 10.0),
+            (GRID, 60, 11.0),
+            (GRID, 70, 20.0),
+            (GRID, 80, 21.0),
+            (GRID, 90, 1.0),
+            (GRID, 100, 2.0),
+            (GRID, 110, 3.0),
+            (GRID, 120, f64::NAN),
+            (GRID, 140, 4.0),
+        ],
+        &[105],
+    );
+    assert_eq!(h.sessions.len(), 1);
+    let s = &h.sessions[0];
+    assert_eq!((s.place, s.mode, s.pauses), (Place::Unknown, Mode::Ac, 1));
+    assert!(!s.ac[1].join);
+    assert!(s.event.data_loss && s.grid.decreased && !s.grid.complete);
+    assert_eq!(s.grid.subtotal(), Some(3.0));
+    assert_eq!(s.grid.intervals.len(), 3);
+    assert_eq!(s.grid.efficiency_percent, None);
+}
+
+#[test]
+fn ongoing_and_mixed_sessions_do_not_claim_an_end_or_misuse_the_ac_counter() {
+    let h = history(
+        &[(10, Charging)],
+        &[
+            (SOC, 10, 10.0),
+            (SOC, 90, 18.0),
+            (HOME, 10, 1.0),
+            (HOME, 50, 0.0),
+            (AC, 10, 5.0),
+            (DC, 90, 130.0),
+            (GRID, 10, 2.0),
+            (GRID, 90, 3.0),
+        ],
+        &[],
+    );
+    let s = &h.sessions[0];
+    assert_eq!(s.event.end, SessionEnd::InProgress);
+    assert_eq!(s.event.values.soc.end, None);
+    assert_eq!((s.mode, s.place), (Mode::Mixed, Place::Unknown));
+    assert_eq!(s.grid.subtotal(), None);
+    assert_eq!(s.peak(), None);
+}
+
+const PAIR: [(i64, ChargeState); 4] = [
+    (10, Charging),
+    (150, Disconnected),
+    (200, Charging),
+    (410, Stopped),
+];
+
+fn pair(offset: f64, losses: &[i64]) -> History {
+    history(
+        &PAIR,
+        &[
+            (DC, 10, 180.0),
+            (DC, 65, 160.0),
+            (DC, 75, 140.0),
+            (DC, 130, 100.0),
+            (SOC, 10, 20.0),
+            (SOC, 70, 25.0),
+            (SOC, 130, 30.0),
+            (HOT, 10, 28.0),
+            (DC, 200, 140.0),
+            (DC, 300, 120.0),
+            (DC, 400, 80.0),
+            (SOC, 200, offset),
+            (SOC, 300, offset + 5.0),
+            (SOC, 400, offset + 10.0),
+            (GRID, 200, 100.0),
+            (GRID, 300, 150.0),
+        ],
+        losses,
+    )
+}
+
+#[test]
+fn dc_compares_the_same_rise_using_interpolated_power_and_elapsed_times() {
+    let h = pair(22.5, &[]);
+    let pair = compare(&h, at(10), at(200)).unwrap();
+    assert_eq!(pair.first.get(1).map(|p| p.kw), Some(150.0));
+    assert_eq!(h.sessions[1].grid.subtotal(), None);
+    assert_eq!(h.sessions[0].module_max.map(|s| s.value), Some(28.0));
+    let shared = pair.shared.unwrap();
+    assert_eq!((shared.from_percent, shared.to_percent), (22.5, 30.0));
+    assert_eq!((shared.first_seconds, shared.second_seconds), (90.0, 150.0));
+}
+
+#[test]
+fn a_loss_splits_the_comparison_and_never_bridges_power_alignment() {
+    let h = pair(22.5, &[100]);
+    let c = compare(&h, at(10), at(200)).unwrap();
+    assert!(!c.first[2].soc.join);
+    let shared = c.shared.unwrap();
+    assert_eq!((shared.from_percent, shared.to_percent), (22.5, 25.0));
+    assert_eq!((shared.first_seconds, shared.second_seconds), (30.0, 50.0));
+    let h = pair(22.5, &[67]);
+    let c = compare(&h, at(10), at(200)).unwrap();
+    assert_eq!(c.first.len(), 2);
+    assert!(c.shared.is_none());
+}
+
+#[test]
+fn disjoint_dc_stays_inspectable_and_ac_cannot_join_a_comparison() {
+    let h = pair(45.0, &[]);
+    let c = compare(&h, at(10), at(200)).unwrap();
+    assert!(c.shared.is_none());
+    assert_eq!((c.first.len(), c.second.len()), (3, 3));
+    assert!(compare(&h, at(10), at(10)).is_none());
+    let h = history(&PAIR, &[(AC, 10, 8.0), (DC, 200, 150.0)], &[]);
+    assert!(compare(&h, at(10), at(200)).is_none());
+}
+
+#[test]
+fn a_cut_field_cannot_establish_a_boundary_or_a_complete_pair() {
+    let mut samples: Vec<_> = (0..=MAX_HISTORY)
+        .map(|s| (ENERGY, i64::try_from(s).unwrap(), 50.0))
+        .collect();
+    samples.extend([(AC, 0, 10.0), (GRID, 0, 1.0), (GRID, 20000, 2.0)]);
+    let h = history(&[(0, Charging), (20000, Stopped)], &samples, &[]);
+    assert!(h.truncated);
+    let s = &h.sessions[0];
+    assert!(s.energy.start.is_none() && s.energy.end.is_none());
+    assert_eq!(s.grid.subtotal(), None);
+}
+
+#[test]
+fn lower_restart_after_a_loss_or_pause_preserves_independent_dc_rises() {
+    let paused = [
+        (10, Charging),
+        (75, Stopped),
+        (80, Charging),
+        (150, Disconnected),
+        (200, Charging),
+        (410, Stopped),
+    ];
+    for (states, losses) in [(&PAIR[..], &[77_i64][..]), (&paused[..], &[][..])] {
+        for (start, stop) in [(22.9, 26.0), (18.0, 19.5)] {
+            let rows = [
+                (10, 20.0),
+                (70, 23.0),
+                (80, start),
+                (140, stop),
+                (200, 20.0),
+                (260, 22.0),
+            ];
+            let samples: Vec<_> = rows
+                .iter()
+                .flat_map(|&(t, soc)| [(DC, t, 100.0), (SOC, t, soc)])
+                .collect();
+            let h = history(states, &samples, losses);
+            let comparison = compare(&h, at(10), at(200)).unwrap();
+            let overlap = comparison.shared.unwrap();
+            assert_eq!((overlap.from_percent, overlap.to_percent), (20.0, 22.0));
+            assert_eq!(
+                (overlap.first_seconds, overlap.second_seconds),
+                (40.0, 60.0)
+            );
+            assert!(!comparison.first[2].soc.join);
+        }
+    }
+}
+
+#[test]
+fn overlapping_restarts_are_compared_in_level_order() {
+    let rows = [
+        (10, 40.0),
+        (70, 45.0),
+        (80, 20.0),
+        (140, 30.0),
+        (200, 21.0),
+        (260, 29.0),
+    ];
+    let samples: Vec<_> = rows
+        .iter()
+        .flat_map(|&(t, soc)| [(DC, t, 100.0), (SOC, t, soc)])
+        .collect();
+    let h = history(&PAIR, &samples, &[77]);
+    let comparison = compare(&h, at(10), at(200)).unwrap();
+    let overlap = comparison.shared.unwrap();
+    assert_eq!((overlap.from_percent, overlap.to_percent), (21.0, 29.0));
+    assert_eq!(
+        (overlap.first_seconds, overlap.second_seconds),
+        (48.0, 60.0)
+    );
+}

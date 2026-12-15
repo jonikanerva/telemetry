@@ -1,6 +1,7 @@
 //! Session-only calendar history. The data source takes one observation
 //! time for the calendar cut and the latest vehicle status.
 
+pub mod charging;
 pub mod drive;
 pub mod dto;
 pub(crate) mod journal;
@@ -89,6 +90,7 @@ pub type CalendarFuture<'a, T = Rows> =
     Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
 
 pub trait CalendarSource: Send + Sync + fmt::Debug {
+    fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, charging::Rows>;
     fn since_charge<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, since_charge::Rows>;
     fn drive<'a>(
         &'a self,
@@ -120,6 +122,7 @@ impl FromRef<AppState> for State {
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_calendar))
+        .routes(routes!(charging::get_charges))
         .routes(routes!(since_charge::get_since_charge))
         .routes(routes!(drive::get_drive))
 }
