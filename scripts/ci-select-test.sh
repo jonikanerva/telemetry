@@ -34,6 +34,7 @@ check 'documents only' pull_request "$none" STACK.md README.md docs/adr/0016-pro
 check 'web source' pull_request "$image" web/src/main.tsx
 check 'server source' pull_request "$image" crates/server/src/app.rs
 check 'image-check script' pull_request "$image" scripts/image-check-web.sh
+check 'resolver check in both images' pull_request "$image" scripts/image-check-resolver.sh
 check 'Cargo.lock' pull_request "$all" Cargo.lock
 check 'member manifest' pull_request "$all" crates/domain/Cargo.toml
 check 'ingest Dockerfile' pull_request "$all" ingest/Dockerfile

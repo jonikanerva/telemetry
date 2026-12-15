@@ -29,9 +29,9 @@
 # installs only the SPA and the workspace packages that it depends on.
 # Vite reads the tsconfig.json of web/ and of packages/api-client/, and
 # both extend tsconfig.base.json.
-FROM node:26.14.0-trixie-slim AS web
+FROM node:26.15.0-trixie-slim AS web
 WORKDIR /build
-RUN npm install -g pnpm@12.28.0
+RUN npm install -g pnpm@12.29.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.base.json ./
 COPY packages packages
 COPY web web
