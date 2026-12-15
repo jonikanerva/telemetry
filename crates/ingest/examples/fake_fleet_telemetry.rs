@@ -2,12 +2,9 @@
 //! not part of the ingest image.
 //!
 //! `ingest` starts it as its child with `-config <path>` and a cleared
-//! environment, as it starts the real server. The configuration file is
-//! JSON with four loopback ports:
-//!
-//! ```json
-//! {"upstream_port": 4444, "zmq_port": 5284, "metrics_port": 9090, "control_port": 4445}
-//! ```
+//! environment, as it starts the real server. The path names the harness's
+//! Unix socket. Each child binds its own loopback ports, then reports them
+//! on that socket and keeps the connection open until exit.
 //!
 //! What it does, like the real server (ADR 0001):
 //!
@@ -61,9 +58,9 @@ use ingest::decode::proto::vehicle_data::{Datum, Field, LocationValue, Payload, 
 use ingest::decode::proto::vehicle_error::{VehicleError, VehicleErrors};
 use prost::Message;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UnixStream};
 use zeromq::prelude::{Socket, SocketSend};
-use zeromq::{PubSocket, ZmqMessage};
+use zeromq::{Endpoint, PubSocket, ZmqMessage};
 
 /// The invented VIN of every record.
 pub const VIN: &str = "0FAKEVXN000000001";
@@ -94,25 +91,24 @@ async fn main() -> Result<()> {
     if flag != "-config" {
         return Err("usage: fake_fleet_telemetry -config <path>".into());
     }
-    let config: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
-    let port = |name: &str| -> Result<u16> {
-        config
-            .get(name)
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|port| u16::try_from(port).ok())
-            .ok_or_else(|| format!("missing port {name}").into())
-    };
     let mut socket = PubSocket::new();
-    socket
-        .bind(&format!("tcp://127.0.0.1:{}", port("zmq_port")?))
-        .await?;
+    let Endpoint::Tcp(_, zmq) = socket.bind("tcp://127.0.0.1:0").await? else {
+        return Err("expected a TCP endpoint".into());
+    };
     let fake = Arc::new(Fake {
         socket: tokio::sync::Mutex::new(socket),
         dispatched: Mutex::new(Dispatched::default()),
     });
-    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, port("upstream_port")?)).await?;
-    let control = TcpListener::bind((Ipv4Addr::LOCALHOST, port("control_port")?)).await?;
-    let metrics = TcpListener::bind((Ipv4Addr::LOCALHOST, port("metrics_port")?)).await?;
+    let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let control = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let metrics = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let mut registration = UnixStream::connect(path).await?;
+    registration
+        .write_u16(upstream.local_addr()?.port())
+        .await?;
+    registration.write_u16(zmq).await?;
+    registration.write_u16(metrics.local_addr()?.port()).await?;
+    registration.write_u16(control.local_addr()?.port()).await?;
     tokio::spawn(accept(upstream, Arc::clone(&fake), true));
     tokio::spawn(accept(control, Arc::clone(&fake), false));
     tokio::spawn(serve_metrics(metrics, Arc::clone(&fake)));
