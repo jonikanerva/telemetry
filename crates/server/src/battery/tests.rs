@@ -47,6 +47,13 @@ impl BatterySource for Unreachable {
 }
 
 impl crate::calendar::CalendarSource for Unreachable {
+    fn charging<'a>(
+        &'a self,
+        _: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::charging::Rows> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+
     fn since_charge<'a>(
         &'a self,
         _: &'a crate::calendar::Request,

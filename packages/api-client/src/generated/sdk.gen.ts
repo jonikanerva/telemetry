@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveQuery, zGetDriveResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveQuery, zGetDriveResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -69,6 +69,20 @@ export const getCalendar = <ThrowOnError extends boolean = false>(options: Optio
     }).parseAsync(data),
     responseTransformer: async (data) => await zGetCalendarResponse.parseAsync(data),
     url: '/api/v1/calendar',
+    ...options
+});
+
+/**
+ * Inspect whole charges overlapping the selected Helsinki days. Requires a browser session.
+ */
+export const getCharges = <ThrowOnError extends boolean = false>(options: Options<GetChargesData, ThrowOnError>): RequestResult<GetChargesResponses, GetChargesErrors, ThrowOnError> => (options.client ?? client).get<GetChargesResponses, GetChargesErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetChargesQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetChargesResponse.parseAsync(data),
+    url: '/api/v1/charges',
     ...options
 });
 

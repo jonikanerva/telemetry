@@ -43,7 +43,10 @@ use telemetry_web_server::snapshot::postgres::read_rows;
 const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
 const ROLES_SQL: &str = include_str!("../../../db/roles.sql");
 /// The migrations, in order. A new migration file joins this list.
-const MIGRATIONS: [&str; 1] = [include_str!("../../../migrations/0001_raw_tables.sql")];
+const MIGRATIONS: [&str; 2] = [
+    include_str!("../../../migrations/0001_raw_tables.sql"),
+    include_str!("../../../migrations/0002_drive_positions.sql"),
+];
 
 fn test_url() -> String {
     let url = std::env::var("TEST_DATABASE_URL").expect(
@@ -2842,6 +2845,71 @@ async fn battery_history_preserves_report_buckets_and_reads_only_the_bounded_sta
         assert_eq!(stay.heater_at, Some(at(first)));
         assert_eq!(stay.climate_at, Some(at(last)));
         assert_eq!(stay.sentry_at, None);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
+    use telemetry_web_domain::journal::charging::{Mode, Place};
+    use telemetry_web_server::calendar::{charging, postgres::read_calendar};
+    let start = "2026-11-26T21:40:00Z";
+    let mid = "2026-11-26T21:59:30Z";
+    let end = "2026-11-26T22:30:00Z";
+    let second = "2026-11-27T09:00:00Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, start, 32, 4.0),
+            row(229, start, 6, 1.0),
+            row(37, start, 5, 11.0),
+            row(8, start, 5, 50.0),
+            row(158, start, 5, 35.0),
+            row(36, start, 5, 90.0),
+            row(36, mid, 5, 94.0),
+            row(158, mid, 5, 38.0),
+            row(158, end, 5, 43.0),
+            row(36, end, 5, 100.0),
+            row(8, end, 5, 61.0),
+            row(179, end, 32, 5.0),
+            row(179, second, 32, 4.0),
+            row(35, second, 1, 160.0),
+            row(29, second, 5, 27.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        for date in ["2026-11-26", "2026-11-27"] {
+            let period = calendar_period(date);
+            let result = charging::read(&mut conn, &period).await.unwrap();
+            let calendar = read_calendar(&mut conn, period).await.unwrap();
+            let ac = &result.history.sessions[0];
+            assert_eq!(ac.event, calendar.journal.items[0]);
+            assert_eq!(ac.event.start, at(start));
+            assert_eq!(ac.place, Place::Home);
+            assert_eq!(ac.mode, Mode::Ac);
+            assert_eq!(ac.grid.subtotal(), Some(10.0));
+            assert_eq!(ac.grid.efficiency_percent, Some(80.0));
+        }
+        let result = charging::read(&mut conn, &journal_range("2026-11-27", 7))
+            .await
+            .unwrap();
+        assert_eq!(result.history.sessions.len(), 2);
+        let ac = &result.history.sessions[0];
+        let parts: Vec<_> = ac
+            .event
+            .portions
+            .iter()
+            .map(|p| p.values.energy_change_kwh)
+            .collect();
+        assert_eq!(parts, [Some(3.0), Some(5.0)]);
+        assert_eq!(ac.event.values.energy_change_kwh, Some(8.0));
+        let dc = &result.history.sessions[1];
+        assert_eq!(dc.mode, Mode::Dc);
+        assert_eq!(dc.peak(), Some(160.0));
+        assert_eq!(dc.place, Place::Unknown);
+        assert_eq!(dc.grid.subtotal(), None);
+        assert_eq!(dc.module_max.map(|s| s.value), Some(27.0));
     })
     .await;
 }

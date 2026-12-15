@@ -79,11 +79,11 @@ places the cost is unknown. The view shows an unknown cost as unknown,
 never as zero. The product does not use the Tesla charging history,
 because it spends the shared Tesla usage.
 
-Drive route: at first the drive view
-has no background map. The view draws the route as a line on an empty
-background, with the start, the end, the distance, and the duration. No
-map tile provider gets a request. The owner selects a map provider when
-the drive view is built (Open Questions).
+The drive view shows a line, the first and last observed positions, the
+distance, and the duration. It follows the time cursor and leaves gaps
+visible. The line works without a background map. For each drive the
+owner may choose to load an OpenFreeMap background after seeing what
+the provider learns. A new drive starts without a background.
 
 States that every view handles: loading, data, no data yet, a gap in the
 data, the car is asleep, the data is stale, and the service is unavailable.
@@ -140,13 +140,18 @@ Tesla overage.
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
 | Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN, but they hold the drive times and the charge times | Not controlled by the product (xAI) |
+| Map resources and requested tiles | Optional background for one selected drive | OpenFreeMap sees the IP address, requested area, and zoom | Outside the application's control |
 | What a development task shows a coding agent: code, logs, and query results, also location, VIN, and signal values when the task needs them | The owner's coding agents build, check, and operate the product | The model provider of the agent: OpenAI, Anthropic, Google, or xAI with Cursor and SpaceX (one company, as the owner states) | Not controlled by the product (the provider) |
 
 - Forbidden data flows: location, VIN, or signal data to any party other
   than Neon and Railway without owner approval. No secret in the repository,
   in an image, or in the browser bundle. Allowed flow: the request to the
   owner's `spot-price` service holds a time range only, with no location
-  and no VIN. Allowed flow: the vehicle snapshot, battery, and consumption
+  and no VIN. When the owner opens a map, the browser may request
+  styles, fonts, sprites, and tiles from OpenFreeMap. The requested tile
+  area may identify a private place. Route samples, drive times, vehicle
+  data, identifiers, and credentials stay out of these requests.
+  Allowed flow: the vehicle snapshot, battery, and consumption
   answers go to the owner's agent at xAI through the agent token. They
   hold no coordinates and no VIN; the `LocatedAtHome`, `LocatedAtWork`,
   and `LocatedAtFavorite` flags, the drive times, and the charge times
@@ -201,11 +206,6 @@ Tesla overage.
 
 Owner decisions:
 
-- Map provider for the drive view. A tile provider sees the viewed locations.
-  Current direction: no background map (Product Shape).
-  The owner selects a provider when the drive view is built. Candidates: a
-  self-hosted map file (Protomaps, PMTiles) or a hosted tile service based
-  on OpenStreetMap.
 - Retention period for raw signals. The owner decides it in the web
   phase, with the measured growth. At the planning rate of the 201-field
   vehicle config, the 1 GB of Neon fills in about 17 months (ADR 0018),

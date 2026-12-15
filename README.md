@@ -229,6 +229,45 @@ supply an estimate for the whole drive. The journal's one-hour lookback
 still applies to boundary values. The response has no location fields.
 The agent token cannot read this route.
 
+## Inspect charging
+
+Open **Lataukset** from the overview. The list covers the selected 1, 7,
+or 30 Helsinki days. Each charge has its journal start, end state, signed
+battery change, and separate daily portions. An overnight session appears
+once in a week and opens from either day.
+
+`GET /api/v1/charges` accepts the calendar's `end` and `days` parameters.
+It requires a browser session. The agent token cannot read this route.
+The server uses the journal's state context and reads at most 20,000
+samples per field plus one to detect a cut. A cut field is omitted. A
+truncated read cannot supply charger input, efficiency, or a comparison.
+Only consistent in-session location flags supply a place category.
+No previous location is carried forward.
+
+[Tesla's field descriptions](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)
+distinguish usable `Soc` (%), nominal `EnergyRemaining` (kWh),
+charger-side `ACChargingEnergyIn` (kWh), and battery-side
+`DCChargingEnergyIn` (kWh, also during AC charging). Positive power
+observations during charging identify AC or DC. AC power stays in source
+units. DC power is in kW. The module temperatures assume °C.
+
+Only AC sessions supply grid intervals. Each interval keeps the times and
+difference of consecutive nondecreasing counter readings within one
+active period. Invalid samples and recorded losses break coverage.
+No reset is assumed. The estimate divides the battery gain by positive
+grid input only when both cover the same complete session, the boundary
+samples coincide, and the gain lies between zero and the input.
+A partial subtotal stays partial. Cost is unknown.
+
+Select another DC charge in the same period to compare. The optional
+`first` and `second` parameters identify the two journal starts in UTC.
+Each power value is observed at the usable charge sample or linearly
+interpolated from readings within 15 seconds on each side. Traces split
+at pauses, losses, invalid samples, and gaps over two minutes. An
+unmatched charge sample breaks the comparison. For nondecreasing traces
+the times cover the widest shared continuous rise, with linear estimates
+at its boundaries. No common rise means no elapsed comparison.
+
 ## Agent token
 
 The owner's agent reads the API with a token instead of the password
@@ -487,8 +526,10 @@ only read, and only the columns that the web uses. Each grant is a
 `SELECT` on a list of columns, never on a whole table. The array
 `web_columns` in `db/roles.sql` holds the list.
 
-The web role cannot read the location (`latitude` and `longitude` of
-`vehicle_signal`), `is_resend`, the VIN, `unprocessed_record`,
+The web role has no direct access to `vehicle_signal.latitude` or
+`longitude`. After migration 2 and a new role setup, it can call
+`drive_positions` for one complete drive (ADR 0022). It cannot read
+`is_resend`, the VIN, `unprocessed_record`,
 `vehicle_alert`, or `vehicle_error`. It reads `bool_value` and
 `json_value` for the vehicle snapshot (ADR 0020). A column that a migration adds
 stays unreadable for the web role.
@@ -508,8 +549,10 @@ the exact set again, in one transaction.
 
 A new column or table in a query of the web needs a new grant: add it
 to `web_columns` in `db/roles.sql`, and run the script again after the
-migration that creates it. A later view that shows the route reads the
-location. That view needs its own grant and its own review.
+migration that creates it. The route uses a separate function grant.
+Run the password-free procedure after migration 2 and before releasing
+the route API. See [ADR 0022](docs/adr/0022-drive-positions.md) for
+privilege verification and recovery.
 
 The procedure needs no `psql`. It runs the script through the same Rust
 code that the tests use:

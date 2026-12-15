@@ -417,10 +417,64 @@ export type ChargeBoundary = {
     state: CalendarEnd;
 };
 
+export type ChargeDetail = {
+    /**
+     * `ACChargingPower` in original units. Tesla does not specify the unit.
+     */
+    ac_power: Array<ChargePoint>;
+    dc_kw: Array<ChargePoint>;
+    /**
+     * Battery change over charger input, for coincident complete endpoints.
+     */
+    efficiency_percent: number | null;
+    energy_end: EventReading | null;
+    energy_start: EventReading | null;
+    event: CalendarEvent;
+    grid_complete: boolean;
+    grid_decreased: boolean;
+    /**
+     * Sum over supported intervals only. Null when there are none.
+     */
+    grid_kwh: number | null;
+    intervals: Array<GridInterval>;
+    mode: ChargeMode;
+    module_max: EventReading | null;
+    module_min: EventReading | null;
+    pauses: number;
+    /**
+     * In the same unit as the active series. Null for mixed or unknown mode.
+     */
+    peak: number | null;
+    place: ChargePlace;
+    soc_percent: Array<ChargePoint>;
+};
+
+export type ChargeMode = 'ac' | 'dc' | 'mixed' | 'unknown';
+
+export type ChargePlace = 'home' | 'work' | 'favorite' | 'away' | 'unknown';
+
+export type ChargePoint = {
+    at: Instant;
+    /**
+     * False starts a new trace, including after pauses and losses.
+     */
+    join: boolean;
+    value: number;
+};
+
 /**
  * Whether a charge session has ended.
  */
 export type ChargeSessionState = 'ended' | 'in_progress' | 'end_unknown';
+
+export type ChargesView = {
+    comparison: DcComparison | null;
+    gaps: Gaps;
+    generated_at: Instant;
+    sessions: Array<ChargeDetail>;
+    status: BatteryStatus | null;
+    truncated: boolean;
+};
 
 /**
  * The newest stored connectivity event of the vehicle, as it is.
@@ -568,6 +622,19 @@ export type ConsumptionView = {
  * What a gap count counts.
  */
 export type CountUnit = 'records' | 'messages';
+
+export type DcComparison = {
+    first: Array<DcPoint>;
+    second: Array<DcPoint>;
+    shared: SharedCharge | null;
+};
+
+export type DcPoint = {
+    at: Instant;
+    join: boolean;
+    kw: number;
+    percent: number;
+};
 
 /**
  * Miles.
@@ -818,6 +885,12 @@ export type Gaps = {
      * is then split only at the gaps in `items`.
      */
     truncated: boolean;
+};
+
+export type GridInterval = {
+    from: Instant;
+    kwh: number;
+    to: Instant;
 };
 
 /**
@@ -1134,6 +1207,13 @@ export type Session = {
      * last request, never later than `expires_at`.
      */
     idle_expires_at: Instant;
+};
+
+export type SharedCharge = {
+    first_seconds: number;
+    from_percent: number;
+    second_seconds: number;
+    to_percent: number;
 };
 
 /**
@@ -1527,6 +1607,58 @@ export type GetCalendarResponses = {
 };
 
 export type GetCalendarResponse = GetCalendarResponses[keyof GetCalendarResponses];
+
+export type GetChargesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last Helsinki date to include.
+         */
+        end: string;
+        days: '1' | '7' | '30';
+        /**
+         * Optional pair of distinct journal starts for a DC comparison.
+         */
+        first?: Instant;
+        second?: Instant;
+    };
+    url: '/api/v1/charges';
+};
+
+export type GetChargesErrors = {
+    /**
+     * Invalid query, date or incomplete comparison selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetChargesError = GetChargesErrors[keyof GetChargesErrors];
+
+export type GetChargesResponses = {
+    /**
+     * Charging observations and any selected DC comparison.
+     */
+    200: ChargesView;
+};
+
+export type GetChargesResponse = GetChargesResponses[keyof GetChargesResponses];
 
 export type GetConsumptionData = {
     body?: never;

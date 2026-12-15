@@ -238,6 +238,58 @@ impl ConsumptionSource for FakeSource {
 }
 
 impl crate::calendar::CalendarSource for FakeSource {
+    fn charging<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::charging::Rows> {
+        Box::pin(async move {
+            use crate::calendar::{charging, journal, since_charge};
+            use telemetry_web_domain::{
+                battery::{gaps::events_between, status},
+                journal::Timeline,
+            };
+            let scenario = self.scenario(request.scenario.as_deref()).await?;
+            let period = request.period(scenario.now.timestamp())?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(id) = facts.vehicles else {
+                return charging::Rows::empty(&period, facts.vehicles);
+            };
+            let current = if period.to == period.now {
+                let window = since_charge::window(&period)?;
+                let battery = snapshot(
+                    &scenario,
+                    &SourceRequest {
+                        key: window.key(),
+                        scenario: None,
+                    },
+                )
+                .map_err(SourceError::Internal)?;
+                status(&window, &battery.tiles, facts.connectivity)
+            } else {
+                None
+            };
+            let span = journal::context(&period);
+            let (gears, states) = state_readings(&scenario, id, span);
+            let timeline = Timeline::charges(&gears, &states, &period, span.1);
+            let (from, to) = charging::bounds(&period, &timeline);
+            let events = events_between(from, to, &facts.events);
+            let gaps = telemetry_web_domain::battery::derive_gaps(&events.losses)
+                .map_err(SourceError::Contract)?;
+            let rows: Vec<_> = scenario
+                .signals
+                .iter()
+                .filter(|s| s.vehicle_id == id)
+                .map(|s| (s.field, signal_row(s)))
+                .collect();
+            Ok(charging::Rows {
+                generated_at: period.now,
+                status: current,
+                history: timeline.charging(&period, &states, &rows, &gaps),
+                gaps,
+            })
+        })
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a crate::calendar::Request,

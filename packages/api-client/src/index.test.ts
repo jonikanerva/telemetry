@@ -589,3 +589,26 @@ it('rejects malformed technical readings and incomplete battery histories', asyn
   expect(await client.getSnapshot()).toEqual(invalid);
   expect(await client.getBatteryHistory('7d')).toEqual(invalid);
 });
+
+describe('getCharges', () => {
+  const query = {
+    end: '2026-11-25',
+    days: '7',
+    first: '2026-11-22T13:00:00.123456Z',
+    second: '2026-11-24T11:00:00Z',
+  } as const;
+  it('sends exact session starts and rejects missing coverage', async () => {
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, { sessions: [], comparison: null })));
+    expect(await client.getCharges(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    const url = new URL(requests[0]?.url ?? '');
+    expect(url.pathname).toBe('/api/v1/charges');
+    expect(url.searchParams.get('first')).toBe(query.first);
+  });
+  it('keeps a failed read distinct from no charges', async () => {
+    const { client } = clientWith(() => Promise.resolve(problem(503, 'database_unavailable')));
+    expect(await client.getCharges(query)).toMatchObject({
+      ok: false,
+      error: { kind: 'problem', problem: { code: 'database_unavailable' } },
+    });
+  });
+});

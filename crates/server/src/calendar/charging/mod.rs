@@ -1,0 +1,151 @@
+//! Bounded, session-only charging history. The optional pair of journal
+//! starts selects a DC comparison within the same database snapshot.
+mod dto;
+
+use super::{Request, State, journal, postgres::read_history, since_charge};
+use crate::battery::{
+    handler::problem,
+    postgres::{READ_TRANSACTION, commit, read_events, read_header, read_tiles, statement},
+    source::SourceError,
+};
+use crate::{
+    consumption::postgres::read_gears,
+    problem::{Problem, ProblemCode},
+    snapshot::postgres::read_charges,
+};
+use axum::{
+    Json,
+    extract::{Query, State as Extract, rejection::QueryRejection},
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+};
+use dto::{ChargesQuery, ChargesView};
+use jiff::{SignedDuration, Timestamp};
+use sqlx::{Connection, PgConnection};
+use telemetry_web_domain::{
+    battery::{ContractViolation, Gap, Limited, Status, VehicleCount, derive_gaps, status},
+    calendar::Period,
+    charge::gear_from,
+    journal::{
+        Timeline,
+        charging::{FIELDS, History},
+    },
+};
+
+#[derive(Debug)]
+pub struct Rows {
+    pub generated_at: Timestamp,
+    pub status: Option<Status>,
+    pub history: History,
+    pub gaps: Limited<Gap>,
+}
+
+impl Rows {
+    pub(crate) fn empty(period: &Period, vehicles: VehicleCount) -> Result<Self, SourceError> {
+        if vehicles == VehicleCount::Many {
+            return Err(SourceError::Contract(ContractViolation::SecondVehicle));
+        }
+        Ok(Self {
+            generated_at: period.now,
+            status: None,
+            history: History::default(),
+            gaps: Limited::default(),
+        })
+    }
+}
+
+// Include losses anywhere in the selection and through both endpoints of
+// an overlapping session. No sample at or beyond the observation cut.
+pub(crate) fn bounds(period: &Period, timeline: &Timeline) -> (Timestamp, Timestamp) {
+    let (a, b) = journal::extended_window(timeline, period).unwrap_or((period.from, period.to));
+    (a.min(period.from), b.max(period.to))
+}
+
+/// Read the journal state, losses, and measurements in one transaction.
+///
+/// # Errors
+///
+/// Returns a classified database or stored data failure.
+pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, SourceError> {
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|e| statement(&e))?;
+    let (vehicles, connectivity) = read_header(&mut tx, period.now).await?;
+    let VehicleCount::One(id) = vehicles else {
+        commit(tx).await?;
+        return Rows::empty(period, vehicles);
+    };
+    let current = if period.to == period.now {
+        let window = since_charge::window(period)?;
+        let (tiles, _) = read_tiles(&mut tx, id, window).await?;
+        status(&window, &tiles, connectivity)
+    } else {
+        None
+    };
+    let (from, to) = journal::context(period);
+    let states = read_charges(&mut tx, id, from, to).await?;
+    let gears = read_gears(&mut tx, id, gear_from(states.before, from), to).await?;
+    let timeline = Timeline::charges(&gears, &states, period, to);
+    let (start, stop) = bounds(period, &timeline);
+    let events = read_events(&mut tx, start, stop).await?;
+    let gaps = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
+    let history = if let Some((a, b)) = timeline.sample_window() {
+        let exclusive = b
+            .checked_add(SignedDuration::from_micros(1))
+            .unwrap_or(period.now)
+            .min(period.now);
+        read_history(&mut tx, id, &FIELDS, a, exclusive, |rows| {
+            timeline.charging(period, &states, rows, &gaps)
+        })
+        .await?
+    } else {
+        timeline.charging(period, &states, &[], &gaps)
+    };
+    commit(tx).await?;
+    Ok(Rows {
+        generated_at: period.now,
+        status: current,
+        history,
+        gaps,
+    })
+}
+
+/// Inspect whole charges overlapping the selected Helsinki days. Requires a browser session.
+#[utoipa::path(
+    get, path = "/charges", operation_id = "getCharges", tag = "calendar", params(ChargesQuery),
+    responses(
+        (status = 200, description = "Charging observations and any selected DC comparison.", body = ChargesView),
+        (status = 400, description = "Invalid query, date or incomplete comparison selection.", body = Problem, content_type = "application/problem+json"),
+        (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
+        (status = 500, description = "Data contract or internal failure.", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Database unavailable, busy, or timed out.", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub async fn get_charges(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+    query: Result<Query<ChargesQuery>, QueryRejection>,
+) -> Response {
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(rejection) => return Problem::from(rejection).into_response(),
+    };
+    let Some(request) = Request::parse(&query.end, query.days as u8, &headers) else {
+        return Problem::new(ProblemCode::InvalidRequest).into_response();
+    };
+    if query.first.is_some() != query.second.is_some() {
+        return Problem::new(ProblemCode::InvalidRequest).into_response();
+    }
+    match state.source.charging(&request).await.and_then(|rows| {
+        dto::view(&rows, &query).map_err(|_| SourceError::Internal("charges_mapping"))
+    }) {
+        Ok(view) => Json(view).into_response(),
+        Err(error) => {
+            if error != SourceError::InvalidRequest {
+                tracing::warn!(error = %error, "charges_read_failed");
+            }
+            problem(error).into_response()
+        }
+    }
+}

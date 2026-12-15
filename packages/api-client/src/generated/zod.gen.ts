@@ -38,6 +38,21 @@ export const zCalendarTotals = z.object({
  */
 export const zChangeUnknownReason = z.enum(['no_latest', 'no_baseline']);
 
+export const zChargeMode = z.enum([
+    'ac',
+    'dc',
+    'mixed',
+    'unknown'
+]);
+
+export const zChargePlace = z.enum([
+    'home',
+    'work',
+    'favorite',
+    'away',
+    'unknown'
+]);
+
 /**
  * Whether a charge session has ended.
  */
@@ -226,6 +241,12 @@ export const zChargeBoundary = z.object({
     state: zCalendarEnd
 });
 
+export const zChargePoint = z.object({
+    at: zInstant,
+    join: z.boolean(),
+    value: z.number()
+});
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -256,6 +277,13 @@ export const zBatteryStatus = z.object({
     freshness: zFreshness,
     latest_data_at: zInstant,
     latest_received_at: zInstant
+});
+
+export const zDcPoint = z.object({
+    at: zInstant,
+    join: z.boolean(),
+    kw: z.number(),
+    percent: z.number()
 });
 
 /**
@@ -396,6 +424,32 @@ export const zDriveView = z.object({
     start: zInstant,
     truncated: z.boolean(),
     wh_per_km: z.number().nullable()
+});
+
+export const zGridInterval = z.object({
+    from: zInstant,
+    kwh: z.number(),
+    to: zInstant
+});
+
+export const zChargeDetail = z.object({
+    ac_power: z.array(zChargePoint),
+    dc_kw: z.array(zChargePoint),
+    efficiency_percent: z.number().nullable(),
+    energy_end: zEventReading.nullable(),
+    energy_start: zEventReading.nullable(),
+    event: zCalendarEvent,
+    grid_complete: z.boolean(),
+    grid_decreased: z.boolean(),
+    grid_kwh: z.number().nullable(),
+    intervals: z.array(zGridInterval),
+    mode: zChargeMode,
+    module_max: zEventReading.nullable(),
+    module_min: zEventReading.nullable(),
+    pauses: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    peak: z.number().nullable(),
+    place: zChargePlace,
+    soc_percent: z.array(zChargePoint)
 });
 
 /**
@@ -555,6 +609,28 @@ export const zRestarts = z.object({
 export const zSession = z.object({
     expires_at: zInstant,
     idle_expires_at: zInstant
+});
+
+export const zSharedCharge = z.object({
+    first_seconds: z.number(),
+    from_percent: z.number(),
+    second_seconds: z.number(),
+    to_percent: z.number()
+});
+
+export const zDcComparison = z.object({
+    first: z.array(zDcPoint),
+    second: z.array(zDcPoint),
+    shared: zSharedCharge.nullable()
+});
+
+export const zChargesView = z.object({
+    comparison: zDcComparison.nullable(),
+    gaps: zGaps,
+    generated_at: zInstant,
+    sessions: z.array(zChargeDetail),
+    status: zBatteryStatus.nullable(),
+    truncated: z.boolean()
 });
 
 /**
@@ -901,6 +977,22 @@ export const zGetCalendarQuery = z.object({
  * Calendar observations, including empty days, and current vehicle status.
  */
 export const zGetCalendarResponse = zCalendarView;
+
+export const zGetChargesQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ]),
+    first: zInstant.optional(),
+    second: zInstant.optional()
+});
+
+/**
+ * Charging observations and any selected DC comparison.
+ */
+export const zGetChargesResponse = zChargesView;
 
 export const zGetConsumptionQuery = z.object({
     range: zRangeKey
