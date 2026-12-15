@@ -65,7 +65,7 @@ export const fi = {
   chargeGridReset: 'Laskurin lukema pieneni. Muutosta pienentymisen yli ei laskettu.',
   chargeEfficiency: 'Hyötysuhdearvio',
   chargeNoEfficiency:
-    'Hyötysuhde vaatii aukottoman AC-mittauksen ja vertailukelpoisen akun muutoksen samoilta rajakohdilta.',
+    'Hyötysuhde vaatii aukottoman AC-mittauksen ja akun lukemat samoilta rajakohdilta. Laturilta saadun energian on oltava yli 0 kWh. Akun energian lisäyksen on oltava vähintään 0 kWh ja enintään laturilta saatu energia.',
   chargeCost: 'Hinta on tuntematon, koska hintatietoja ei ole vielä liitetty latauksiin.',
   chargeInput:
     'Laturilta saatu energia on AC-laskurin peräkkäisten lukemien erotusten summa. Tauot, laskurin pienentymiset ja tietokatkot jäävät pois.',

@@ -245,3 +245,64 @@ fn a_cut_field_cannot_establish_a_boundary_or_a_complete_pair() {
     assert!(s.energy.start.is_none() && s.energy.end.is_none());
     assert_eq!(s.grid.subtotal(), None);
 }
+
+#[test]
+fn lower_restart_after_a_loss_or_pause_preserves_independent_dc_rises() {
+    let paused = [
+        (10, Charging),
+        (75, Stopped),
+        (80, Charging),
+        (150, Disconnected),
+        (200, Charging),
+        (410, Stopped),
+    ];
+    for (states, losses) in [(&PAIR[..], &[77_i64][..]), (&paused[..], &[][..])] {
+        for (start, stop) in [(22.9, 26.0), (18.0, 19.5)] {
+            let rows = [
+                (10, 20.0),
+                (70, 23.0),
+                (80, start),
+                (140, stop),
+                (200, 20.0),
+                (260, 22.0),
+            ];
+            let samples: Vec<_> = rows
+                .iter()
+                .flat_map(|&(t, soc)| [(DC, t, 100.0), (SOC, t, soc)])
+                .collect();
+            let h = history(states, &samples, losses);
+            let comparison = compare(&h, at(10), at(200)).unwrap();
+            let overlap = comparison.shared.unwrap();
+            assert_eq!((overlap.from_percent, overlap.to_percent), (20.0, 22.0));
+            assert_eq!(
+                (overlap.first_seconds, overlap.second_seconds),
+                (40.0, 60.0)
+            );
+            assert!(!comparison.first[2].soc.join);
+        }
+    }
+}
+
+#[test]
+fn overlapping_restarts_are_compared_in_level_order() {
+    let rows = [
+        (10, 40.0),
+        (70, 45.0),
+        (80, 20.0),
+        (140, 30.0),
+        (200, 21.0),
+        (260, 29.0),
+    ];
+    let samples: Vec<_> = rows
+        .iter()
+        .flat_map(|&(t, soc)| [(DC, t, 100.0), (SOC, t, soc)])
+        .collect();
+    let h = history(&PAIR, &samples, &[77]);
+    let comparison = compare(&h, at(10), at(200)).unwrap();
+    let overlap = comparison.shared.unwrap();
+    assert_eq!((overlap.from_percent, overlap.to_percent), (21.0, 29.0));
+    assert_eq!(
+        (overlap.first_seconds, overlap.second_seconds),
+        (48.0, 60.0)
+    );
+}
