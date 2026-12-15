@@ -8,7 +8,7 @@
 // - `protected` (routes/protected.tsx): a pathless layout that checks the
 //   session. Its children: `/` (routes/index.tsx, the calendar overview),
 //   `/battery` (routes/battery.tsx, with battery/, chart/,
-//   and format/), and `/consumption` (routes/consumption.tsx, with
+//   and format/), `/vehicle` (vehicle details), and `/consumption` (routes/consumption.tsx, with
 //   consumption/).
 import type { QueryClient } from '@tanstack/react-query';
 import { createRouter } from '@tanstack/react-router';
@@ -20,12 +20,13 @@ import { indexRoute } from './routes/index.js';
 import { loginRoute } from './routes/login.js';
 import { logoutRoute } from './routes/logout.js';
 import { protectedRoute } from './routes/protected.js';
+import { vehicleRoute } from './routes/vehicle.js';
 import { rootRoute } from './routes/root.js';
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   logoutRoute,
-  protectedRoute.addChildren([indexRoute, batteryRoute, consumptionRoute]),
+  protectedRoute.addChildren([indexRoute, batteryRoute, consumptionRoute, vehicleRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

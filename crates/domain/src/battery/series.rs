@@ -85,6 +85,19 @@ pub struct SeriesSnapshot {
     pub excluded: ExcludedCounts,
 }
 
+impl SeriesSnapshot {
+    /// Count observations in the range, excluding the carry-in.
+    ///
+    /// # Errors
+    /// Returns an error when the count exceeds the wire limit.
+    pub fn sample_count(&self) -> Result<u32, ContractViolation> {
+        self.points.iter().try_fold(0_u32, |sum, p| {
+            sum.checked_add(p.count)
+                .ok_or(ContractViolation::CountTooLarge)
+        })
+    }
+}
+
 /// One stored signal row of one field.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SignalRow<'a> {

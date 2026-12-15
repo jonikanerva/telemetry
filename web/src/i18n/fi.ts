@@ -1,7 +1,11 @@
 // All Finnish text of the user interface. Components take their text from
 // this object and contain no literal user-visible strings. A text with a
 // value is a function of that value.
+import { batteryHistory, technical } from './insights.js';
+
 export const fi = {
+  batteryHistory,
+  technical,
   model: 'Model Y',
   appName: 'Telemetria',
   skipToContent: 'Siirry sisältöön',
@@ -301,10 +305,8 @@ export const fi = {
 
   // Charts.
   chartSocTitle: 'Varaustaso',
-  chartSocSubtitle: 'Käytettävissä oleva varaus, %',
   chartCapacityTitle: 'Kapasiteetti',
   chartCapacitySubtitle: 'Akun nimellinen energia täytenä, kWh',
-  capacityChange: (delta: string) => `Muutos valitulla välillä: ${delta}.`,
   chartNoDataInRange: 'Ei dataa valitulla välillä.',
   chartCarryIn: (value: string, when: string) => `Viimeisin arvo ennen väliä: ${value} (${when}).`,
   chartSummary: (min: string, max: string, latest: string, when: string) =>

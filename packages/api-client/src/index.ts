@@ -29,18 +29,22 @@ import { createClient, createConfig } from './generated/client/index.js';
 import type { Client } from './generated/client/index.js';
 import {
   getBattery as generatedGetBattery,
+  getBatteryHistory as generatedGetBatteryHistory,
   getCalendar as generatedGetCalendar,
   getCharges as generatedGetCharges,
   getDrive as generatedGetDrive,
   getConsumption as generatedGetConsumption,
   getHealth as generatedGetHealth,
   getSession as generatedGetSession,
+  getSnapshot as generatedGetSnapshot,
   getSinceCharge as generatedGetSinceCharge,
   login as generatedLogin,
   logout as generatedLogout,
 } from './generated/sdk.gen.js';
 import type {
   BatteryCharts,
+  BatteryHistory,
+  ParkingObservation,
   BatteryRange,
   BatteryStatus,
   BatteryTiles,
@@ -96,6 +100,9 @@ import type {
   Restarts,
   Series,
   Session,
+  Signal,
+  SignalValue,
+  VehicleSnapshot,
   SinceChargeView,
   Unit,
   UnitSource,
@@ -103,6 +110,7 @@ import type {
 } from './generated/types.gen.js';
 import {
   zBatteryView,
+  zBatteryHistory,
   zCalendarView,
   zChargesView,
   zConsumptionView,
@@ -111,6 +119,7 @@ import {
   zHealth,
   zProblem,
   zSession,
+  zVehicleSnapshot,
   zSinceChargeView,
 } from './generated/zod.gen.js';
 
@@ -120,6 +129,8 @@ export type {
   DrivePair,
   DriveView,
   BatteryCharts,
+  BatteryHistory,
+  ParkingObservation,
   BatteryRange,
   BatteryStatus,
   BatteryTiles,
@@ -168,6 +179,9 @@ export type {
   Restarts,
   Series,
   Session,
+  Signal,
+  SignalValue,
+  VehicleSnapshot,
   SinceChargeView,
   Unit,
   UnitSource,
@@ -235,6 +249,7 @@ export type RequestOptions = {
 
 export type ApiClient = {
   readonly getHealth: (options?: RequestOptions) => Promise<ApiResult<Health>>;
+  readonly getSnapshot: (options?: RequestOptions) => Promise<ApiResult<VehicleSnapshot>>;
   /** GET /api/v1/session: the session of the request. */
   readonly getSession: (options?: RequestOptions) => Promise<ApiResult<Session>>;
   /** POST /api/v1/session: a login. The session cookie is HttpOnly; the page never sees it. */
@@ -248,6 +263,7 @@ export type ApiClient = {
   readonly getDrive: (query: GetDriveData['query'], options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
   readonly getCalendar: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<CalendarView>>;
+  readonly getBatteryHistory: (range: RangeKey, options?: RequestOptions) => Promise<ApiResult<BatteryHistory>>;
   /** GET /api/v1/battery?range=<range>: the battery view of one range. */
   readonly getBattery: (range: RangeKey, options?: RequestOptions) => Promise<ApiResult<BatteryView>>;
   /** GET /api/v1/consumption?range=<range>: the drives of one range. */
@@ -270,7 +286,9 @@ type Success<T> =
 type Parsed<T> = { readonly success: true; readonly data: T } | { readonly success: false };
 
 const healthBody: Success<Health> = { kind: 'json', schema: zHealth };
+const snapshotBody: Success<VehicleSnapshot> = { kind: 'json', schema: zVehicleSnapshot };
 const sessionBody: Success<Session> = { kind: 'json', schema: zSession };
+const batteryHistoryBody: Success<BatteryHistory> = { kind: 'json', schema: zBatteryHistory };
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
 const chargesBody: Success<ChargesView> = { kind: 'json', schema: zChargesView };
@@ -356,12 +374,18 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   return {
     getHealth: async (request = {}) =>
       run(request.signal, healthBody, async (signal) => generatedGetHealth({ client, signal })),
+    getSnapshot: async (request = {}) =>
+      run(request.signal, snapshotBody, async (signal) => generatedGetSnapshot({ client, signal })),
     getSession: async (request = {}) =>
       run(request.signal, sessionBody, async (signal) => generatedGetSession({ client, signal })),
     login: async (password, request = {}) =>
       run(request.signal, sessionBody, async (signal) => generatedLogin({ client, signal, body: { password } })),
     logout: async (request = {}) =>
       run(request.signal, noContent, async (signal) => generatedLogout({ client, signal })),
+    getBatteryHistory: async (range, request = {}) =>
+      run(request.signal, batteryHistoryBody, async (signal) =>
+        generatedGetBatteryHistory({ client, signal, query: { range } }),
+      ),
     getBattery: async (range, request = {}) =>
       run(request.signal, batteryBody, async (signal) => generatedGetBattery({ client, signal, query: { range } })),
     getSinceCharge: async (end, request = {}) =>

@@ -53,6 +53,21 @@ struct Counting {
 }
 
 impl BatterySource for Counting {
+    fn history<'a>(
+        &'a self,
+        request: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, crate::battery::history::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let report = crate::battery::tests::one_vehicle_snapshot(request.key);
+        Box::pin(async move {
+            Ok(crate::battery::history::Rows {
+                report,
+                extra: crate::battery::history::ExtraSeries::default(),
+                parking: telemetry_web_domain::battery::Limited::default(),
+            })
+        })
+    }
+
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let snapshot = crate::battery::tests::one_vehicle_snapshot(request.key);
@@ -804,6 +819,48 @@ async fn drive_details_are_session_only_and_require_both_utc_bounds() {
             .await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
     }
+}
+
+#[tokio::test]
+async fn battery_history_needs_a_session_and_the_agent_report_does_not_change() {
+    let app = App::with_token();
+    let uri = "/api/v1/battery/history?range=7d";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/BatteryHistory"}),
+    );
+    let old = app
+        .send(request(
+            "GET",
+            "/api/v1/battery?range=7d",
+            &[("authorization", &token)],
+        ))
+        .await;
+    assert_eq!(old.body, reply.body["report"]);
+    assert_eq!(old.body["charts"].as_object().unwrap().len(), 2);
+    assert!(old.body.get("parking").is_none());
+    let bad = app
+        .send(request(
+            "GET",
+            "/api/v1/battery/history?range=2d",
+            &[("cookie", &cookie)],
+        ))
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad.body["code"], "invalid_request");
 }
 
 #[tokio::test]

@@ -4,6 +4,7 @@
 //! the actual end of a partial day. No fixed 24-hour arithmetic here.
 
 pub mod charging;
+pub mod parking;
 pub mod since_charge;
 
 use jiff::Timestamp;

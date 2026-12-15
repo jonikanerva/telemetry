@@ -227,7 +227,7 @@ fn point(point: &domain::Point) -> Result<dto::Point, MapError> {
     })
 }
 
-fn series(series: &domain::SeriesView) -> Result<dto::Series, MapError> {
+pub(super) fn series(series: &domain::SeriesView) -> Result<dto::Series, MapError> {
     Ok(dto::Series {
         unit: unit(series.unit),
         carry_in: series

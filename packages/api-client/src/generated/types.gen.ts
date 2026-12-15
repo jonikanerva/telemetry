@@ -18,6 +18,29 @@ export type BatteryCharts = {
     soc: Series;
 };
 
+export type BatteryHistory = {
+    /**
+     * Usable readings in this range, excluding any earlier baseline.
+     */
+    capacity_samples: number;
+    energy_remaining: Series;
+    first_capacity_at: Instant | null;
+    module_max: Series;
+    /**
+     * Module thermistor observations. Celsius is assumed.
+     */
+    module_min: Series;
+    /**
+     * Complete, loss-free stays in this range, newest first.
+     */
+    parking: Array<ParkingObservation>;
+    parking_truncated: boolean;
+    /**
+     * The rolling report. Freshness also includes the two module fields.
+     */
+    report: BatteryView;
+};
+
 /**
  * The range of a response.
  */
@@ -1012,6 +1035,23 @@ export type LoginRequest = {
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
 
+export type ParkingObservation = {
+    /**
+     * Last minus first, in percentage points.
+     */
+    change_points: number | null;
+    climate_at: Instant | null;
+    end: Instant;
+    first: EventReading | null;
+    heater_at: Instant | null;
+    last: EventReading | null;
+    outside_first: EventReading | null;
+    outside_last: EventReading | null;
+    samples: number;
+    sentry_at: Instant | null;
+    start: Instant;
+};
+
 /**
  * One bucket of usable samples.
  */
@@ -1471,6 +1511,52 @@ export type GetBatteryResponses = {
 };
 
 export type GetBatteryResponse = GetBatteryResponses[keyof GetBatteryResponses];
+
+export type GetBatteryHistoryData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The time range that ends now. Required.
+         */
+        range: RangeKey;
+    };
+    url: '/api/v1/battery/history';
+};
+
+export type GetBatteryHistoryErrors = {
+    /**
+     * Invalid range.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request body too large.
+     */
+    413: Problem;
+    /**
+     * Stored data violation or internal failure.
+     */
+    500: Problem;
+    /**
+     * Unavailable, busy or timed out.
+     */
+    503: Problem;
+};
+
+export type GetBatteryHistoryError = GetBatteryHistoryErrors[keyof GetBatteryHistoryErrors];
+
+export type GetBatteryHistoryResponses = {
+    /**
+     * Battery observations and complete parked periods.
+     */
+    200: BatteryHistory;
+};
+
+export type GetBatteryHistoryResponse = GetBatteryHistoryResponses[keyof GetBatteryHistoryResponses];
 
 export type GetCalendarData = {
     body?: never;

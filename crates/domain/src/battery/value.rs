@@ -52,10 +52,7 @@ impl Field {
             Self::EnergyRemaining | Self::NominalFullPackEnergy => {
                 Unit::documented(UnitSymbol::KilowattHour)
             }
-            Self::OutsideTemp => Unit {
-                symbol: UnitSymbol::DegreeCelsius,
-                source: UnitSource::Assumed,
-            },
+            Self::OutsideTemp => Unit::ASSUMED_CELSIUS,
         }
     }
 }
@@ -70,6 +67,12 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// Tesla names the outside and module temperatures without a unit.
+    pub const ASSUMED_CELSIUS: Self = Self {
+        symbol: UnitSymbol::DegreeCelsius,
+        source: UnitSource::Assumed,
+    };
+
     const fn documented(symbol: UnitSymbol) -> Self {
         Self {
             symbol,
