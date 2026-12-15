@@ -183,23 +183,37 @@ fn a_loss_on_a_pre_departure_reading_marks_the_drive_and_rules_out_parking() {
 }
 
 #[test]
-fn a_drive_cannot_claim_a_change_starting_before_the_charge_ended() {
-    let r = report(
-        100,
-        &[(1, Charging), (10, Complete)],
-        &[(20, Moving), (80, Park)],
-        &[
-            (8, Energy, 20.0),
-            (20, Odometer, 1.0),
-            (80, Odometer, 3.0),
-            (25, Energy, 23.0),
-            (70, Energy, 22.0),
-        ],
-        &[],
-    );
-    assert_eq!(total(&r.drives), None);
-    assert_eq!(r.drives[0].energy.start, None);
-    assert_eq!(total(&r.unassigned), Some(-1.0));
+fn a_charge_reading_cannot_replace_or_hide_the_in_drive_pair() {
+    let run = |values: &[(i64, ValueField, f64)]| {
+        report(
+            100,
+            &[(1, Charging), (10, Complete)],
+            &[(20, Moving), (80, Park)],
+            values,
+            &[],
+        )
+    };
+    let mut values = vec![
+        (20, Odometer, 1.0),
+        (80, Odometer, 3.0),
+        (25, Energy, 23.0),
+        (70, Energy, 22.0),
+    ];
+    let without_charge = run(&values);
+    values.push((8, Energy, 20.0));
+    for r in [without_charge, run(&values)] {
+        assert_eq!(total(&r.drives), Some(-1.0));
+        assert_eq!(r.covered_km(), Some(2.0 * MILE_IN_KM));
+        assert_eq!(r.drives[0].energy.start.unwrap().at, at(25));
+        assert_eq!(r.drives[0].energy.end.unwrap().at, at(70));
+        assert!(r.unassigned.is_empty());
+    }
+    values.retain(|(t, _, _)| *t != 70);
+    let single = run(&values);
+    assert_eq!(single.drives[0].energy.start.unwrap().at, at(25));
+    assert_eq!(single.drives[0].energy.end, None);
+    assert_eq!(total(&single.drives), None);
+    assert_eq!(single.readings.change(), None);
 }
 
 #[test]

@@ -182,13 +182,16 @@ fn component(
         {
             return Readings::default();
         }
-        let mut values = readings(samples, field, activity, activity.start, end);
-        // Keep a start before the reporting boundary out of the total.
-        // Do not silently substitute a different in-drive reading.
-        if field == ValueField::EnergyRemaining {
-            values.start = values.start.filter(|s| s.at >= from);
-        }
-        values
+        // Bound the lookback before choosing the start. If the newest
+        // energy reading predates the charge end, a drive can still use
+        // two of its own observations. Odometer rules stay unchanged.
+        let earliest = lookback_start(activity.start);
+        let lower = if field == ValueField::EnergyRemaining {
+            earliest.max(from)
+        } else {
+            earliest
+        };
+        readings(samples, field, activity, activity.start, end, lower)
     };
     let energy = pair(ValueField::EnergyRemaining);
     let distance_km = if activity.kind == Kind::Drive {

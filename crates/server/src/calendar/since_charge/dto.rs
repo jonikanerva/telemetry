@@ -157,11 +157,81 @@ pub(super) fn view(rows: &Rows) -> Result<SinceChargeView, MapError> {
         wh_per_km: finite(report.wh_per_km())?,
         drive_kwh: finite(total(&report.drives))?,
         parking_kwh: finite(total(&report.parking))?,
-        unassigned_kwh: finite(total(&report.unassigned))?,
+        // A measured window with no unassigned intervals has a known
+        // remainder. Do not invent a zero for missing component readings.
+        unassigned_kwh: finite(
+            report
+                .readings
+                .change()
+                .map(|_| total(&report.unassigned).unwrap_or(0.0)),
+        )?,
         drives: events(&report.drives)?,
         parking: events(&report.parking)?,
         unassigned: events(&report.unassigned)?,
         gaps: map::gaps(&rows.gaps)?,
         truncated: report.truncated,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::Timestamp;
+    use telemetry_web_domain::{
+        battery::Limited,
+        charge::{ChargeState, charge_input},
+        consumption::{DriveSample, Gear, Samples, ValueField, gear_input},
+        journal::Timeline,
+    };
+
+    #[test]
+    fn empty_remainder_is_known_only_with_a_measured_window() {
+        let at = |s| Timestamp::from_second(s).unwrap();
+        let gears = gear_input(
+            Some(Gear::Park),
+            vec![(at(80), Gear::Park), (at(20), Gear::Moving)],
+            10,
+        );
+        let charges = charge_input(
+            None,
+            vec![
+                (at(10), ChargeState::Complete),
+                (at(1), ChargeState::Charging),
+            ],
+            10,
+        );
+        let timeline = Timeline::new(&gears, &charges, at(0), at(100), at(100));
+        let sample = |s, field, value| DriveSample {
+            at: at(s),
+            field,
+            value,
+        };
+        let values = [
+            sample(10, ValueField::EnergyRemaining, 40.0),
+            sample(20, ValueField::EnergyRemaining, 39.0),
+            sample(80, ValueField::EnergyRemaining, 38.0),
+            sample(20, ValueField::Odometer, 1.0),
+            sample(80, ValueField::Odometer, 3.0),
+        ];
+        let read = |points| {
+            view(&Rows {
+                generated_at: at(100),
+                to: at(100),
+                status: None,
+                report: timeline.since_charge(&Samples::new(points), &Limited::default()),
+                gaps: Limited::default(),
+            })
+            .unwrap()
+        };
+        let single = read(&values[..1]);
+        assert_eq!(single.unassigned_kwh, None);
+        assert_eq!(single.drive_kwh, None);
+        assert_eq!(single.parking_kwh, None);
+        let data = read(&values);
+        assert_eq!(data.net_kwh, Some(-2.0));
+        assert_eq!(data.drive_kwh, Some(-1.0));
+        assert_eq!(data.parking_kwh, Some(-1.0));
+        assert_eq!(data.unassigned_kwh, Some(0.0));
+        assert_eq!(data.unassigned.len(), 0);
+    }
 }
