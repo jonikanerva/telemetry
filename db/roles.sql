@@ -70,7 +70,8 @@
 --    remain. Then it grants USAGE on the schema and SELECT on the columns
 --    of `web_columns` only. Each grant is a column privilege, never a
 --    table privilege, so a column that a later migration adds stays
---    unreadable. The web role reads no latitude or longitude: it gets
+--    unreadable. After migration 2, the web role may execute only the
+--    bounded drive_positions function for locations (ADR 0022). It gets
 --    nothing on `vehicle_signal.latitude`, `longitude`, and `is_resend`,
 --    on `connectivity_event.network_interface` and `received_at`, or on
 --    `ingest_event.id`. It reads `bool_value` and `json_value` for the
@@ -205,6 +206,13 @@ BEGIN
             );
         END IF;
     END LOOP;
+    EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA %I FROM %I', schema_name, web_role);
+    IF to_regprocedure(format('%I.drive_positions(timestamptz,timestamptz)', schema_name)) IS NOT NULL THEN
+        EXECUTE format(
+            'GRANT EXECUTE ON FUNCTION %I.drive_positions(timestamptz,timestamptz) TO %I',
+            schema_name, web_role
+        );
+    END IF;
     RESET ROLE;
     EXECUTE format('REVOKE %I FROM CURRENT_USER', migrator_role);
 END

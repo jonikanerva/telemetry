@@ -106,6 +106,10 @@ Order of the steps:
 - With `DATABASE_URL`, `GET /api/v1/battery` answers only a request with
   a valid session (the session guard of ADR 0012); without a session it
   answers 401 and reads no database.
+- For drive routes, wait for the ingest deployment of migration 2,
+  then run step 3 without password variables and verify the function
+  grant and column denials as described in [ADR 0022](adr/0022-drive-positions.md).
+  The current web version needs no new grant until the route endpoint ships.
 - The grants of step 3 come before the merge of a version that reads a
   newly granted column. Without them, the new read fails with a privilege
   error: 500 `internal_error`, never an empty answer. The battery and
