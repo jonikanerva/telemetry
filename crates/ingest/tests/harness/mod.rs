@@ -8,8 +8,8 @@
 //!   test` build the examples of the package with the tests, into
 //!   `target/<profile>/examples/`, next to the `deps/` directory of the test
 //!   binary. [`fake_child`] finds it there.
-//! - Each run gets its own free loopback ports and its own configuration
-//!   file for the child, so tests can run in parallel.
+//! - Each run owns its loopback listeners across child restarts. The
+//!   [relay] forwards traffic to the ports of the current child.
 //! - A failed wait prints the log lines and the standard error of the
 //!   process ([`Ingest::report`]). A test with a database URL must not
 //!   print the URL, also when the process would leak it: the report
@@ -17,11 +17,12 @@
 //!   ([`withhold`]).
 //! - Drop kills the process; the fake child ends when its parent ends.
 
+mod relay;
+
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -56,26 +57,6 @@ pub fn fake_child() -> PathBuf {
         )
 }
 
-/// `N` loopback ports that are free now and differ from each other.
-///
-/// All listeners stay open until each port is read, so the operating
-/// system cannot give one port twice. After the return, another process
-/// can still take a port before the child binds it.
-pub fn free_ports<const N: usize>() -> [u16; N] {
-    let listeners: [TcpListener; N] =
-        std::array::from_fn(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap());
-    listeners.map(|listener| listener.local_addr().unwrap().port())
-}
-
-/// The ports of the child.
-#[derive(Debug, Clone, Copy)]
-pub struct ChildPorts {
-    pub upstream: u16,
-    pub zmq: u16,
-    pub metrics: u16,
-    pub control: u16,
-}
-
 /// A running `ingest run`.
 pub struct Ingest {
     child: Child,
@@ -85,54 +66,32 @@ pub struct Ingest {
     pub raw: Vec<String>,
     /// The parsed log events so far.
     pub events: Vec<Value>,
-    pub ports: ChildPorts,
+    relay: relay::Relay,
     pub health_port: u16,
     pub gate_port: u16,
-    config: PathBuf,
     /// The values that a report must not print ([`withhold`]).
     secrets: Vec<String>,
 }
-
-static RUNS: AtomicU64 = AtomicU64::new(0);
 
 impl Ingest {
     /// Starts `ingest run` with the fake child, the database URL, and the
     /// extra variables, and waits until both ports listen.
     pub fn start(database_url: &str, extra: &[(&str, String)]) -> Self {
-        let [upstream, zmq, metrics, control] = free_ports::<4>();
-        let ports = ChildPorts {
-            upstream,
-            zmq,
-            metrics,
-            control,
-        };
-        let config = std::env::temp_dir().join(format!(
-            "ingest-fake-{}-{}.json",
-            std::process::id(),
-            RUNS.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::write(
-            &config,
-            serde_json::json!({
-                "upstream_port": ports.upstream,
-                "zmq_port": ports.zmq,
-                "metrics_port": ports.metrics,
-                "control_port": ports.control,
-            })
-            .to_string(),
-        )
-        .unwrap();
+        let relay = relay::Relay::start();
         let mut vars: Vec<(&str, String)> = vec![
             ("PORT", "0".to_owned()),
             ("INGEST_GATE_PORT", "0".to_owned()),
-            ("INGEST_UPSTREAM_PORT", ports.upstream.to_string()),
-            ("INGEST_ZMQ_PORT", ports.zmq.to_string()),
-            ("INGEST_METRICS_PORT", ports.metrics.to_string()),
+            ("INGEST_UPSTREAM_PORT", relay.upstream.to_string()),
+            ("INGEST_ZMQ_PORT", relay.zmq.to_string()),
+            ("INGEST_METRICS_PORT", relay.metrics.to_string()),
             (
                 "INGEST_CHILD_PROGRAM",
                 fake_child().to_string_lossy().into_owned(),
             ),
-            ("INGEST_CHILD_CONFIG", config.to_string_lossy().into_owned()),
+            (
+                "INGEST_CHILD_CONFIG",
+                relay.path.to_string_lossy().into_owned(),
+            ),
             ("DATABASE_URL", database_url.to_owned()),
         ];
         vars.extend(extra.iter().cloned());
@@ -153,10 +112,9 @@ impl Ingest {
             stderr,
             raw: Vec::new(),
             events: Vec::new(),
-            ports,
+            relay,
             health_port: 0,
             gate_port: 0,
-            config,
             secrets: secrets_of(database_url),
         };
         ingest.health_port = ingest.port_of("listening");
@@ -307,7 +265,7 @@ impl Ingest {
     /// Sends a command to the control port of the fake child and returns
     /// the answer.
     pub fn control(&self, command: &str) -> String {
-        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, self.ports.control)).unwrap();
+        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, self.relay.control)).unwrap();
         stream.set_read_timeout(Some(WAIT)).unwrap();
         command_on(
             &stream,
@@ -528,7 +486,6 @@ impl Drop for Ingest {
         // expected then, and do not matter.
         self.child.kill().ok();
         self.child.wait().ok();
-        std::fs::remove_file(&self.config).ok();
     }
 }
 
