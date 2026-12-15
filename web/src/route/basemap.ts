@@ -81,6 +81,7 @@ export function attach(container: HTMLDivElement, fixes: readonly Fix[], handler
       dragRotate: false,
       touchPitch: false,
       pitchWithRotate: false,
+      maxPitch: 0,
       scrollZoom: false,
       renderWorldCopies: false,
       fadeDuration: 0,
@@ -88,6 +89,7 @@ export function attach(container: HTMLDivElement, fixes: readonly Fix[], handler
       transformRequest: (url) => ({ url: prefix + url }),
     });
     map = instance;
+    instance.keyboard.disableRotation();
     instance.touchZoomRotate.disableRotation();
     let points: XY[] = [];
     const project = () => {

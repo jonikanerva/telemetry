@@ -111,8 +111,11 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
   const start = points[0],
     end = points.at(-1);
   const markerLabel = (point: XY, label: string, begin: boolean) => {
+    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height) return null;
     const x = Math.min(width - 30, Math.max(30, point.x));
-    const y = point.y + (begin ? -22 : 22);
+    // Keep the text inside the plot when a visible point approaches an edge.
+    const above = begin ? point.y >= 34 : point.y > height - 34;
+    const y = point.y + (above ? -22 : 22);
     return (
       <g className={begin ? 'route-first' : 'route-last'}>
         <circle cx={point.x} cy={point.y} r="6" />
@@ -160,50 +163,50 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
             </g>
           ) : null}
         </svg>
-        {online ? (
-          <>
-            <div className="route-zoom">
-              <button
-                type="button"
-                aria-label={fi.routeZoomIn}
-                onClick={() => {
-                  controls.current?.zoom(1);
-                }}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                aria-label={fi.routeZoomOut}
-                onClick={() => {
-                  controls.current?.zoom(-1);
-                }}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  controls.current?.zoom(0);
-                }}
-              >
-                {fi.routeFit}
-              </button>
-            </div>
-            <div className="route-attribution">
-              <a rel="noreferrer" target="_blank" href="https://openfreemap.org/">
-                OpenFreeMap
-              </a>{' '}
-              <a rel="noreferrer" target="_blank" href="https://openmaptiles.org/">
-                © OpenMapTiles
-              </a>{' '}
-              <a rel="noreferrer" target="_blank" href="https://www.openstreetmap.org/copyright">
-                © OpenStreetMap
-              </a>
-            </div>
-          </>
-        ) : null}
       </div>
+      {online ? (
+        <div className="route-map-footer">
+          <div className="route-zoom">
+            <button
+              type="button"
+              aria-label={fi.routeZoomIn}
+              onClick={() => {
+                controls.current?.zoom(1);
+              }}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              aria-label={fi.routeZoomOut}
+              onClick={() => {
+                controls.current?.zoom(-1);
+              }}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                controls.current?.zoom(0);
+              }}
+            >
+              {fi.routeFit}
+            </button>
+          </div>
+          <div className="route-attribution">
+            <a rel="noreferrer" target="_blank" href="https://openfreemap.org/">
+              OpenFreeMap
+            </a>{' '}
+            <a rel="noreferrer" target="_blank" href="https://openmaptiles.org/">
+              © OpenMapTiles
+            </a>{' '}
+            <a rel="noreferrer" target="_blank" href="https://www.openstreetmap.org/copyright">
+              © OpenStreetMap
+            </a>
+          </div>
+        </div>
+      ) : null}
       <div className="route-actions">
         <div>
           <span>{fi.routeTravelled}</span>

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { loginByApi, resetAuth } from './auth-support.js';
 import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, test } from './support.js';
-import type { Request } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   await resetAuth(request);
@@ -17,10 +17,103 @@ const background = {
   layers: [{ id: 'base', type: 'background', paint: { 'background-color': '#304358' } }],
 };
 
+async function openMap(page: Page, east: number) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.context().route(endpoint + '/**', async (r) => {
+    await r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
+  });
+  await page.route('**/api/v1/drive/route', async (r) => {
+    await r.fulfill({
+      json: {
+        samples: [
+          { at: '2026-11-25T09:00:00Z', position: { latitude: 10.01, longitude: east } },
+          { at: '2026-11-25T09:00:05Z', position: { latitude: 10, longitude: 10 } },
+        ],
+        truncated: false,
+        gaps: { items: [], truncated: false },
+      },
+    });
+  });
+  await page.goto('/?end=2026-11-25&days=1&kind=drive');
+  await page.locator('.journal-row').first().click();
+  await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+  const route = page.getByRole('region', { name: 'Ajoreitti' });
+  await route.getByRole('button', { name: 'Taustakartta' }).click();
+  await route.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
+  await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+  await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
+  return route;
+}
+
 for (const phone of [false, true]) {
   const mode = phone ? 'dark' : 'light';
   test.describe('drive route ' + mode, () => {
     test.use({ viewport: { width: phone ? 320 : 1280, height: 840 }, hasTouch: phone, colorScheme: mode });
+    test('map controls and attribution leave both endpoint labels clear on fit and reset', async ({ page }) => {
+      // Run northeast to southwest, with labels in the two opposing corners.
+      const route = await openMap(page, phone ? 10.0086 : 10.037);
+      const checkLabels = async () => {
+        await expect(route.getByRole('link')).toHaveCount(3);
+        await expect(route.getByRole('button', { name: 'Sovita' })).toBeVisible();
+        for (const label of ['Alku', 'Loppu']) {
+          const text = route.getByText(label, { exact: true });
+          await expect(text).toBeVisible();
+          const clear = await text.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const plot = node.closest('svg')?.getBoundingClientRect();
+            if (!plot) return false;
+            const inside =
+              box.left >= plot.left && box.right <= plot.right && box.top >= plot.top && box.bottom <= plot.bottom;
+            return (
+              inside &&
+              [...document.querySelectorAll('.route-zoom, .route-attribution')].every((item) => {
+                const rect = item.getBoundingClientRect();
+                return (
+                  rect.right <= box.left || rect.left >= box.right || rect.bottom <= box.top || rect.top >= box.bottom
+                );
+              })
+            );
+          });
+          expect(clear, label).toBe(true);
+        }
+      };
+      await checkLabels();
+      await route.getByRole('button', { name: 'Lähennä karttaa' }).click();
+      await route.getByRole('button', { name: 'Sovita' }).click();
+      await checkLabels();
+    });
+
+    test('map zoom hides offscreen endpoints and fit restores both labels', async ({ page }) => {
+      const route = await openMap(page, 10.1);
+      const labels = route.locator('.route-plane text');
+      await expect(labels).toHaveCount(2);
+      await route.getByRole('button', { name: 'Lähennä karttaa' }).click();
+      await expect(labels).toHaveCount(0);
+      await route.getByRole('button', { name: 'Sovita' }).click();
+      await expect(labels).toHaveText(['Alku', 'Loppu']);
+    });
+
+    test('map keyboard stays flat and still supports pan, zoom and reset', async ({ page }) => {
+      const route = await openMap(page, 10.1);
+      const canvas = route.locator('.maplibregl-canvas');
+      const line = route.locator('.route-full');
+      const initial = await line.getAttribute('d');
+      if (!initial) throw new Error('Missing fitted route');
+      const fit = route.getByRole('button', { name: 'Sovita' });
+      await canvas.press('Shift+ArrowUp');
+      await expect(line).toHaveAttribute('d', initial);
+      await canvas.press('Shift+ArrowLeft');
+      await expect(line).toHaveAttribute('d', initial);
+      await canvas.press('ArrowRight');
+      await expect(line).not.toHaveAttribute('d', initial);
+      await fit.click();
+      await expect(line).toHaveAttribute('d', initial);
+      await canvas.press('=');
+      await expect(line).not.toHaveAttribute('d', initial);
+      await fit.click();
+      await expect(line).toHaveAttribute('d', initial);
+    });
+
     test('keeps positions private, scrubs the route, and opens a map only for this drive', async ({
       page,
       context,
