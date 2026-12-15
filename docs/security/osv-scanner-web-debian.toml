@@ -10,8 +10,9 @@
 # image does not extend an expiry. The service telemetry-web has a public
 # domain (W4). The accepted glibc and gcc-14 entries rest on the faulty
 # function, not on the network exposure: the server does not load
-# libstdc++ (W3), does not import the faulty glibc functions or a locale
-# function (W5), and no HTTP request sets the environment (W4).
+# libstdc++ (W3), limits glibc imports (W5), and no HTTP request sets
+# the environment (W4). The resolver decision also requires the absence
+# of RES_NOAAAA in the deployment.
 # An accepted glibc entry, or an entry with W5 in its reason, needs a row
 # with its ID and the faulty functions in the table faulty_imports of
 # scripts/image-check-web.sh. scripts/image-check-web-test.sh (in
@@ -161,6 +162,11 @@ id = "DEBIAN-CVE-2026-146838"
 effectiveUntil = 2027-01-25
 reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on 2026-12-09. The server loads glibc. The fault needs the CP1255 locale yi_US. The server does not import wcrtomb, wcsrtombs, or wcsnrtombs. The locale stays C, because the server imports no setlocale, newlocale, or uselocale (W5). See docs/security/image-advisories.md#web-image"
 
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148716"
+effectiveUntil = 2027-01-25
+reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-15. Both services use DNS. RES_NOAAAA is off. W5 also checks direct resolver state imports. See docs/security/image-advisories.md#resolver-settings"
+
 
 # --- libzstd ---
 [[IgnoredVulns]]
@@ -299,6 +305,41 @@ reason = "Web image, group on disk only: accepted, not affected. No fix in Debia
 id = "DEBIAN-CVE-2026-82560"
 effectiveUntil = 2027-01-25
 reason = "Web image, group on disk only: accepted, not affected. No fix in Debian 13 on 2026-11-26. The server does not execute or load this package (W2, W3). See docs/security/image-advisories.md#web-image"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139841"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139842"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139843"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139845"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148636"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. CPAN::Meta::YAML is absent. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-151128"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. Module::Load is absent. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-151129"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. Module::Load is absent. The web server runs no Perl (W2 and W3). See docs/security/image-advisories.md#perl-modules"
 
 
 # --- shadow ---

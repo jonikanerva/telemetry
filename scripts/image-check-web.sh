@@ -63,7 +63,9 @@
 set -euf
 
 # The glibc entry points that the server must not import (W4, W5). Each row
-# is a key and its symbol patterns. The key is the ID of the advisory, or
+# for the resolver guards access to mutable state. Normal getaddrinfo
+# remains necessary. The image and release checks cover resolver options.
+# Each row has a key and its symbol patterns. The key is the ID of the advisory, or
 # W5 for the earlier glibc advisories, or W4 for the functions that change
 # the environment. An entry of docs/security/osv-scanner-web-debian.toml
 # that rests on W5 needs a row with its ID and at least one symbol pattern
@@ -73,6 +75,7 @@ faulty_imports='
 DEBIAN-CVE-2026-145112 regcomp regexec
 DEBIAN-CVE-2026-146837 catopen catgets
 DEBIAN-CVE-2026-146838 wcrtomb __wcrtomb_chk wcsrtombs __wcsrtombs_chk wcsnrtombs __wcsnrtombs_chk setlocale newlocale uselocale
+DEBIAN-CVE-2026-148716 __res_state _res res_n* __res_n*
 W5 re_comp re_exec re_compile_* re_search* re_match* re_set_registers rpmatch glob glob64 __glob64* wordexp iconv iconv_open iconv_close *gettext bindtextdomain bind_textdomain_codeset textdomain *wscanf
 W4 setenv putenv unsetenv clearenv
 '
@@ -367,6 +370,8 @@ wait_for_health 30
 echo "/health 200 after about $(($(date +%s) - started_at)) s"
 
 echo "image-check-web: 1. PID 1, user, capabilities, libraries"
+docker exec -i --user 10001:10001 "$name" sh -s < scripts/image-check-resolver.sh ||
+  fail "repeat the resolver assessment for the web image"
 [ "$(in_container cat /proc/1/cmdline | tr '\0' ' ')" = "/usr/local/bin/telemetry-web-server serve " ] ||
   fail "PID 1 is not telemetry-web-server serve"
 status="$(in_container cat /proc/1/status)"

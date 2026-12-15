@@ -143,6 +143,11 @@ id = "DEBIAN-CVE-2026-146838"
 effectiveUntil = 2027-01-25
 reason = "Accepted: no fix in Debian 13 on 2026-12-09. The running server process loads this library. See docs/security/image-advisories.md#debian-13-base"
 
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148716"
+effectiveUntil = 2027-01-25
+reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-15. Both services use DNS. RES_NOAAAA is off. See docs/security/image-advisories.md#resolver-settings"
+
 
 # --- libzstd ---
 [[IgnoredVulns]]
@@ -281,6 +286,41 @@ reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does 
 id = "DEBIAN-CVE-2026-82560"
 effectiveUntil = 2027-01-25
 reason = "Accepted: no fix in Debian 13 on 2026-11-26. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139841"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139842"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139843"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-139845"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. File::Path is installed but unused. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148636"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. CPAN::Meta::YAML is absent. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-151128"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. Module::Load is absent. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-151129"
+effectiveUntil = 2027-01-25
+reason = "No Debian 13 fix on 2026-12-15. Module::Load is absent. Neither the entrypoint nor either server runs Perl. See docs/security/image-advisories.md#perl-modules"
 
 
 # --- shadow ---
