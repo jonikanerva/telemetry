@@ -1,6 +1,7 @@
 // Canonicalise the selection only after the parent has checked the session.
 // A reload and Back then restore the date even after local midnight.
 import { createRoute, redirect } from '@tanstack/react-router';
+import { ChargesPage } from '../charging/ChargesPage.js';
 import { OverviewPage } from '../overview/OverviewPage.js';
 import { validateSelection, todayInHelsinki } from '../overview/selection.js';
 import { SinceChargePage } from '../since-charge/SinceChargePage.js';
@@ -32,6 +33,8 @@ export const indexRoute = createRoute({
 
 function Overview() {
   const { current, today } = indexRoute.useRouteContext();
+  if (current.view === 'charges')
+    return <ChargesPage key={current.end + String(current.days)} current={current} today={today} />;
   if (current.view === 'energy') return <SinceChargePage current={current} today={today} />;
   return <OverviewPage current={current} today={today} />;
 }

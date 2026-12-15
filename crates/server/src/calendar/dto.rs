@@ -400,7 +400,7 @@ fn event_values(v: journal::Measurements) -> Result<EventValues, MapError> {
     })
 }
 
-fn event(e: &journal::Entry) -> Result<CalendarEvent, MapError> {
+pub(super) fn event(e: &journal::Entry) -> Result<CalendarEvent, MapError> {
     let (state, end) = match e.end {
         SessionEnd::Ended(at) => (CalendarEnd::Ended, Some(instant(at)?)),
         SessionEnd::InProgress => (CalendarEnd::InProgress, None),

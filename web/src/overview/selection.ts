@@ -6,7 +6,7 @@ export type Selection = {
   readonly end: string;
   readonly days: 1 | 7 | 30;
   readonly kind?: CalendarKind;
-  readonly view?: 'energy';
+  readonly view?: 'energy' | 'charges';
 };
 
 export function todayInHelsinki(now: number): string {
@@ -21,7 +21,7 @@ export function validateSelection(raw: Record<string, unknown>): Partial<Selecti
   const days = raw['days'];
   const kind = raw['kind'];
   return {
-    ...(raw['view'] === 'energy' ? { view: 'energy' } : {}),
+    ...(raw['view'] === 'energy' || raw['view'] === 'charges' ? { view: raw['view'] } : {}),
     ...(kind === 'drive' || kind === 'charge' || kind === 'parked' ? { kind } : {}),
     ...(isCalendarDate(end) ? { end } : {}),
     ...(days === 1 || days === 7 || days === 30 ? { days } : {}),

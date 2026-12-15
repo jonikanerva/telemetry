@@ -69,6 +69,20 @@ impl ConsumptionSource for Counting {
 }
 
 impl crate::calendar::CalendarSource for Counting {
+    fn charging<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::charging::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let period = request.period("2026-03-30T12:00:00Z".parse().unwrap())?;
+            crate::calendar::charging::Rows::empty(
+                &period,
+                telemetry_web_domain::battery::VehicleCount::None,
+            )
+        })
+    }
+
     fn since_charge<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -785,6 +799,43 @@ async fn drive_details_are_session_only_and_require_both_utc_bounds() {
         "start=2026-01-01T11:00:00Z&end=2026-03-29T12:00:00Z",
     ] {
         let path = format!("/api/v1/drive?{query}");
+        let reply = app
+            .send(request("GET", &path, &[("cookie", &cookie)]))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn charge_history_and_comparison_require_an_owner_session() {
+    let app = App::with_token();
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    let uri = "/api/v1/charges?end=2026-03-29&days=7&first=2026-03-28T11:00:00Z&second=2026-03-29T11:00:00Z";
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.body["sessions"], json!([]));
+    assert!(reply.body["comparison"].is_null());
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref":"#/components/schemas/ChargesView"}),
+    );
+    for query in [
+        "end=2026-03-29&days=31",
+        "end=2026-03-31&days=1",
+        "end=2026-03-29&days=1&first=2026-03-29T11:00:00Z",
+        "end=2026-03-29&days=1&location=true",
+    ] {
+        let path = format!("/api/v1/charges?{query}");
         let reply = app
             .send(request("GET", &path, &[("cookie", &cookie)]))
             .await;
