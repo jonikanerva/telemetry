@@ -163,6 +163,8 @@ export const fi = {
   inspectOpen: 'Tutki ajoa',
   inspectClose: 'Piilota ajon mittaukset',
   inspectTitle: 'Ajon kulku',
+  inspectWholeDrive:
+    'Koko ajon arvio käyttää päiväkirjan lähtölukemaa. Viime latauksesta laskettu osuus voi alkaa myöhemmin, jos lähtölukema edeltää latauksen päättymistä.',
   inspectLoading: 'Haetaan ajon mittauksia…',
   inspectSpeed: 'Nopeus',
   inspectSoc: 'Varaustaso',

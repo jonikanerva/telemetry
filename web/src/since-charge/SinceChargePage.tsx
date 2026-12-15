@@ -275,7 +275,14 @@ function EventRow({ item, group }: { readonly item: EnergyEvent; readonly group:
         </dl>
         {note === null ? null : <p>{note}</p>}
         {item.data_loss ? <p className="day-loss">{fi.energyGap}</p> : null}
-        {drive && item.end !== null ? <DriveInspection start={item.start} end={item.end} /> : null}
+        {drive && item.end !== null ? (
+          <>
+            {item.first === null || Date.parse(item.first.at) > Date.parse(item.start) ? (
+              <p>{fi.inspectWholeDrive}</p>
+            ) : null}
+            <DriveInspection start={item.start} end={item.end} />
+          </>
+        ) : null}
       </div>
     </details>
   );
