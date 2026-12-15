@@ -340,7 +340,11 @@ pub fn derive_view(
 /// The newest row of `field` before `now`. Two rows of one field never
 /// share `created_at` (the key of the table); among rows of a test that
 /// do, the first wins.
-fn newest(rows: &[StoredRow], field: SnapshotField, now: Timestamp) -> Option<&StoredRow> {
+pub(crate) fn newest(
+    rows: &[StoredRow],
+    field: SnapshotField,
+    now: Timestamp,
+) -> Option<&StoredRow> {
     rows.iter()
         .filter(|row| row.field == field.number() && row.created_at < now)
         .fold(None, |best: Option<&StoredRow>, row| match best {

@@ -79,6 +79,12 @@ Rules:
      at the start with the event `invalid_configuration` and the field
      `name` `WEB_AGENT_TOKEN_SHA256`; the healthcheck then fails, and
      Railway keeps the old deployment.
+   - `SPOT_PRICE_API_KEY` is optional and secret. Supply it only to
+     `telemetry-web` through secret input. Never print it. Confirm the
+     account time zone and contract history privately. See README,
+     “Home electricity and the next charge”, for optional assumptions.
+     Removing the variable and redeploying disables price reads without
+     changing stored history.
    - `DATABASE_URL` is a secret:
      `postgresql://telemetry_web:<web password>@<host>/neondb?sslmode=verify-full`,
      with the direct host of the owner URL of step 3, not the `-pooler`
@@ -145,7 +151,7 @@ with its reason.
 | Deployed revision      | `railway ssh -- sh -c 'echo $RAILWAY_GIT_COMMIT_SHA'`, or the deployment view               | The merge commit SHA.                                                                                        |
 | Health and version     | `curl -s https://tesla.calmdonut.com/health`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
 | User of the process    | `railway ssh -- grep -e ^Uid -e ^Gid /proc/1/status /proc/[0-9]*/status`                    | The server process has `Uid` and `Gid` 10001.                                                                |
-| No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, or an agent token. Record only the count of such lines. |
+| No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, an agent token, a price, or a price service key. Record only the count of such lines. |
 | API without a session  | `curl -s -i https://tesla.calmdonut.com/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Battery API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
 | Snapshot API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |

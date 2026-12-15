@@ -66,7 +66,7 @@ pub trait SnapshotSource: Send + Sync + fmt::Debug {
 /// The state of the handler: the data source.
 #[derive(Debug, Clone)]
 pub struct State {
-    source: Arc<dyn SnapshotSource>,
+    pub(crate) source: Arc<dyn SnapshotSource>,
 }
 
 impl State {

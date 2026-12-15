@@ -257,7 +257,8 @@ active period. Invalid samples and recorded losses break coverage.
 No reset is assumed. The estimate divides the battery gain by positive
 grid input only when both cover the same complete session, the boundary
 samples coincide, and the gain lies between zero and the input.
-A partial subtotal stays partial. Cost is unknown.
+A partial subtotal stays partial. Only a confirmed home session with
+grid intervals can have a cost estimate (below).
 
 Select another DC charge in the same period to compare. The optional
 `first` and `second` parameters identify the two journal starts in UTC.
@@ -267,6 +268,49 @@ at pauses, losses, invalid samples, and gaps over two minutes. An
 unmatched charge sample breaks the comparison. For nondecreasing traces
 the times cover the widest shared continuous rise, with linear estimates
 at its boundaries. No common rise means no elapsed comparison.
+
+## Home electricity and the next charge
+
+Open **Seuraava lataus** from **Lataukset** or bookmark `/next-charge`.
+The owner session protects both pages and `GET /api/v1/next-charge`.
+The page estimates what a charge at home would cost. It never schedules
+a charge or contacts the car or Home Assistant.
+
+Set the optional secret `SPOT_PRICE_API_KEY` on **telemetry-web** only,
+as the raw key, without the bearer prefix. The service account needs the
+correct contract history and Europe/Helsinki time zone. Leave the key
+unset to disable both price reads. No browser variable or database
+migration is needed. The optional server variables below are assumptions
+for future charging only. Use decimal points.
+
+| Variable | Assumption | Default | Range |
+| --- | --- | --- | --- |
+| `HOME_USABLE_KWH` | Usable battery energy | 75 kWh | 1 to 200 |
+| `HOME_CHARGING_KW` | Constant grid power | 11 kW | 1 to 22 |
+| `HOME_LOSS_PERCENT` | Share of grid energy lost | 10% | 0 to 50 |
+
+- **History.** Split each measured AC counter delta uniformly over its
+  elapsed time. Multiply the energy in each covered part by that
+  interval's historical total in cents/kWh, including margin, transfer,
+  tax and VAT. Each tariff applies from its start up to its exclusive
+  end. Show the priced kWh and only a subtotal if either the counter or
+  the tariffs have gaps. Missing history stays missing.
+- **Plan.** Use the newest `Soc` and `ChargeLimitSoc` observations.
+  A reading older than 20 minutes is stale. Without fresh charge level
+  there is no estimate. Without a fresh limit only the independent 80%
+  and 100% comparisons remain. Grid kWh equal usable capacity times the
+  positive percentage-point gain divided by 100 minus the loss percentage.
+  The service searches published intervals from now through tomorrow,
+  with no earlier completion deadline. It rounds the window to whole
+  tariffs. Only the search duration rounds up to minutes. A partial last
+  tariff costs only its used share. The indicator uses the returned
+  whole-window average before display rounding. Starting now uses the
+  same charging time across the published tariffs, including a partial
+  first interval. Missing coverage means no savings comparison.
+
+The [price integration decision](docs/adr/0023-home-charging-prices.md)
+describes the request boundaries. Check the actual account coverage,
+model inputs, and the parked browser privately before relying on estimates.
 
 ## Agent token
 

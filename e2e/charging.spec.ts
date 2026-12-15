@@ -103,3 +103,22 @@ test('the same overnight charge opens from each day, separate from empty, ongoin
   await expect(page.getByTestId('failure')).toContainText('Tietoja ei saatu');
   await expect(page.getByText('Valitulla jaksolla ei havaittu latauksia.')).toHaveCount(0);
 });
+
+test('the overnight meter stays visible when the price service fails', async ({ page, baseURL }) => {
+  await page.goto('/?end=2026-11-23&days=1&view=charges');
+  const cost = page.locator('.charge-cost');
+  await expect(cost).toContainText('Hinta-arvio · 0,11 €');
+  await expect(cost).toContainText('Hinnoiteltu 0,72 / 0,72 kWh');
+  await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-partial', url: baseURL ?? '' }]);
+  await page.getByRole('button', { name: 'Päivitä' }).click();
+  await expect(cost).toContainText('Osasumma · 0,04 €');
+  await expect(cost).toContainText('Hinnoiteltu 0,36 / 0,72 kWh');
+  await expect(cost).toContainText('Mittauksia tai hintoja puuttuu');
+  await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-outage', url: baseURL ?? '' }]);
+  await page.getByRole('button', { name: 'Päivitä' }).click();
+  await expect(cost).toContainText('Hintapalveluun ei saatu yhteyttä');
+  await expect(page.locator('.charge-session')).toContainText('0,72 kWh');
+  await page.getByRole('link', { name: 'Seuraava lataus' }).press('Enter');
+  await expect(page).toHaveURL(/\/next-charge$/);
+  await expect(page.locator('.plan-notes')).toContainText('Hintapalvelu ei vastaa');
+});

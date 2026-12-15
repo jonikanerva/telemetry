@@ -95,10 +95,9 @@
    for each run. Reason: experiment E4 showed that WebKit drops a
    `__Host-` `Secure` cookie over `http://localhost`, and the session
    cookie of the login needs that prefix in all three engines (superseded:
-   chromium only, see Status). rustls and
-   tokio-rustls are optional dependencies of the feature, so the release
-   binary has no TLS code; `serve` stays plain HTTP behind the Railway
-   proxy. Alternatives: a session cookie without the `__Host-` prefix or
+   chromium only, see Status). ADR 0023 adds outbound TLS to the release
+   binary. Only the test server accepts TLS connections. `serve` stays
+   plain HTTP behind the Railway proxy. Alternatives: a session cookie without the `__Host-` prefix or
    without `Secure` in the tests only (the tests would not check the
    production cookie); a TLS proxy in front of the test server (one more
    tool to pin and run).

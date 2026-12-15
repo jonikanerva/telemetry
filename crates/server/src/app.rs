@@ -123,6 +123,7 @@ pub struct AppState {
     pub snapshot: snapshot::State,
     /// The state of the calendar API.
     pub calendar: calendar::State,
+    pub(crate) spot: crate::spot::Spot,
 }
 
 impl AppState {
@@ -143,6 +144,7 @@ impl AppState {
             consumption,
             snapshot,
             calendar,
+            spot: crate::spot::Spot::disabled(),
         }
     }
 
@@ -151,14 +153,16 @@ impl AppState {
     #[must_use]
     pub fn from_config(config: &Config) -> Self {
         let (battery, consumption, snapshot, calendar) = battery::State::new(&config.battery);
-        Self::new(
+        let mut state = Self::new(
             config.version.clone(),
             auth::State::new(&config.auth),
             battery,
             consumption,
             snapshot,
             calendar,
-        )
+        );
+        state.spot = config.spot.clone();
+        state
     }
 
     /// The state of `serve-test`: each slice builds its test state, for
@@ -167,14 +171,16 @@ impl AppState {
     #[must_use]
     pub fn for_test_server(config: &Config) -> Self {
         let (battery, consumption, snapshot, calendar) = battery::test_state(&config.battery);
-        Self::new(
+        let mut state = Self::new(
             config.version.clone(),
             auth::test_state(&config.auth),
             battery,
             consumption,
             snapshot,
             calendar,
-        )
+        );
+        state.spot = crate::spot::Spot::fixture();
+        state
     }
 
     /// The state of the unit tests of the router.

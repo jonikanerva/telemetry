@@ -4,9 +4,8 @@
 //! reach the server over HTTPS, as the browser reaches production through
 //! the Railway proxy. Chromium also keeps the `__Host-` session cookie over
 //! `http://localhost`, so the cookie alone does not need TLS. The command `serve`
-//! serves plain HTTP behind the Railway proxy and has no TLS: the release
-//! build does not enable the feature, so it does not compile this module,
-//! rustls, or tokio-rustls.
+//! serves plain HTTP behind the Railway proxy. Its outbound TLS clients
+//! do not use this module.
 //!
 //! - **Versions:** TLS 1.3 and TLS 1.2.
 //! - **Crypto provider:** aws-lc-rs, the one rustls provider of the

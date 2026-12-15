@@ -4,6 +4,7 @@ use crate::battery::{
     map::{self, MapError, instant},
 };
 use crate::calendar::dto::{CalendarDays, CalendarEvent, EventReading, event};
+use crate::spot::Historical;
 use crate::wire::Instant;
 use serde::{Deserialize, Serialize};
 use telemetry_web_domain::{
@@ -63,6 +64,7 @@ pub struct ChargeDetail {
     pub event: CalendarEvent,
     pub mode: ChargeMode,
     pub place: ChargePlace,
+    pub cost: ChargeCost,
     pub pauses: u32,
     /// `EnergyRemaining` in kWh. May precede the event by up to one hour.
     #[schema(required = true)]
@@ -151,13 +153,51 @@ fn reading(s: Sample) -> Result<EventReading, MapError> {
     })
 }
 
-fn detail(s: &Detail) -> Result<ChargeDetail, MapError> {
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ChargeCost {
+    UnconfirmedHome,
+    NoInput,
+    Disabled,
+    Unavailable,
+    Missing,
+    Estimate {
+        euros: f64,
+        priced_kwh: f64,
+        /// False if either meter or tariff coverage is partial.
+        complete: bool,
+    },
+}
+
+fn cost(s: &Detail, history: &Historical) -> ChargeCost {
+    if s.place != Place::Home {
+        return ChargeCost::UnconfirmedHome;
+    }
+    if s.grid.intervals.is_empty() {
+        return ChargeCost::NoInput;
+    }
+    if history.disabled {
+        return ChargeCost::Disabled;
+    }
+    match telemetry_web_domain::pricing::estimate(&s.grid.intervals, &history.prices) {
+        Some(amount) => ChargeCost::Estimate {
+            euros: amount.euros,
+            priced_kwh: amount.kwh,
+            complete: s.grid.complete && amount.complete,
+        },
+        None if history.failed => ChargeCost::Unavailable,
+        None => ChargeCost::Missing,
+    }
+}
+
+fn detail(s: &Detail, history: &Historical) -> Result<ChargeDetail, MapError> {
     let grid_kwh = s.grid.subtotal();
     if grid_kwh.is_some_and(|kwh| !kwh.is_finite()) {
         return Err(MapError);
     }
     Ok(ChargeDetail {
         event: event(&s.event)?,
+        cost: cost(s, history),
         mode: match s.mode {
             Mode::Ac => ChargeMode::Ac,
             Mode::Dc => ChargeMode::Dc,
@@ -213,7 +253,11 @@ fn aligned(points: &[Aligned]) -> Result<Vec<DcPoint>, MapError> {
         .collect()
 }
 
-pub(super) fn view(rows: &Rows, query: &ChargesQuery) -> Result<ChargesView, MapError> {
+pub(super) fn view(
+    rows: &Rows,
+    query: &ChargesQuery,
+    history: &Historical,
+) -> Result<ChargesView, MapError> {
     let selected = query
         .first
         .zip(query.second)
@@ -239,7 +283,7 @@ pub(super) fn view(rows: &Rows, query: &ChargesQuery) -> Result<ChargesView, Map
             .history
             .sessions
             .iter()
-            .map(detail)
+            .map(|s| detail(s, history))
             .collect::<Result<_, _>>()?,
         truncated: rows.history.truncated,
         gaps: map::gaps(&rows.gaps)?,

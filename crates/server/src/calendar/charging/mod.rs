@@ -122,7 +122,8 @@ pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, Sour
         (status = 503, description = "Database unavailable, busy, or timed out.", body = Problem, content_type = "application/problem+json"),
     ),
 )]
-pub async fn get_charges(
+pub(crate) async fn get_charges(
+    Extract(spot): Extract<crate::spot::Spot>,
     Extract(state): Extract<State>,
     headers: HeaderMap,
     query: Result<Query<ChargesQuery>, QueryRejection>,
@@ -137,9 +138,17 @@ pub async fn get_charges(
     if query.first.is_some() != query.second.is_some() {
         return Problem::new(ProblemCode::InvalidRequest).into_response();
     }
-    match state.source.charging(&request).await.and_then(|rows| {
-        dto::view(&rows, &query).map_err(|_| SourceError::Internal("charges_mapping"))
-    }) {
+    let started = tokio::time::Instant::now();
+    let answer = async {
+        let zone = super::helsinki()?;
+        let rows = state.source.charging(&request).await?;
+        let prices = spot
+            .history(started, &rows.history, &zone, request.scenario.as_deref())
+            .await;
+        dto::view(&rows, &query, &prices).map_err(|_| SourceError::Internal("charges_mapping"))
+    }
+    .await;
+    match answer {
         Ok(view) => Json(view).into_response(),
         Err(error) => {
             if error != SourceError::InvalidRequest {

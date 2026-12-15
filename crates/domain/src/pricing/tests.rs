@@ -1,0 +1,174 @@
+use super::*;
+
+fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+fn price(from: &str, to: &str, cents_kwh: f64) -> Price {
+    Price {
+        from: at(from),
+        to: at(to),
+        cents_kwh,
+    }
+}
+
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() < 1e-8);
+}
+
+#[test]
+fn meter_allocation_obeys_midnight_tariffs_and_honours_negative_and_zero_totals() {
+    // At local midnight the tariff changes. Four kWh over 20 minutes
+    // cost -5 cents before midnight and 45 cents after.
+    let meter = [GridInterval {
+        from: at("2026-01-08T23:55:00+02:00"),
+        to: at("2026-01-09T00:15:00+02:00"),
+        kwh: 4.0,
+    }];
+    let before = price("2026-01-08T21:45:00Z", "2026-01-08T22:00:00Z", -5.0);
+    let after = price("2026-01-08T22:00:00Z", "2026-01-08T22:15:00Z", 15.0);
+    let total = estimate(&meter, &[before, after]).unwrap();
+    near(total.euros, 0.40);
+    near(total.kwh, 4.0);
+    assert!(total.complete);
+    let partial = estimate(&meter, &[before]).unwrap();
+    assert!(!partial.complete);
+    near(partial.kwh, 1.0);
+    near(partial.euros, -0.05);
+    near(
+        estimate(
+            &meter,
+            &[Price {
+                cents_kwh: 0.0,
+                ..after
+            }],
+        )
+        .unwrap()
+        .euros,
+        0.0,
+    );
+    assert!(estimate(&meter, &[]).is_none());
+}
+
+#[test]
+fn both_occurrences_of_the_autumn_hour_have_independent_tariffs() {
+    let a = price(
+        "2026-10-25T03:00:00+03:00",
+        "2026-10-25T03:00:00+02:00",
+        10.0,
+    );
+    let b = price(
+        "2026-10-25T03:00:00+02:00",
+        "2026-10-25T04:00:00+02:00",
+        30.0,
+    );
+    let meter = [GridInterval {
+        from: a.from,
+        to: b.to,
+        kwh: 10.0,
+    }];
+    let total = estimate(&meter, &[a, b]).unwrap();
+    assert!(total.complete);
+    near(total.euros, 2.0);
+}
+
+#[test]
+fn classify_raw_window_average() {
+    for (n, band) in [
+        (6.9999, Band::VeryCheap),
+        (7.0, Band::Cheap),
+        (9.9999, Band::Cheap),
+        (10.0, Band::Medium),
+        (14.9999, Band::Medium),
+        (15.0, Band::Expensive),
+    ] {
+        assert_eq!(Band::of(n), band);
+    }
+}
+
+fn obs(percent: f64) -> Observation {
+    Observation {
+        at: at("2026-01-08T21:54:00Z"),
+        percent,
+        fresh: true,
+    }
+}
+const MODEL: Model = Model {
+    capacity_kwh: 72.0,
+    power_kw: 12.0,
+    loss_percent: 10.0,
+};
+
+#[test]
+fn fresh_limit_merges_with_an_equal_target() {
+    let needs = targets(Some(obs(81.0)), Some(obs(80.0)), MODEL);
+    assert_eq!(needs.len(), 2);
+    assert!(needs[0].car_limit);
+    assert_eq!(needs[0].minutes, 0);
+    assert_eq!(needs[1].minutes, 76);
+    near(needs[1].grid_kwh, 15.2);
+    let stale = Some(Observation {
+        fresh: false,
+        ..obs(65.0)
+    });
+    assert!(targets(stale, Some(obs(90.0)), MODEL).is_empty());
+    assert!(targets(None, None, MODEL).is_empty());
+    assert!(
+        targets(Some(obs(60.0)), stale, MODEL)
+            .iter()
+            .all(|n| !n.car_limit)
+    );
+    let three = targets(Some(obs(50.0)), Some(obs(90.0)), MODEL);
+    assert_eq!(
+        three.iter().map(|n| n.minutes).collect::<Vec<_>>(),
+        [160, 120, 200]
+    );
+}
+
+#[test]
+fn window_badge_uses_provider_average_even_when_the_last_interval_is_partial() {
+    // 4 kWh = 20 min. Now: 5 min at 30, 15 at 10. Later:
+    // 15 min at 10, 5 at 20. The unused ten minutes cost nothing.
+    let need = targets(Some(obs(75.0)), Some(obs(80.0)), MODEL)[0];
+    let earlier = price("2026-01-08T21:45:00Z", "2026-01-08T22:00:00Z", 30.0);
+    let first = price("2026-01-08T22:00:00Z", "2026-01-08T22:15:00Z", 10.0);
+    let last = price("2026-01-08T22:15:00Z", "2026-01-08T22:30:00Z", 20.0);
+    let now = at("2026-01-08T21:55:00Z");
+    let start_now = need.cost(now, &[earlier, first, last]);
+    near(start_now.unwrap(), 0.60);
+    assert!(need.cost(now, &[earlier, last]).is_none());
+    let window = Window {
+        from: first.from,
+        to: last.to,
+        average: 15.0,
+        prices: vec![first, last],
+    };
+    let offer = need.quote(now, &window, start_now).unwrap();
+    assert_eq!(offer.band, Band::Expensive);
+    near(offer.euros, 0.50);
+    near(offer.saving.unwrap(), 0.10);
+    assert!(need.quote(now, &window, None).unwrap().saving.is_none());
+    assert!(need.quote(last.from, &window, None).is_none());
+    assert!(
+        need.quote(
+            now,
+            &Window {
+                to: first.to,
+                prices: vec![first],
+                ..window
+            },
+            start_now
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn the_same_duration_can_serve_two_targets_with_different_energy_needs() {
+    let needs = targets(Some(obs(79.0)), Some(obs(79.99)), MODEL);
+    assert_eq!(needs[0].minutes, needs[1].minutes);
+    assert!(needs[0].grid_kwh < needs[1].grid_kwh);
+    let price = price("2026-01-08T22:00:00Z", "2026-01-08T22:15:00Z", 10.0);
+    near(needs[0].cost(price.from, &[price]).unwrap(), 0.0792);
+    near(needs[1].cost(price.from, &[price]).unwrap(), 0.08);
+}

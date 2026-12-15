@@ -19,13 +19,14 @@ import { consumptionRoute } from './routes/consumption.js';
 import { indexRoute } from './routes/index.js';
 import { loginRoute } from './routes/login.js';
 import { logoutRoute } from './routes/logout.js';
+import { nextChargeRoute } from './routes/next-charge.js';
 import { protectedRoute } from './routes/protected.js';
 import { rootRoute } from './routes/root.js';
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   logoutRoute,
-  protectedRoute.addChildren([indexRoute, batteryRoute, consumptionRoute]),
+  protectedRoute.addChildren([indexRoute, batteryRoute, consumptionRoute, nextChargeRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

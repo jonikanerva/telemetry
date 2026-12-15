@@ -64,8 +64,8 @@ FROM debian:trixie-slim
 # The upgrade installs the Debian security fixes that are newer than the
 # base image (docs/security/image-advisories.md#debian-13-base). The result
 # depends on the build date. The image installs no package: the server
-# links only glibc and libgcc_s, and it has no TLS client, so it needs no
-# ca-certificates.
+# links only glibc and libgcc_s dynamically. The TLS clients use embedded
+# trust roots and need no system ca-certificates.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*

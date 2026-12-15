@@ -1,0 +1,60 @@
+import type { ChargeWindow, NextCharge } from 'telemetry-web-api-client';
+import { formatClock, formatDateTime, formatDuration, formatFixed, formatNumber } from '../format/format.js';
+import { fi } from '../i18n/fi.js';
+
+export type Offer = Extract<ChargeWindow, { state: 'offer' }>;
+
+export function euros(value: number) {
+  return formatFixed(value, 2) + ' €';
+}
+
+export function observation(value: NextCharge['battery']) {
+  if (value === null) return fi.planMissing;
+  return (
+    fi.planObserved(formatNumber(value.percent) + ' %', formatDuration(value.age_seconds * 1000)) +
+    (value.fresh ? '' : ' · ' + fi.planOld)
+  );
+}
+
+function day(tomorrow: boolean) {
+  return tomorrow ? fi.planTomorrow : fi.today;
+}
+
+export function timeRange(offer: Offer) {
+  const endDay = offer.start_tomorrow === offer.end_tomorrow ? '' : day(offer.end_tomorrow) + ' ';
+  return (
+    day(offer.start_tomorrow) +
+    ' ' +
+    formatClock(Date.parse(offer.from)) +
+    '–' +
+    endDay +
+    formatClock(Date.parse(offer.to))
+  );
+}
+
+export function headline(plan: Pick<NextCharge, 'battery' | 'limit' | 'targets'>) {
+  if (plan.battery === null) return fi.planNoBattery;
+  if (!plan.battery.fresh) return fi.planOldBattery;
+  if (plan.limit === null) return fi.planNoLimit;
+  if (!plan.limit.fresh) return fi.planOldLimit;
+  const window = plan.targets.find((t) => t.car_limit)?.recommendation;
+  if (window === undefined) return fi.planStates.unavailable;
+  if (window.state !== 'offer') return fi.planStates[window.state];
+  if (window.start_now) return fi.planNow;
+  return fi.planWait(day(window.start_tomorrow) + ' ' + fi.timeWord + ' ' + formatClock(Date.parse(window.from)));
+}
+
+export function coverage(published: NextCharge['published']) {
+  if (published.state === 'missing') return fi.planNoPrices;
+  if (published.state !== 'coverage') return fi.planStates[published.state];
+  return (
+    fi.planPrices(formatDateTime(Date.parse(published.from)), formatDateTime(Date.parse(published.to))) +
+    (published.gaps ? ' · ' + fi.planPriceGaps : '')
+  );
+}
+
+export function savings(offer: Offer) {
+  if (offer.saving_euros === null) return fi.planNoNow;
+  if (offer.saving_euros === 0) return fi.planSamePrice;
+  return offer.start_now ? fi.planNowLess(euros(Math.abs(offer.saving_euros))) : fi.planSave(euros(offer.saving_euros));
+}

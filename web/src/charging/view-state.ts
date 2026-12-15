@@ -1,5 +1,5 @@
-import type { ChargeDetail, DcComparison } from 'telemetry-web-api-client';
-import { formatDate, formatDuration, formatNumber } from '../format/format.js';
+import type { ChargeCost, ChargeDetail, DcComparison } from 'telemetry-web-api-client';
+import { formatDate, formatDuration, formatFixed, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
 import { preciseClock } from '../overview/view-state.js';
 
@@ -29,4 +29,9 @@ export function comparisonNote(pair: DcComparison | null): string | null {
 export function elapsed(seconds: number): string {
   const rounded = Math.round(seconds);
   return fi.compareSeconds(Math.floor(rounded / 60), rounded % 60);
+}
+
+export function costLabel(cost: ChargeCost): string {
+  if (cost.state !== 'estimate') return fi.chargeCost[cost.state];
+  return (cost.complete ? fi.costTotal : fi.costSubtotal) + ' · ' + formatFixed(cost.euros, 2) + ' €';
 }

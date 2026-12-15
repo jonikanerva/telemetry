@@ -1,0 +1,171 @@
+use super::{Price, estimate};
+use crate::{
+    battery::{
+        RawValue,
+        connection::FRESHNESS_LIMIT,
+        value::{Extracted, extract},
+    },
+    journal::charging::GridInterval,
+    snapshot::{SnapshotField, StoredRow, newest},
+};
+use jiff::{SignedDuration, Timestamp};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Observation {
+    pub percent: f64,
+    pub at: Timestamp,
+    pub fresh: bool,
+}
+
+#[must_use]
+pub fn observe(rows: &[StoredRow], field: SnapshotField, now: Timestamp) -> Option<Observation> {
+    let row = newest(rows, field, now)?;
+    let Extracted::Usable(percent) = extract(&RawValue {
+        value_type: row.value_type,
+        int_value: row.int_value,
+        float_value: row.float_value,
+        text_value: row.text_value.as_deref(),
+        bool_value: row.bool_value,
+    }) else {
+        return None;
+    };
+    (0.0..=100.0).contains(&percent).then_some(Observation {
+        percent,
+        at: row.created_at,
+        fresh: now.duration_since(row.created_at) <= FRESHNESS_LIMIT,
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Model {
+    pub capacity_kwh: f64,
+    pub power_kw: f64,
+    pub loss_percent: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Need {
+    pub percent: f64,
+    pub car_limit: bool,
+    pub grid_kwh: f64,
+    pub minutes: u32,
+    duration: SignedDuration,
+}
+
+/// Only a current limit may lead. Without it, the two fixed targets remain
+/// independent comparisons. Round up for the API query only.
+#[must_use]
+pub fn targets(soc: Option<Observation>, limit: Option<Observation>, model: Model) -> Vec<Need> {
+    let Some(soc) = soc.filter(|s| s.fresh) else {
+        return vec![];
+    };
+    let current = limit.filter(|s| s.fresh).map(|s| s.percent);
+    current
+        .into_iter()
+        .map(|p| (p, true))
+        .chain(
+            [80.0, 100.0]
+                .into_iter()
+                .filter(|&p| current != Some(p))
+                .map(|p| (p, false)),
+        )
+        .filter_map(|(percent, car_limit)| {
+            let grid_kwh = (percent - soc.percent).max(0.0) * model.capacity_kwh
+                / (100.0 - model.loss_percent);
+            let duration =
+                SignedDuration::try_from_secs_f64(grid_kwh / model.power_kw * 3600.0).ok()?;
+            let nanos = u64::try_from(duration.as_nanos()).ok()?;
+            let minutes = u32::try_from(nanos.div_ceil(60_000_000_000)).ok()?;
+            Some(Need {
+                percent,
+                car_limit,
+                grid_kwh,
+                minutes,
+                duration,
+            })
+        })
+        .collect()
+}
+
+#[derive(Debug)]
+pub struct Window {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub average: f64,
+    pub prices: Vec<Price>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Band {
+    VeryCheap,
+    Cheap,
+    Medium,
+    Expensive,
+}
+
+impl Band {
+    #[must_use]
+    pub fn of(average: f64) -> Self {
+        if average < 7.0 {
+            Self::VeryCheap
+        } else if average < 10.0 {
+            Self::Cheap
+        } else if average < 15.0 {
+            Self::Medium
+        } else {
+            Self::Expensive
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Recommendation {
+    pub euros: f64,
+    pub saving: Option<f64>,
+    pub band: Band,
+}
+
+impl Need {
+    #[must_use]
+    pub fn cost(&self, from: Timestamp, prices: &[Price]) -> Option<f64> {
+        let interval = GridInterval {
+            from,
+            to: from.checked_add(self.duration).ok()?,
+            kwh: self.grid_kwh,
+        };
+        estimate(&[interval], prices)
+            .filter(|v| v.complete)
+            .map(|v| v.euros)
+    }
+
+    /// The provider chooses the window, including its whole final tariff.
+    /// Keep its average for the badge even if the actual need stops earlier.
+    #[must_use]
+    pub fn quote(
+        &self,
+        now: Timestamp,
+        window: &Window,
+        start_now: Option<f64>,
+    ) -> Option<Recommendation> {
+        if window.from < now
+            || window.to.duration_since(window.from)
+                < SignedDuration::from_mins(i64::from(self.minutes))
+        {
+            return None;
+        }
+        let euros = if window.to.duration_since(window.from) == self.duration {
+            let cost = self.grid_kwh * window.average / 100.0;
+            cost.is_finite().then_some(cost)?
+        } else {
+            self.cost(window.from, &window.prices)?
+        };
+        Some(Recommendation {
+            euros,
+            // Do not recommend waiting for a saving below display precision.
+            saving: start_now
+                .map(|cost| ((cost - euros) * 100.0).round() / 100.0)
+                .filter(|v| v.is_finite()),
+            band: Band::of(window.average),
+        })
+    }
+}

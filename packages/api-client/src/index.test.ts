@@ -605,3 +605,20 @@ describe('getCharges', () => {
     });
   });
 });
+
+describe('getNextCharge', () => {
+  it('sends no vehicle inputs and rejects an incomplete plan', async () => {
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, { targets: [] })));
+    expect(await client.getNextCharge()).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    const url = new URL(requests[0]?.url ?? '');
+    expect(url.pathname).toBe('/api/v1/next-charge');
+    expect(url.search).toBe('');
+  });
+  it('validates the problem when a read fails', async () => {
+    const { client } = clientWith(() => Promise.resolve(problem(503, 'database_unavailable')));
+    expect(await client.getNextCharge()).toMatchObject({
+      ok: false,
+      error: { kind: 'problem', problem: { code: 'database_unavailable' } },
+    });
+  });
+});

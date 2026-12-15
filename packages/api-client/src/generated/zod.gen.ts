@@ -38,6 +38,30 @@ export const zCalendarTotals = z.object({
  */
 export const zChangeUnknownReason = z.enum(['no_latest', 'no_baseline']);
 
+export const zChargeCost = z.union([
+    z.object({
+        state: z.enum(['unconfirmed_home'])
+    }),
+    z.object({
+        state: z.enum(['no_input'])
+    }),
+    z.object({
+        state: z.enum(['disabled'])
+    }),
+    z.object({
+        state: z.enum(['unavailable'])
+    }),
+    z.object({
+        state: z.enum(['missing'])
+    }),
+    z.object({
+        complete: z.boolean(),
+        euros: z.number(),
+        priced_kwh: z.number(),
+        state: z.enum(['estimate'])
+    })
+]);
+
 export const zChargeMode = z.enum([
     'ac',
     'dc',
@@ -241,6 +265,13 @@ export const zChargeBoundary = z.object({
     state: zCalendarEnd
 });
 
+export const zChargeObservation = z.object({
+    age_seconds: z.number(),
+    at: zInstant,
+    fresh: z.boolean(),
+    percent: z.number()
+});
+
 export const zChargePoint = z.object({
     at: zInstant,
     join: z.boolean(),
@@ -434,6 +465,7 @@ export const zGridInterval = z.object({
 
 export const zChargeDetail = z.object({
     ac_power: z.array(zChargePoint),
+    cost: zChargeCost,
     dc_kw: z.array(zChargePoint),
     efficiency_percent: z.number().nullable(),
     energy_end: zEventReading.nullable(),
@@ -516,6 +548,52 @@ export const zPoint = z.object({
     min: z.number()
 });
 
+export const zPriceBand = z.enum([
+    'very_cheap',
+    'cheap',
+    'medium',
+    'expensive'
+]);
+
+export const zChargeWindow = z.union([
+    z.object({
+        state: z.enum(['reached'])
+    }),
+    z.object({
+        state: z.enum(['too_long'])
+    }),
+    z.object({
+        state: z.enum(['disabled'])
+    }),
+    z.object({
+        state: z.enum(['insufficient'])
+    }),
+    z.object({
+        state: z.enum(['unavailable'])
+    }),
+    z.object({
+        average_cents_kwh: z.number(),
+        band: zPriceBand,
+        end_tomorrow: z.boolean(),
+        euros: z.number(),
+        from: zInstant,
+        saving_euros: z.number().nullable(),
+        start_now: z.boolean(),
+        start_tomorrow: z.boolean(),
+        state: z.enum(['offer']),
+        to: zInstant
+    })
+]);
+
+export const zChargeTarget = z.object({
+    car_limit: z.boolean(),
+    grid_kwh: z.number(),
+    minutes: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    now_euros: z.number().nullable(),
+    percent: z.number(),
+    recommendation: zChargeWindow
+});
+
 /**
  * The application code of a problem. The set is closed: a new code is a
  * contract change.
@@ -547,6 +625,36 @@ export const zProblem = z.object({
     status: z.int().gte(100).lte(599),
     title: z.string(),
     type: z.string()
+});
+
+export const zPublished = z.union([
+    z.object({
+        state: z.enum(['disabled'])
+    }),
+    z.object({
+        state: z.enum(['unavailable'])
+    }),
+    z.object({
+        state: z.enum(['missing'])
+    }),
+    z.object({
+        from: zInstant,
+        gaps: z.boolean(),
+        state: z.enum(['coverage']),
+        to: zInstant
+    })
+]);
+
+export const zNextCharge = z.object({
+    battery: zChargeObservation.nullable(),
+    capacity_kwh: z.number(),
+    connection: zConnection,
+    generated_at: zInstant,
+    limit: zChargeObservation.nullable(),
+    loss_percent: z.number(),
+    power_kw: z.number(),
+    published: zPublished,
+    targets: z.array(zChargeTarget)
 });
 
 /**
@@ -978,6 +1086,11 @@ export const zGetDriveQuery = z.object({
  * Observations for one drive and up to 30 minutes before departure.
  */
 export const zGetDriveResponse = zDriveView;
+
+/**
+ * Observations, assumptions, coverage and independent target estimates.
+ */
+export const zGetNextChargeResponse = zNextCharge;
 
 /**
  * The session ended. The response removes the session cookie.

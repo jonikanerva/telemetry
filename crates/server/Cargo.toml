@@ -9,8 +9,8 @@ publish.workspace = true
 [features]
 # Test-only routes and the `serve-test` command for the browser tests, with
 # TLS (rustls and tokio-rustls). The release image never enables this
-# feature, so the release binary has no TLS code.
-test-server = ["dep:rustls", "dep:tokio-rustls"]
+# feature. Only outbound connections use TLS in production.
+test-server = ["dep:tokio-rustls"]
 
 # Features that only this crate uses: axum `json`, `matched-path`, and `query`,
 # tower-http `catch-panic` and `fs`, and in the tests tower `util` and
@@ -25,9 +25,11 @@ hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
-rustls = { workspace = true, optional = true, features = ["aws_lc_rs", "std", "tls12"] }
+reqwest = { workspace = true, features = ["rustls"] }
+webpki-roots.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
