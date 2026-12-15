@@ -50,6 +50,8 @@ export const technical = {
   keeper: 'Ilmastoinnin ylläpito',
   precondition: 'Esivalmistelu käytössä',
   sentry: 'Vartiointitila',
+  sentryOn: 'Päällä',
+  sentryOff: 'Pois',
   locked: 'Auto lukittu',
   reported: (at: string, age: string) => `${at} · ikä ${age}`,
   unknownState: (code: number) => `Tuntematon tila (${String(code)})`,

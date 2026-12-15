@@ -88,15 +88,15 @@
       "created_at": "2026-11-27T06:28:00Z",
       "received_at": "2026-11-27T06:28:00Z",
       "value_type": 38,
-      "int_value": 3
+      "int_value": 4
     },
     {
       "vehicle_id": 1,
       "field": 65,
       "created_at": "2026-11-27T06:37:00Z",
       "received_at": "2026-11-27T06:37:00Z",
-      "value_type": 13,
-      "int_value": 3
+      "value_type": 6,
+      "bool_value": true
     },
     {
       "vehicle_id": 1,

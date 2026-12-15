@@ -12,3 +12,10 @@ test('preserves the absence, type and precision of a technical observation', () 
   expect(readingText({ kind: 'enum', label: 'SentryModeStateOff', number: 1 }, 'state')).toBe('Pois');
   expect(readingText({ kind: 'flags', flags: { front_left: false } }, 'flags')).toBe('Puutteelliset tiedot');
 });
+
+test('boolean Sentry reports indicate on or off without assuming an enum state', () => {
+  expect(readingText({ kind: 'boolean', value: true }, 'sentry')).toBe('Päällä');
+  expect(readingText({ kind: 'boolean', value: false }, 'sentry')).toBe('Pois');
+  expect(readingText({ kind: 'enum', label: 'SentryModeStateArmed', number: 3 }, 'sentry')).toBe('Valvoo');
+  expect(readingText({ kind: 'enum', label: null, number: 99 }, 'sentry')).toBe('Tuntematon tila (99)');
+});
