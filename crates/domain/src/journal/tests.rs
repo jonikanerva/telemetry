@@ -386,3 +386,46 @@ fn parking_distinguishes_a_charger_reconnect_from_a_pause_and_an_interruption() 
     assert_eq!(stays.items[0].count, 0);
     assert_eq!(stays.items[0].soc.change(), None);
 }
+
+#[test]
+fn parked_climate_includes_cabin_protection_and_boolean_sentry_is_an_observation() {
+    use crate::battery::{Limited, RawValue, RowTimes, SignalRow};
+    let row = |field, second, value_type, int_value, bool_value| {
+        (
+            field,
+            SignalRow {
+                times: RowTimes {
+                    created_at: at(second),
+                    received_at: at(second),
+                },
+                value: RawValue {
+                    value_type,
+                    int_value,
+                    bool_value,
+                    float_value: None,
+                    text_value: None,
+                },
+            },
+        )
+    };
+    let span = Limited {
+        items: vec![(at(50), at(70)), (at(80), at(100))],
+        truncated: false,
+    };
+    let observations = vec![
+        row(201, 51, 38, Some(1), None),
+        row(201, 55, 38, Some(4), None),
+        row(65, 53, 6, None, Some(false)),
+        row(65, 60, 6, None, Some(true)),
+        row(201, 82, 38, Some(0), None),
+        row(65, 95, 6, None, Some(false)),
+        row(65, 100, 6, None, Some(true)),
+    ];
+    let stays = parking::observe(span, observations).unwrap();
+    assert_eq!(stays.items[0].start, at(80));
+    assert_eq!(stays.items[0].climate_at, None);
+    assert_eq!(stays.items[0].sentry_at, None);
+    assert_eq!(stays.items[1].start, at(50));
+    assert_eq!(stays.items[1].climate_at, Some(at(55)));
+    assert_eq!(stays.items[1].sentry_at, Some(at(60)));
+}

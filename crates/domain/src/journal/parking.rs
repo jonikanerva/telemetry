@@ -133,8 +133,11 @@ pub fn observe(
                 (HEATER, 6, _) if v.bool_value == Some(true) => {
                     stay.heater_at.get_or_insert(at);
                 }
-                (HVAC, 38, Some(2 | 3)) => {
+                (HVAC, 38, Some(2..=4)) => {
                     stay.climate_at.get_or_insert(at);
+                }
+                (SENTRY, 6, _) if v.bool_value == Some(true) => {
+                    stay.sentry_at.get_or_insert(at);
                 }
                 (SENTRY, 13, Some(3..=6)) => {
                     stay.sentry_at.get_or_insert(at);
