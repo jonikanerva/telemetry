@@ -9,7 +9,7 @@ use telemetry_web_domain::battery::{RawValue, RowTimes, SignalRow, VehicleCount}
 use telemetry_web_domain::calendar::{FIELDS, MAX_HISTORY, Period, Signals};
 use telemetry_web_domain::charge::gear_from;
 
-use super::{CalendarFuture, CalendarSource, Request, Rows, journal};
+use super::{CalendarFuture, CalendarSource, Request, Rows, drive, journal};
 use crate::battery::postgres::{
     PostgresSource, READ_TRANSACTION, close, commit, read_events, read_header, statement,
 };
@@ -17,6 +17,7 @@ use crate::battery::source::SourceError;
 use crate::consumption::postgres::{read_gears, read_samples};
 use crate::snapshot::postgres::read_charges;
 use telemetry_web_domain::consumption::{DriveSample, MAX_DRIVE_SAMPLES, ValueField};
+use telemetry_web_domain::inspection;
 use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
@@ -28,6 +29,20 @@ impl CalendarSource for PostgresSource {
             let period = request.period(now)?;
             let mut conn = self.connect().await?;
             let result = super::since_charge::read_since_charge(&mut conn, &period).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
+    fn drive<'a>(
+        &'a self,
+        query: &'a drive::DriveQuery,
+        _scenario: Option<&'a str>,
+    ) -> drive::DriveFuture<'a> {
+        Box::pin(self.read_at(async move |now| {
+            query.bounds(now)?;
+            let mut conn = self.connect().await?;
+            let result = read_drive(&mut conn, query, now).await;
             close(conn, result.is_ok()).await;
             result
         }))
@@ -192,4 +207,82 @@ async fn read_signals(
         .filter_map(|(field, s)| journal::value(*field, s))
         .collect();
     Ok((Signals::from_rows(period, &samples), values))
+}
+
+/// Read only the fields needed for one verified drive in a single snapshot.
+///
+/// # Errors
+///
+/// Returns a classified database failure or rejects a stale selection.
+pub async fn read_drive(
+    conn: &mut PgConnection,
+    query: &drive::DriveQuery,
+    now: jiff::Timestamp,
+) -> Result<drive::DriveView, SourceError> {
+    use telemetry_web_domain::battery::ContractViolation;
+    let (from, to) = query.bounds(now)?;
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|error| statement(&error))?;
+    let (vehicles, _) = read_header(&mut tx, now).await?;
+    let vehicle_id = match vehicles {
+        VehicleCount::One(id) => id,
+        VehicleCount::None => return Err(SourceError::InvalidRequest),
+        VehicleCount::Many => return Err(SourceError::Contract(ContractViolation::SecondVehicle)),
+    };
+    let start = query.start.timestamp();
+    let charges = read_charges(&mut tx, vehicle_id, from, start).await?;
+    let gears = read_gears(&mut tx, vehicle_id, gear_from(charges.before, from), to).await?;
+    let window = inspection::Window::select(start, query.end.timestamp(), &gears)
+        .ok_or(SourceError::InvalidRequest)?;
+    let events = read_events(&mut tx, from, to).await?;
+    let rows = sqlx::query!(
+        r#"
+        SELECT f.field AS "field!", s.created_at AS "at!: jiff_sqlx::Timestamp",
+               s.received_at AS "receipt!: jiff_sqlx::Timestamp",
+               s.value_type AS "value_type!", s.int_value, s.float_value,
+               left(s.text_value, 33) AS "text_value", s.bool_value
+        FROM unnest($2::integer[]) AS f (field)
+        CROSS JOIN LATERAL (
+            SELECT created_at, received_at, value_type, int_value, float_value, text_value, bool_value
+            FROM vehicle_signal
+            WHERE vehicle_id = $1 AND field = f.field AND created_at >= $3 AND created_at < $4
+            ORDER BY created_at LIMIT $5
+        ) AS s
+        "#,
+        vehicle_id,
+        &inspection::FIELDS,
+        from.to_sqlx() as _,
+        to.to_sqlx() as _,
+        i64::try_from(MAX_HISTORY + 1).map_err(|_| SourceError::Internal("history_limit"))?,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|error| statement(&error))?;
+    commit(tx).await?;
+    let samples: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.field,
+                SignalRow {
+                    times: RowTimes {
+                        created_at: row.at.to_jiff(),
+                        received_at: row.receipt.to_jiff(),
+                    },
+                    value: RawValue {
+                        value_type: row.value_type,
+                        int_value: row.int_value,
+                        float_value: row.float_value,
+                        text_value: row.text_value.as_deref(),
+                        bool_value: row.bool_value,
+                    },
+                },
+            )
+        })
+        .collect();
+    let mut detail = inspection::derive(window, &samples);
+    detail.truncated |= charges.truncated;
+    drive::view(window, &detail, window.charging(&charges, &gears), &events)
 }

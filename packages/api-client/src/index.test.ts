@@ -563,3 +563,22 @@ describe('getCalendar', () => {
     }
   });
 });
+
+describe('getDrive', () => {
+  const query = { start: '2026-11-24T11:00:00.123456Z', end: '2026-11-24T11:42:00Z' };
+  it('keeps microsecond bounds and rejects a malformed success', async () => {
+    const { client, requests } = clientWith(() => Promise.resolve(json(200, { ...query, during: { speed_kmh: [] } })));
+    expect(await client.getDrive(query)).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    const url = new URL(requests[0]?.url ?? '');
+    expect(url.pathname).toBe('/api/v1/drive');
+    expect(url.searchParams.get('start')).toBe(query.start);
+    expect(url.searchParams.get('end')).toBe(query.end);
+  });
+  it('does not turn a rejected selection into an empty drive', async () => {
+    const { client } = clientWith(() => Promise.resolve(problem(400, 'invalid_request')));
+    expect(await client.getDrive(query)).toMatchObject({
+      ok: false,
+      error: { kind: 'problem', problem: { code: 'invalid_request' } },
+    });
+  });
+});

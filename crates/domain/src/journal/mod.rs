@@ -164,6 +164,28 @@ fn readings(
     Readings { start, end }
 }
 
+/// Apply the same boundary rules as a complete drive in the journal.
+pub(crate) fn drive_pair(
+    samples: &Samples,
+    field: ValueField,
+    start: Timestamp,
+    end: Timestamp,
+) -> Readings {
+    let activity = Activity {
+        kind: Kind::Drive,
+        start,
+        end: SessionEnd::Ended(end),
+    };
+    readings(
+        samples,
+        field,
+        activity,
+        start,
+        Some(end),
+        lookback_start(start),
+    )
+}
+
 fn measurements(
     samples: &Samples,
     activity: Activity,

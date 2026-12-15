@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react';
 import type { CalendarDay, CalendarEvent, CalendarView, EventPortion, EventReading } from 'telemetry-web-api-client';
 
 import { formatDate, formatDuration, formatNumber } from '../format/format.js';
+import { DriveInspection } from '../inspection/DriveInspection.js';
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import type { Selection } from './selection.js';
@@ -183,6 +184,9 @@ function EntryRow({ event, days }: { readonly event: CalendarEvent; readonly day
             </button>
           </div>
           <EventDetails event={event} days={days} />
+          {event.kind === 'drive' && event.end !== null ? (
+            <DriveInspection start={event.start} end={event.end} />
+          ) : null}
         </section>
       ) : null}
     </li>

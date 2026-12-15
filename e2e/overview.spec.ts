@@ -202,7 +202,7 @@ for (const phone of [false, true]) {
       await activate(rows.last());
       await expect(details).toContainText('22 s');
       await expect(details).toContainText('Mittausparia ei ole');
-      await details.getByRole('button').press('Escape');
+      await details.getByRole('button', { name: 'Sulje tiedot' }).press('Escape');
       await expect(rows.last()).toBeFocused();
       await expect(details).toHaveCount(0);
       await activate(filter('Pysäköinti'));
