@@ -236,8 +236,11 @@ still applies to boundary values. The response has no location fields.
 The agent token cannot read this route.
 
 **Ajoreitti** draws the selected route from a separate session-only
-`POST /api/v1/drive/route` request. No map tiles are fetched.
-Two fixes suffice to show the observed endpoints. A recorded loss,
+`POST /api/v1/drive/route` request. The line and charts work without
+OpenFreeMap. Select **Taustakartta** and **Avaa OpenFreeMap** to load
+a background for this drive. The tile host sees the requested area and
+IP address. No route samples, timestamps, or vehicle identifiers go to
+the provider. Two fixes suffice to show the observed endpoints. A recorded loss,
 invalid fix, or gap over 30 seconds breaks the line even with only
 two fixes. A cursor without a position within five seconds has no marker.
 

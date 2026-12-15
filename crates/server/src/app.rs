@@ -78,7 +78,11 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest request body.
 pub const BODY_LIMIT_BYTES: usize = 16 * 1024;
 
-/// The `Content-Security-Policy` of every response.
+/// Only the dedicated resource worker can connect to the tile host.
+/// The page and the map renderer keep the original same-origin policy.
+const TILE_POLICY: &str = "default-src 'none'; connect-src https://tiles.openfreemap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// The default `Content-Security-Policy`.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// The headers that every response gets.
@@ -316,12 +320,34 @@ async fn asset_cache_control(mut response: Response) -> Response {
 }
 
 async fn security_headers(request: Request, next: Next) -> Response {
+    let tile_worker = request
+        .uri()
+        .path()
+        .strip_prefix("/assets/tiles.worker-")
+        .and_then(|path| path.strip_suffix(".js"))
+        .is_some_and(|hash| {
+            !hash.is_empty()
+                && hash
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        });
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     for (name, value) in SECURITY_HEADERS {
         headers.insert(
             HeaderName::from_static(name),
             HeaderValue::from_static(value),
+        );
+    }
+    if tile_worker
+        && matches!(
+            headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("text/javascript" | "application/javascript")
+        )
+    {
+        headers.insert(
+            "content-security-policy",
+            HeaderValue::from_static(TILE_POLICY),
         );
     }
     if !headers.contains_key(CACHE_CONTROL) {

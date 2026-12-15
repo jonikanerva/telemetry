@@ -20,6 +20,9 @@
   battery view (the derivation ADR of the battery slice), and
   the chart library (the battery view records it).
 
+- ADR 0022 adds a separate resource worker policy for the optional drive
+  map. The page, rendering worker, and API keep the original policy.
+
 ## Context
 
 - `VISION.md` asks for a private web view of the vehicle history, on the

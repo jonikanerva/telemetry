@@ -4,8 +4,42 @@ import { crosses } from '../inspection/trace.js';
 
 export type Fix = { at: string; ms: number; lng: number; lat: number; join: boolean };
 export type XY = { x: number; y: number };
+export type Endpoint = { point: XY; label: XY };
+export const badge = { width: 52, height: 20 };
 export const toleranceMs = 5000;
 const maxGapMs = 30000;
+
+// Keep each badge near its own point. On a loop both may need the same
+// side of the points, so reserve the first badge before placing the last.
+export function endpoints(points: readonly XY[], width: number, height: number) {
+  const visible = (p: XY | undefined) => (p && p.x >= 0 && p.x < width && p.y >= 0 && p.y < height ? p : undefined);
+  const first = visible(points[0]);
+  const last = visible(points.at(-1));
+  const inset = 4;
+  const pointSpace = 12;
+  function place(point: XY | undefined, other: XY | undefined, side: -1 | 1, taken?: XY): Endpoint | undefined {
+    if (!point) return undefined;
+    const margin = badge.width / 2 + inset;
+    const x = Math.min(width - margin, Math.max(margin, point.x));
+    for (let offset = badge.height / 2 + pointSpace; offset < height; offset += badge.height + inset) {
+      for (const y of [point.y + side * offset, point.y - side * offset]) {
+        if (Math.min(y, height - y) < badge.height / 2 + inset) continue;
+        if (
+          other &&
+          Math.abs(x - other.x) < badge.width / 2 + pointSpace &&
+          Math.abs(y - other.y) < badge.height / 2 + pointSpace
+        )
+          continue;
+        if (taken && Math.abs(x - taken.x) < badge.width + inset && Math.abs(y - taken.y) < badge.height + inset)
+          continue;
+        return { point, label: { x, y } };
+      }
+    }
+    return undefined;
+  }
+  const start = place(first, last, -1);
+  return { start, end: place(last, first, 1, start?.label) };
+}
 
 export function track(route: DriveRoute): Fix[] {
   const fixes: Fix[] = [];
