@@ -1,0 +1,14 @@
+import { expect, test } from 'vitest';
+import { readingText } from './readings.js';
+
+test('preserves the absence, type and precision of a technical observation', () => {
+  expect(readingText(undefined, 'bar')).toBe('Ei havaintoa');
+  expect(readingText({ kind: 'number', value: 2.87 }, 'bar')).toBe('2,87 bar');
+  expect(readingText({ kind: 'invalid' }, 'bar')).toBe('Virheellinen arvo');
+  expect(readingText({ kind: 'integer', value: 0 }, '%')).toBe('0 %');
+  expect(readingText({ kind: 'text', text: ' ', truncated: false }, 'version')).toBe('Tyhjä teksti');
+  expect(readingText({ kind: 'boolean', value: false }, 'yesNo')).toBe('Ei');
+  expect(readingText({ kind: 'enum', label: null, number: 45 }, 'state')).toBe('Tuntematon tila (45)');
+  expect(readingText({ kind: 'enum', label: 'SentryModeStateOff', number: 1 }, 'state')).toBe('Pois');
+  expect(readingText({ kind: 'flags', flags: { front_left: false } }, 'flags')).toBe('Puutteelliset tiedot');
+});

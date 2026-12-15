@@ -451,6 +451,20 @@ export const zNotShownReason = z.enum([
     'unexpected_form'
 ]);
 
+export const zParkingObservation = z.object({
+    change_points: z.number().nullable(),
+    climate_at: zInstant.nullable(),
+    end: zInstant,
+    first: zEventReading.nullable(),
+    heater_at: zInstant.nullable(),
+    last: zEventReading.nullable(),
+    outside_first: zEventReading.nullable(),
+    outside_last: zEventReading.nullable(),
+    samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    sentry_at: zInstant.nullable(),
+    start: zInstant
+});
+
 /**
  * One bucket of usable samples.
  */
@@ -812,6 +826,17 @@ export const zBatteryView = z.union([
     })
 ]);
 
+export const zBatteryHistory = z.object({
+    capacity_samples: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    energy_remaining: zSeries,
+    first_capacity_at: zInstant.nullable(),
+    module_max: zSeries,
+    module_min: zSeries,
+    parking: z.array(zParkingObservation),
+    parking_truncated: z.boolean(),
+    report: zBatteryView
+});
+
 /**
  * The connection and the freshness of the data (ADR 0013, decisions 2
  * and 3).
@@ -853,6 +878,15 @@ export const zGetBatteryQuery = z.object({
  * The battery view of the range.
  */
 export const zGetBatteryResponse = zBatteryView;
+
+export const zGetBatteryHistoryQuery = z.object({
+    range: zRangeKey
+});
+
+/**
+ * Battery observations and complete parked periods.
+ */
+export const zGetBatteryHistoryResponse = zBatteryHistory;
 
 export const zGetCalendarQuery = z.object({
     end: z.iso.date(),

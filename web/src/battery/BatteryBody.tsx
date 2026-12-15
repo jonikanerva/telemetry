@@ -1,18 +1,28 @@
-import type { CapacityChange, Gap, Reading } from 'telemetry-web-api-client';
+import type { BatteryHistory, CapacityChange, Gap, Reading } from 'telemetry-web-api-client';
 
 import { TimeSeriesChart } from '../chart/TimeSeriesChart.js';
 import { formatDateTimeNear, formatDuration, formatNumber, formatSigned, unitSymbol } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
+import { Parking } from './Parking.js';
 import vehicle from './vehicle.svg';
 import { statusLine } from './view-state.js';
 import type { AvailableView } from './view-state.js';
 
-export function DataBody({ view }: { readonly view: AvailableView }) {
+export function DataBody({ view, history }: { readonly view: AvailableView; readonly history: BatteryHistory }) {
   const generatedAtMs = Date.parse(view.generated_at);
   const fromMs = Date.parse(view.range.from);
   const toMs = Date.parse(view.range.to);
   const gaps = view.gaps.items;
   const restarts = view.restarts.items;
+  const axes = {
+    gaps,
+    gapsTruncated: view.gaps.truncated,
+    restarts,
+    fromMs,
+    toMs,
+    bucketSeconds: view.range.bucket_seconds,
+    generatedAtMs,
+  };
   const capacity = view.tiles.nominal_full_pack_energy;
   return (
     <div
@@ -33,38 +43,55 @@ export function DataBody({ view }: { readonly view: AvailableView }) {
           {statusLine(view)}
         </p>
       </div>
-      <div className="battery-charts">
+      <TimeSeriesChart
+        {...axes}
+        title={fi.chartSocTitle}
+        subtitle={fi.batteryHistory.charge}
+        series={view.charts.soc}
+        fixedDomain={[0, 100]}
+        tone="primary"
+        size="large"
+      />
+      <Parking key={view.range.key} stays={history.parking} truncated={history.parking_truncated} />
+      <div className="battery-charts history-charts">
         <TimeSeriesChart
-          title={fi.chartSocTitle}
-          subtitle={fi.chartSocSubtitle}
-          series={view.charts.soc}
-          gaps={gaps}
-          gapsTruncated={view.gaps.truncated}
-          restarts={restarts}
-          fromMs={fromMs}
-          toMs={toMs}
-          bucketSeconds={view.range.bucket_seconds}
-          generatedAtMs={generatedAtMs}
-          fixedDomain={[0, 100]}
+          {...axes}
+          title={fi.batteryHistory.energyTitle}
+          subtitle={fi.batteryHistory.energy}
+          series={history.energy_remaining}
+          fixedDomain={null}
           tone="primary"
-          size="large"
+          size="small"
         />
         <TimeSeriesChart
+          {...axes}
           title={fi.chartCapacityTitle}
-          subtitle={capacityText(capacity.change, capacity.reading.unit.symbol)}
+          subtitle={capacityText(capacity.change, history)}
           series={view.charts.nominal_full_pack_energy}
-          gaps={gaps}
-          gapsTruncated={view.gaps.truncated}
-          restarts={restarts}
-          fromMs={fromMs}
-          toMs={toMs}
-          bucketSeconds={view.range.bucket_seconds}
-          generatedAtMs={generatedAtMs}
           fixedDomain={null}
           tone="secondary"
           size="small"
         />
+        <TimeSeriesChart
+          {...axes}
+          title={fi.batteryHistory.coldTitle}
+          subtitle={fi.batteryHistory.cold}
+          series={history.module_min}
+          fixedDomain={null}
+          tone="secondary"
+          size="small"
+        />
+        <TimeSeriesChart
+          {...axes}
+          title={fi.batteryHistory.hotTitle}
+          subtitle={fi.batteryHistory.hot}
+          series={history.module_max}
+          fixedDomain={null}
+          tone="primary"
+          size="small"
+        />
       </div>
+      <p className="history-note">{fi.batteryHistory.spread}</p>
       <div className="event-lists">
         <GapList gaps={gaps} truncated={view.gaps.truncated} generatedAtMs={generatedAtMs} />
         <RestartList restarts={restarts} truncated={view.restarts.truncated} generatedAtMs={generatedAtMs} />
@@ -105,12 +132,23 @@ function Measurement({
   );
 }
 
-/** The subtitle of the capacity chart, with the change over the range when the API gives it. */
-function capacityText(change: CapacityChange, symbol: Parameters<typeof unitSymbol>[0]): string {
-  if (change.state !== 'value') {
-    return fi.chartCapacitySubtitle;
-  }
-  return `${fi.chartCapacitySubtitle}. ${fi.capacityChange(`${formatSigned(change.delta)} ${unitSymbol(symbol)}`)}`;
+function capacityText(change: CapacityChange, history: BatteryHistory): string {
+  const at = (instant: string) => formatDateTimeNear(Date.parse(instant), Date.parse(history.report.generated_at));
+  const first = history.first_capacity_at;
+  const summary = fi.batteryHistory.capacity(
+    fi.chartCapacitySubtitle,
+    fi.batteryHistory.count(formatNumber(history.capacity_samples, 0)),
+    first === null ? null : at(first),
+    history.capacity_samples > 1 && change.state === 'value' ? at(change.to_at) : null,
+  );
+  const delta =
+    change.state === 'value'
+      ? fi.batteryHistory.difference(
+          formatSigned(change.delta, 2),
+          first === change.from_at ? null : at(change.from_at),
+        )
+      : '';
+  return [summary, delta, fi.batteryHistory.health].filter(Boolean).join(' ');
 }
 
 function GapList({

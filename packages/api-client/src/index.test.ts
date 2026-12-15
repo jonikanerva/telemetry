@@ -582,3 +582,10 @@ describe('getDrive', () => {
     });
   });
 });
+
+it('rejects malformed technical readings and incomplete battery histories', async () => {
+  const { client } = clientWith(() => Promise.resolve(json(200, {})));
+  const invalid = { ok: false, error: { kind: 'invalid_response', status: 200 } };
+  expect(await client.getSnapshot()).toEqual(invalid);
+  expect(await client.getBatteryHistory('7d')).toEqual(invalid);
+});

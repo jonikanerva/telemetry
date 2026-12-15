@@ -89,6 +89,88 @@
         }
       }
     },
+    "/api/v1/battery/history": {
+      "get": {
+        "tags": [
+          "battery"
+        ],
+        "summary": "Rolling battery history. Requires a browser session.",
+        "operationId": "getBatteryHistory",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "The time range that ends now. Required.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Battery observations and complete parked periods.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data violation or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable, busy or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/calendar": {
       "get": {
         "tags": [
@@ -854,6 +936,61 @@
           "soc": {
             "$ref": "#/components/schemas/Series",
             "description": "Field `Soc`."
+          }
+        }
+      },
+      "BatteryHistory": {
+        "type": "object",
+        "required": [
+          "report",
+          "energy_remaining",
+          "module_min",
+          "module_max",
+          "capacity_samples",
+          "first_capacity_at",
+          "parking",
+          "parking_truncated"
+        ],
+        "properties": {
+          "capacity_samples": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Usable readings in this range, excluding any earlier baseline.",
+            "minimum": 0
+          },
+          "energy_remaining": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "first_capacity_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "module_max": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "module_min": {
+            "$ref": "#/components/schemas/Series",
+            "description": "Module thermistor observations. Celsius is assumed."
+          },
+          "parking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParkingObservation"
+            },
+            "description": "Complete, loss-free stays in this range, newest first."
+          },
+          "parking_truncated": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/BatteryView",
+            "description": "The rolling report. Freshness also includes the two module fields."
           }
         }
       },
@@ -2775,6 +2912,116 @@
           "location",
           "unexpected_form"
         ]
+      },
+      "ParkingObservation": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "first",
+          "last",
+          "samples",
+          "change_points",
+          "outside_first",
+          "outside_last",
+          "heater_at",
+          "climate_at",
+          "sentry_at"
+        ],
+        "properties": {
+          "change_points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Last minus first, in percentage points."
+          },
+          "climate_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "First and last distinct usable charge observations, percent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heater_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "First active reports during the stay. Null does not mean off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outside_first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "Independent outside temperature observations. Celsius is assumed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outside_last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "samples": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sentry_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
       },
       "Point": {
         "type": "object",

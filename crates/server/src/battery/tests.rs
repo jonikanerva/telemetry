@@ -34,6 +34,13 @@ use crate::test_support::TempDir;
 pub(super) struct Unreachable;
 
 impl BatterySource for Unreachable {
+    fn history<'a>(
+        &'a self,
+        _: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, crate::battery::history::Rows> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+
     fn snapshot<'a>(&'a self, _request: &'a SourceRequest) -> SnapshotFuture<'a> {
         Box::pin(async { Err(SourceError::Internal("unreachable")) })
     }
@@ -169,10 +176,14 @@ impl Rows {
     }
 }
 
-/// The snapshot of one vehicle without signals, for the tests of other
+/// The snapshot of one vehicle with a battery observation, for the tests of other
 /// modules (`crate::auth::tests::agent`).
 pub(crate) fn one_vehicle_snapshot(key: RangeKey) -> Snapshot {
-    Rows::one_vehicle().snapshot(key)
+    Rows {
+        signals: vec![(Field::Soc, "2026-11-27T11:58:00Z", 65.0)],
+        ..Rows::one_vehicle()
+    }
+    .snapshot(key)
 }
 
 /// A source that answers each request with the snapshot of its rows, or
@@ -184,6 +195,13 @@ struct Fixed {
 }
 
 impl BatterySource for Fixed {
+    fn history<'a>(
+        &'a self,
+        _: &'a SourceRequest,
+    ) -> SnapshotFuture<'a, crate::battery::history::Rows> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+
     fn snapshot<'a>(&'a self, request: &'a SourceRequest) -> SnapshotFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.answer.clone().map(|rows| rows.snapshot(request.key));

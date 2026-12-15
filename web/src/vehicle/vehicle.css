@@ -1,0 +1,131 @@
+.vehicle-page,
+.vehicle-panels,
+.tyre-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.report-title,
+.vehicle-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.vehicle-link {
+  gap: var(--space-1);
+  min-height: var(--target-min);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+.vehicle-link:hover {
+  text-decoration: underline;
+}
+.vehicle-panels section {
+  border-radius: var(--panel-radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  padding: var(--panel-padding);
+}
+.vehicle-panels dl {
+  margin: var(--space-2) 0 0;
+}
+.vehicle-panels p,
+.vehicle-item time {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  margin: 0.25rem 0 0;
+}
+.vehicle-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-2);
+  padding-block: 0.625rem;
+}
+.vehicle-item + .vehicle-item {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.vehicle-item dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.tyre-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.tyre-grid .vehicle-item {
+  display: block;
+  padding: 0.75rem;
+  border: none;
+  background: var(--color-bg);
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+}
+.tyre-grid dd {
+  text-align: start;
+}
+.vehicle-item time[data-earlier='true'] {
+  font-weight: 600;
+}
+.tyre-grid strong {
+  display: block;
+  margin-block: 0.3rem;
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+.tyre-grid [data-kind='number'] strong,
+.tyre-grid [data-kind='integer'] strong {
+  color: var(--color-link);
+}
+@media (min-width: 54rem) {
+  .vehicle-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vehicle-panels section:last-child {
+    grid-column: 1/-1;
+  }
+  .vehicle-panels section:last-child dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+  }
+  .vehicle-panels section:last-child .vehicle-item:nth-child(2) {
+    border-top: none;
+  }
+}
+@media (max-width: 32rem) {
+  .vehicle-item {
+    display: block;
+  }
+  .vehicle-item dd {
+    text-align: start;
+  }
+  .tyre-grid .vehicle-item {
+    padding: 0.625rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .vehicle-page .report-header > div:first-child {
+    display: block;
+    width: auto;
+  }
+  .vehicle-page .report-header p {
+    text-align: left;
+  }
+  .report-title {
+    gap: var(--space-2);
+  }
+  .vehicle-page .report-title {
+    flex-wrap: nowrap;
+  }
+  .battery .report-header > div:first-child {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+}
