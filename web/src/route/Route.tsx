@@ -6,8 +6,8 @@ import type { DriveRoute, DriveView } from 'telemetry-web-api-client';
 import { fi } from '../i18n/fi.js';
 import { preciseClock } from '../overview/view-state.js';
 import { toViewState } from '../view-state.js';
-import { closest, fit, lines, marker, track } from './geometry.js';
-import type { XY } from './geometry.js';
+import { badge, closest, endpoints, fit, lines, marker, track } from './geometry.js';
+import type { Endpoint, XY } from './geometry.js';
 import type { MapControls } from './basemap.js';
 
 type Cursor = { readonly time: number; readonly select: (time: number) => void };
@@ -108,18 +108,12 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
   const past = useMemo(() => paths.slice(0, latest + 1).join(' '), [paths, latest]);
   const sample = marker(route, time);
   const pin = sample === null ? undefined : points[fixes.findIndex((p) => p.at === sample.at)];
-  const start = points[0],
-    end = points.at(-1);
-  const markerLabel = (point: XY, label: string, begin: boolean) => {
-    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height) return null;
-    const x = Math.min(width - 30, Math.max(30, point.x));
-    // Keep the text inside the plot when a visible point approaches an edge.
-    const above = begin ? point.y >= 34 : point.y > height - 34;
-    const y = point.y + (above ? -22 : 22);
+  const { start, end } = endpoints(points, width, height);
+  const markerLabel = ({ point, label: { x, y } }: Endpoint, label: string, begin: boolean) => {
     return (
       <g className={begin ? 'route-first' : 'route-last'}>
         <circle cx={point.x} cy={point.y} r="6" />
-        <rect x={x - 26} y={y - 10} rx="6" width="52" height="20" />
+        <rect x={x - badge.width / 2} y={y - badge.height / 2} rx="6" width={badge.width} height={badge.height} />
         <text x={x} y={y + 4} textAnchor="middle">
           {label}
         </text>

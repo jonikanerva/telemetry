@@ -17,7 +17,14 @@ const background = {
   layers: [{ id: 'base', type: 'background', paint: { 'background-color': '#304358' } }],
 };
 
-async function openMap(page: Page, east: number) {
+function diagonal(east: number) {
+  return [
+    { latitude: 10.01, longitude: east },
+    { latitude: 10, longitude: 10 },
+  ];
+}
+
+async function openMap(page: Page, positions: readonly { latitude: number; longitude: number }[]) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.context().route(endpoint + '/**', async (r) => {
     await r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
@@ -25,10 +32,10 @@ async function openMap(page: Page, east: number) {
   await page.route('**/api/v1/drive/route', async (r) => {
     await r.fulfill({
       json: {
-        samples: [
-          { at: '2026-11-25T09:00:00Z', position: { latitude: 10.01, longitude: east } },
-          { at: '2026-11-25T09:00:05Z', position: { latitude: 10, longitude: 10 } },
-        ],
+        samples: positions.map((position, index) => ({
+          at: '2026-11-25T09:00:' + String(index * 5).padStart(2, '0') + 'Z',
+          position,
+        })),
         truncated: false,
         gaps: { items: [], truncated: false },
       },
@@ -51,7 +58,7 @@ for (const phone of [false, true]) {
     test.use({ viewport: { width: phone ? 320 : 1280, height: 840 }, hasTouch: phone, colorScheme: mode });
     test('map controls and attribution leave both endpoint labels clear on fit and reset', async ({ page }) => {
       // Run northeast to southwest, with labels in the two opposing corners.
-      const route = await openMap(page, phone ? 10.0086 : 10.037);
+      const route = await openMap(page, diagonal(phone ? 10.0086 : 10.037));
       const checkLabels = async () => {
         await expect(route.getByRole('link')).toHaveCount(3);
         await expect(route.getByRole('button', { name: 'Sovita' })).toBeVisible();
@@ -84,7 +91,7 @@ for (const phone of [false, true]) {
     });
 
     test('map zoom hides offscreen endpoints and fit restores both labels', async ({ page }) => {
-      const route = await openMap(page, 10.1);
+      const route = await openMap(page, diagonal(10.1));
       const labels = route.locator('.route-plane text');
       await expect(labels).toHaveCount(2);
       await route.getByRole('button', { name: 'Lähennä karttaa' }).click();
@@ -93,8 +100,49 @@ for (const phone of [false, true]) {
       await expect(labels).toHaveText(['Alku', 'Loppu']);
     });
 
+    for (const edge of ['top', 'bottom']) {
+      test('loop labels stay separate when they return at the ' + edge, async ({ page }, info) => {
+        const top = edge === 'top';
+        const route = await openMap(page, [
+          { longitude: 10, latitude: 10 },
+          { longitude: 9.9985, latitude: top ? 10.001 : 9.9992 },
+          { longitude: 9.999, latitude: top ? 9.9975 : 10.0025 },
+          { longitude: 10, latitude: top ? 9.996 : 10.0042 },
+          { longitude: 10.0015, latitude: top ? 9.998 : 10.002 },
+          { longitude: 10.00006, latitude: 10 },
+        ]);
+        const labels = route.locator('.route-plane text');
+        const checkBadges = async () => {
+          await expect(labels).toHaveText(['Alku', 'Loppu']);
+          const plot = await route.locator('.route-plane').boundingBox();
+          const start = await route.locator('.route-first rect').boundingBox();
+          const end = await route.locator('.route-last rect').boundingBox();
+          if (!plot || !start || !end) throw new Error('Missing endpoint badges');
+          for (const box of [start, end]) {
+            expect(box.x).toBeGreaterThanOrEqual(plot.x);
+            expect(box.y).toBeGreaterThanOrEqual(plot.y);
+            expect(box.x + box.width).toBeLessThanOrEqual(plot.x + plot.width);
+            expect(box.y + box.height).toBeLessThanOrEqual(plot.y + plot.height);
+          }
+          const horizontal = Math.max(start.x, end.x) - Math.min(start.x + start.width, end.x + end.width);
+          const vertical = Math.max(start.y, end.y) - Math.min(start.y + start.height, end.y + end.height);
+          expect(Math.max(horizontal, vertical)).toBeGreaterThan(0);
+        };
+        await checkBadges();
+        const zoom = route.getByRole('button', { name: 'Lähennä karttaa' });
+        await zoom.click();
+        await zoom.click();
+        await expect(labels).toHaveCount(0);
+        await route.getByRole('button', { name: 'Loitonna karttaa' }).click();
+        await checkBadges();
+        await route.screenshot({ path: info.outputPath('return-' + edge + '.png') });
+        await route.getByRole('button', { name: 'Sovita' }).click();
+        await checkBadges();
+      });
+    }
+
     test('map keyboard stays flat and still supports pan, zoom and reset', async ({ page }) => {
-      const route = await openMap(page, 10.1);
+      const route = await openMap(page, diagonal(10.1));
       const canvas = route.locator('.maplibregl-canvas');
       const line = route.locator('.route-full');
       const initial = await line.getAttribute('d');
