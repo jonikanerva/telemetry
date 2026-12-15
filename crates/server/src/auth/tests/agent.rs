@@ -98,6 +98,20 @@ impl crate::calendar::CalendarSource for Counting {
         })
     }
 
+    fn tad<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::tad::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let period = request.period("2026-03-30T12:00:00Z".parse().unwrap())?;
+            crate::calendar::tad::Rows::empty(
+                &period,
+                telemetry_web_domain::battery::VehicleCount::None,
+            )
+        })
+    }
+
     fn charging<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -760,6 +774,38 @@ async fn calendar_rejects_bad_queries_and_future_days_with_a_problem() {
         assert_eq!(reply.body["days"].as_array().unwrap().len(), count);
         assert_eq!(reply.body["to"], "2026-03-30T12:00:00Z");
         assert_eq!(reply.body["days"][count - 1]["partial"], true);
+    }
+}
+
+#[tokio::test]
+async fn tad_only_accepts_a_session_and_a_valid_calendar_selection() {
+    let app = App::with_token();
+    let uri = "/api/v1/tad?end=2026-03-29&days=7";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref": "#/components/schemas/TadView"}),
+    );
+    assert!(reply.body["latest"].is_null());
+    assert_eq!(reply.body["drives"], json!([]));
+    for query in ["end=2026-03-31&days=1", "end=2026-03-29&days=2"] {
+        let path = format!("/api/v1/tad?{query}");
+        let reply = app
+            .send(request("GET", &path, &[("cookie", &cookie)]))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
     }
 }
 

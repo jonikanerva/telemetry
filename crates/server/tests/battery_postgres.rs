@@ -2964,3 +2964,58 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tad_pairs_exact_instants_and_keeps_whole_drives_across_midnight() {
+    use telemetry_web_domain::{consumption::MILE_IN_KM, tad::Evidence};
+    use telemetry_web_server::calendar::tad::read;
+    let start = "2026-11-26T21:59:00Z";
+    let end = "2026-11-26T22:15:00Z";
+    let latest = "2026-11-27T09:00:00.123456Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(10, start, 9, 5.0),
+            row(5, start, 5, 100.0),
+            row(258, start, 5, 80.0),
+            row(259, start, 5, 40.0),
+            row(10, end, 9, 2.0),
+            row(5, end, 5, 108.0),
+            row(258, end, 5, 88.0),
+            row(259, end, 5, 46.0),
+            row(10, "2026-11-27T08:30:00Z", 9, 5.0),
+            row(258, latest, 1, 10.0),
+            row(259, latest, 5, 2.0),
+            row(258, "2026-11-27T09:10:00.000001Z", 5, 12.0),
+            row(259, "2026-11-27T09:10:00Z", 5, 3.0),
+            row(258, "2026-11-27T10:00:00Z", 5, 0.0),
+            row(259, "2026-11-27T10:00:00Z", 5, 0.0),
+            row(258, NOW, 5, 14.0),
+            row(259, NOW, 5, 5.0),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        for date in ["2026-11-26", "2026-11-27"] {
+            let view = read(&mut conn, &calendar_period(date)).await.unwrap();
+            let pair = view.latest.unwrap();
+            assert_eq!(pair.at, at(latest));
+            assert_eq!(
+                (pair.assisted_km, pair.total_km, pair.share_percent),
+                (2.0 * MILE_IN_KM, 10.0 * MILE_IN_KM, 20.0)
+            );
+            assert_eq!(view.drives.items.len(), 1);
+            assert_eq!(
+                view.drives.items[0].evidence,
+                Evidence::Observed {
+                    from: at(start),
+                    to: at(end),
+                    assisted_km: 6.0 * MILE_IN_KM,
+                    total_km: Some(8.0 * MILE_IN_KM),
+                    share_percent: Some(75.0),
+                }
+            );
+        }
+    })
+    .await;
+}

@@ -244,6 +244,29 @@ the provider. Two fixes suffice to show the observed endpoints. A recorded loss,
 invalid fix, or gap over 30 seconds breaks the line even with only
 two fixes. A cursor without a position within five seconds has no marker.
 
+## Tesla Assisted Driving
+
+Open **TAD** from the overview. The owner session protects the page and
+`GET /api/v1/tad`. The agent token cannot read it.
+
+[Tesla's field definitions](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)
+give total miles (`MilesSinceReset`, 258) and assisted miles
+(`SelfDrivingMilesSinceReset`, 259) since the statistics reset. The summary
+shows the newest usable pair at one vehicle timestamp among the last 20,000
+assisted readings, independent of the selected days. It converts miles to
+kilometres and gives the assisted share. A double zero can be transient.
+The summary skips it and never assumes a reset date.
+
+The list shows each completed drive overlapping the selected 1, 7, or 30
+Helsinki days once. The observed change needs two assisted readings inside
+the drive. It covers only the time between them. The percentage also needs
+a positive change in the total counter at the same two timestamps.
+The journal odometer estimate bounds positive changes. A decrease,
+invalid counter, double zero, inconsistent distance, recorded loss, or
+incomplete measurement or loss read prevents a claim for that drive.
+The server reads at most 20,000 observations per field plus one to detect
+a cut. Samples cannot identify the exact times when assistance was active.
+
 ## Inspect charging
 
 Open **Lataukset** from the overview. The list covers the selected 1, 7,

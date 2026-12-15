@@ -35,6 +35,16 @@ impl CalendarSource for PostgresSource {
         }))
     }
 
+    fn tad<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, super::tad::Rows> {
+        Box::pin(self.read_at(async move |now| {
+            let period = request.period(now)?;
+            let mut conn = self.connect().await?;
+            let result = super::tad::read(&mut conn, &period).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, super::charging::Rows> {
         Box::pin(self.read_at(async move |now| {
             let period = request.period(now)?;

@@ -55,6 +55,13 @@ impl crate::calendar::CalendarSource for Unreachable {
         Box::pin(async { Err(SourceError::Internal("unreachable")) })
     }
 
+    fn tad<'a>(
+        &'a self,
+        _: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::tad::Rows> {
+        Box::pin(async { Err(SourceError::Internal("unreachable")) })
+    }
+
     fn charging<'a>(
         &'a self,
         _: &'a crate::calendar::Request,

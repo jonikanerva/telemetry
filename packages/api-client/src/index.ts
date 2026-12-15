@@ -42,6 +42,7 @@ import {
   getSession as generatedGetSession,
   getSnapshot as generatedGetSnapshot,
   getSinceCharge as generatedGetSinceCharge,
+  getTad as generatedGetTad,
   login as generatedLogin,
   logout as generatedLogout,
 } from './generated/sdk.gen.js';
@@ -117,6 +118,8 @@ import type {
   SignalValue,
   VehicleSnapshot,
   SinceChargeView,
+  TadDrive,
+  TadView,
   Unit,
   UnitSource,
   UnitSymbol,
@@ -137,6 +140,7 @@ import {
   zSession,
   zVehicleSnapshot,
   zSinceChargeView,
+  zTadView,
 } from './generated/zod.gen.js';
 
 export type {
@@ -207,6 +211,8 @@ export type {
   SignalValue,
   VehicleSnapshot,
   SinceChargeView,
+  TadDrive,
+  TadView,
   Unit,
   UnitSource,
   UnitSymbol,
@@ -287,6 +293,7 @@ export type ApiClient = {
     query: ComparisonQuery,
     options?: RequestOptions,
   ) => Promise<ApiResult<DriveComparison>>;
+  readonly getTad: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<TadView>>;
   readonly getCharges: (query: GetChargesData['query'], options?: RequestOptions) => Promise<ApiResult<ChargesView>>;
   /** One completed drive. Requires a browser session. */
   readonly getDriveRoute: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveRoute>>;
@@ -324,6 +331,7 @@ const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSince
 const planBody: Success<NextCharge> = { kind: 'json', schema: zNextCharge };
 const routeBody: Success<DriveRoute> = { kind: 'json', schema: zDriveRoute };
 const comparisonBody: Success<DriveComparison> = { kind: 'json', schema: zDriveComparison };
+const tadBody: Success<TadView> = { kind: 'json', schema: zTadView };
 const chargesBody: Success<ChargesView> = { kind: 'json', schema: zChargesView };
 const driveBody: Success<DriveView> = { kind: 'json', schema: zDriveView };
 const calendarBody: Success<CalendarView> = { kind: 'json', schema: zCalendarView };
@@ -435,6 +443,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       run(request.signal, comparisonBody, async (signal) =>
         generatedCompareDrives({ client, signal, body, cache: 'no-store' }),
       ),
+    getTad: async (query, request = {}) =>
+      run(request.signal, tadBody, async (signal) => generatedGetTad({ client, signal, query })),
     getCharges: async (query, request = {}) =>
       run(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
     getDrive: async (body, request = {}) =>
