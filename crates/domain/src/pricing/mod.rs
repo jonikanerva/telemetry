@@ -3,7 +3,7 @@
 mod plan;
 pub use plan::{
     Band, Model, Need, Observation, RESERVE_MINUTES, Recommendation, Window, deadline, observe,
-    targets,
+    targets, valid_until,
 };
 #[cfg(test)]
 mod tests;
@@ -19,22 +19,32 @@ pub struct Price {
     pub cents_kwh: f64,
 }
 
+/// Inclusive local dates for a half-open metering interval. A reading
+/// ending exactly at midnight does not require the following day's tariff.
+#[must_use]
+pub fn meter_dates(interval: &GridInterval, zone: &TimeZone) -> Option<(Date, Date)> {
+    if interval.from >= interval.to {
+        return None;
+    }
+    let first = interval.from.to_zoned_datetime(zone.clone()).date();
+    let last = (interval.to - SignedDuration::from_nanos(1))
+        .to_zoned_datetime(zone.clone())
+        .date();
+    Some((first, last))
+}
+
 /// Request only the local dates touched by supported home energy. The
 /// provider takes both dates inclusively, at most 31 at a time.
 #[must_use]
 pub fn history_ranges(history: &History, zone: &TimeZone) -> Vec<(Date, Date)> {
     let mut days = BTreeSet::new();
-    for interval in history
+    for (mut day, last) in history
         .sessions
         .iter()
         .filter(|s| s.place == Place::Home)
         .flat_map(|s| &s.grid.intervals)
-        .filter(|i| i.from < i.to)
+        .filter_map(|i| meter_dates(i, zone))
     {
-        let mut day = interval.from.to_zoned_datetime(zone.clone()).date();
-        let last = (interval.to - SignedDuration::from_nanos(1))
-            .to_zoned_datetime(zone.clone())
-            .date();
         while day <= last {
             days.insert(day);
             let Ok(next) = day.tomorrow() else { break };

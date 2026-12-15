@@ -185,7 +185,7 @@ fn cost(s: &Detail, history: &Historical) -> ChargeCost {
             priced_kwh: amount.kwh,
             complete: s.grid.complete && amount.complete,
         },
-        None if history.failed => ChargeCost::Unavailable,
+        None if history.unavailable_for(&s.grid.intervals) => ChargeCost::Unavailable,
         None => ChargeCost::Missing,
     }
 }
@@ -289,4 +289,107 @@ pub(super) fn view(
         gaps: map::gaps(&rows.gaps)?,
         comparison,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use telemetry_web_domain::{
+        charge::SessionEnd,
+        journal::{
+            Entry, Kind, Measurements, Readings,
+            charging::{Grid, History},
+        },
+    };
+
+    fn home(from: &str, to: &str) -> Detail {
+        let from = from.parse().unwrap();
+        let to = to.parse().unwrap();
+        Detail {
+            event: Entry {
+                kind: Kind::Charge,
+                start: from,
+                end: SessionEnd::Ended(to),
+                data_loss: false,
+                values: Measurements::default(),
+                portions: vec![],
+                drive_context: None,
+            },
+            energy: Readings::default(),
+            mode: Mode::Ac,
+            place: Place::Home,
+            grid: Grid {
+                intervals: vec![charging::GridInterval { from, to, kwh: 2.0 }],
+                complete: true,
+                ..Grid::default()
+            },
+            soc: vec![],
+            ac: vec![],
+            dc: vec![],
+            module_min: None,
+            module_max: None,
+            pauses: 0,
+        }
+    }
+
+    fn three_dates() -> History {
+        let sessions = vec![
+            home("2026-11-23T21:30:00Z", "2026-11-23T22:00:00Z"),
+            home("2026-11-24T22:00:00Z", "2026-11-24T22:30:00Z"),
+            home("2026-11-27T21:30:00Z", "2026-11-27T22:30:00Z"),
+        ];
+        History {
+            sessions,
+            truncated: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_range_does_not_change_missing_history_or_a_priced_subtotal() {
+        let history = three_dates();
+        let prices = crate::spot::Spot::fixture()
+            .history(
+                tokio::time::Instant::now(),
+                &history,
+                &crate::calendar::helsinki().unwrap(),
+                Some("split-history"),
+            )
+            .await;
+        assert!(matches!(
+            cost(&history.sessions[0], &prices),
+            ChargeCost::Missing
+        ));
+        assert!(matches!(
+            cost(&history.sessions[1], &prices),
+            ChargeCost::Unavailable
+        ));
+        assert!(matches!(
+            cost(&history.sessions[2], &prices),
+            ChargeCost::Estimate {
+                euros: 0.25,
+                priced_kwh: 1.0,
+                complete: false
+            }
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timeout_only_marks_the_pending_and_unrequested_ranges_unavailable() {
+        let history = three_dates();
+        let prices = crate::spot::Spot::fixture()
+            .history(
+                tokio::time::Instant::now(),
+                &history,
+                &crate::calendar::helsinki().unwrap(),
+                Some("history-timeout"),
+            )
+            .await;
+        assert!(matches!(
+            cost(&history.sessions[0], &prices),
+            ChargeCost::Missing
+        ));
+        for session in &history.sessions[1..] {
+            assert!(matches!(cost(session, &prices), ChargeCost::Unavailable));
+        }
+    }
 }

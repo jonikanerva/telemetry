@@ -1,8 +1,17 @@
 import type { ChargeWindow, NextCharge } from 'telemetry-web-api-client';
 import { formatClock, formatDateTime, formatDuration, formatFixed, formatNumber } from '../format/format.js';
 import { fi } from '../i18n/fi.js';
+import { STALE_TIME_MS } from '../query-client.js';
 
 export type Offer = Extract<ChargeWindow, { state: 'offer' }>;
+
+// Query schedules its stale timer from receipt. A slow reply must not
+// extend the server's deadline. A clock behind the server cannot add time.
+export function planLifetime(plan: Pick<NextCharge, 'generated_at' | 'valid_until'> | undefined, received: number) {
+  if (!plan) return 0;
+  const remaining = Date.parse(plan.valid_until) - Math.max(received, Date.parse(plan.generated_at));
+  return Math.max(0, Math.min(STALE_TIME_MS, remaining));
+}
 
 export function euros(value: number) {
   return formatFixed(value, 2) + ' €';

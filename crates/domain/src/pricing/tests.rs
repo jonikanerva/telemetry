@@ -217,6 +217,61 @@ fn the_next_local_seven_uses_the_civil_date_at_both_clock_changes() {
 }
 
 #[test]
+fn plan_expires_on_the_first_start_freshness_boundary_or_local_day_change() {
+    let zone = TimeZone::tzif(
+        "Europe/Helsinki",
+        include_bytes!("/usr/share/zoneinfo/Europe/Helsinki"),
+    )
+    .unwrap();
+    let now = at("2026-03-29T20:55:00Z");
+    let end = deadline(now, &zone).unwrap();
+    let battery = Observation {
+        at: at("2026-03-29T20:39:00Z"),
+        ..obs(60.0)
+    };
+    let limit = Observation {
+        at: at("2026-03-29T20:37:00Z"),
+        ..obs(80.0)
+    };
+    let expires = |limit, starts: &[Timestamp]| {
+        valid_until(
+            now,
+            &zone,
+            end,
+            [Some(battery), limit],
+            starts.iter().copied(),
+        )
+        .unwrap()
+    };
+    assert_eq!(expires(Some(limit), &[]), at("2026-03-29T20:57:00Z"));
+    let old = Observation {
+        at: at("2026-03-29T20:00:00Z"),
+        fresh: false,
+        ..limit
+    };
+    assert_eq!(expires(Some(old), &[]), at("2026-03-29T20:59:00Z"));
+    let early = at("2026-03-29T20:56:00Z");
+    assert_eq!(expires(Some(limit), &[end, early]), early);
+    for (time, until) in [
+        ("2026-03-29T20:59:00Z", "2026-03-29T21:00:00Z"),
+        ("2026-10-25T21:59:00Z", "2026-10-25T22:00:00Z"),
+        ("2026-10-25T04:59:00Z", "2026-10-25T05:00:00Z"),
+    ] {
+        let now = at(time);
+        assert_eq!(
+            valid_until(
+                now,
+                &zone,
+                deadline(now, &zone).unwrap(),
+                [None, None],
+                std::iter::empty()
+            ),
+            Some(at(until))
+        );
+    }
+}
+
+#[test]
 fn reserve_extends_the_search_only_and_never_charges_a_reached_target() {
     let model = Model {
         capacity_kwh: 75.0,

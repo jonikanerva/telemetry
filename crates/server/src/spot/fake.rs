@@ -2,7 +2,7 @@
 use super::{Failure, Query};
 use serde_json::{Value, json};
 
-pub(super) fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Failure> {
+pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Failure> {
     let entry = |start: &str, end: &str, total: f64| json!({"deliveryStart": start, "deliveryEnd": end, "totalCentsKwh": total});
     let list = |prices: Vec<Value>| json!({"available": !prices.is_empty(), "prices": prices});
     let early = entry("2026-11-27T21:30:00Z", "2026-11-27T22:00:00Z", 25.0);
@@ -11,12 +11,14 @@ pub(super) fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Fa
     let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:00:00Z", 27.0);
     let value = match (scenario, query) {
         (Some("charge-outage"), _) => return Err(Failure::Unavailable),
-        (Some("charge-plan" | "charge-old-limit"), Query::All) => {
-            list(vec![early, night, later, end])
-        }
-        (Some("charge-plan" | "charge-old-limit"), Query::Cheapest(minutes, end_time))
-            if end_time.to_string() == "2026-11-28T05:00:00Z" =>
-        {
+        (
+            Some("charge-plan" | "charge-old-limit" | "charge-midnight" | "charge-aging"),
+            Query::All,
+        ) => list(vec![early, night, later, end]),
+        (
+            Some("charge-plan" | "charge-old-limit" | "charge-midnight" | "charge-aging"),
+            Query::Cheapest(minutes, end_time),
+        ) if end_time.to_string() == "2026-11-28T05:00:00Z" => {
             let (to, average, prices) = match minutes {
                 56 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
                 97 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
@@ -27,6 +29,15 @@ pub(super) fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Fa
         }
         (Some("charge-limit"), Query::All) => list(vec![early]),
         (Some("charge-limit"), Query::Cheapest(_, _)) => return Err(Failure::Insufficient),
+        (Some("history-timeout"), Query::History(from, _)) if from.to_string() == "2026-11-25" => {
+            return std::future::pending().await;
+        }
+        (Some("split-history"), Query::History(from, _)) if from.to_string() == "2026-11-25" => {
+            return Err(Failure::Unavailable);
+        }
+        (Some("split-history"), Query::History(from, _)) if from.to_string() == "2026-11-27" => {
+            list(vec![early])
+        }
         (Some("charge-partial"), Query::History(_, _)) => list(vec![entry(
             "2026-11-23T21:45:00Z",
             "2026-11-23T22:00:00Z",

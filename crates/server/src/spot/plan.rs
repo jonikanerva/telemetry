@@ -21,7 +21,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use telemetry_web_domain::{
     battery::{VehicleCount, connection},
-    pricing::{Band, Need, Observation, Price, Window, observe, targets},
+    pricing::{Band, Need, Observation, Price, Window, observe, targets, valid_until},
     snapshot::SnapshotField,
 };
 use utoipa::ToSchema;
@@ -29,6 +29,8 @@ use utoipa::ToSchema;
 #[derive(Serialize, ToSchema)]
 pub struct NextCharge {
     generated_at: Instant,
+    /// Hide the plan and price indicators at this UTC instant.
+    valid_until: Instant,
     connection: Connection,
     #[schema(required = true)]
     battery: Option<ChargeObservation>,
@@ -256,8 +258,20 @@ pub(crate) async fn get_next_charge(
         fresh: s.fresh,
         age_seconds: now.duration_since(s.at).as_secs_f64(),
     };
+    let targets: Vec<_> = needs
+        .iter()
+        .map(|n| target(n, now, &zone, deadline, prices, &windows))
+        .collect();
+    let starts = targets.iter().filter_map(|t| match &t.recommendation {
+        ChargeWindow::Offer { from, .. } => Some(from.timestamp()),
+        _ => None,
+    });
+    let Some(until) = valid_until(now, &zone, deadline, [battery, limit], starts) else {
+        return Problem::new(ProblemCode::InternalError).into_response();
+    };
     Json(NextCharge {
         generated_at: Instant::truncated(now),
+        valid_until: Instant::truncated(until),
         connection,
         battery: battery.map(observation),
         limit: limit.map(observation),
@@ -267,10 +281,7 @@ pub(crate) async fn get_next_charge(
         deadline: Instant::truncated(deadline),
         reserve_minutes: telemetry_web_domain::pricing::RESERVE_MINUTES,
         published: coverage(&list),
-        targets: needs
-            .iter()
-            .map(|n| target(n, now, &zone, deadline, prices, &windows))
-            .collect(),
+        targets,
     })
     .into_response()
 }

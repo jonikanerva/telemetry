@@ -5,10 +5,46 @@ import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, test } from '
 test.use({ timezoneId: 'America/New_York', locale: 'fi-FI' });
 test.beforeEach(async ({ page, request, baseURL }) => {
   await resetAuth(request);
-  await page.clock.setFixedTime('2026-11-27T21:37:00Z');
+  await page.clock.install({ time: '2026-11-27T21:37:00Z' });
   await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-plan', url: baseURL ?? '' }]);
   await recordCspViolations(page);
 });
+
+for (const [scenario, minutes] of [
+  ['charge-aging', 0],
+  ['charge-midnight', 22],
+] as const) {
+  test(scenario + ' expires an open recommendation before the cache lifetime', async ({ page, baseURL }) => {
+    await loginByApi(page, baseURL ?? '');
+    if (minutes > 0) await page.clock.fastForward(minutes * 60000);
+    await page.context().addCookies([{ name: 'telemetry_test_scenario', value: scenario, url: baseURL ?? '' }]);
+    await page.goto('/next-charge');
+    const answer = page.locator('.plan-answer');
+    await expect(answer).toContainText('Aloita huomenna klo 00.00');
+    await expect(answer).toContainText('Erittäin edullinen');
+    await page.clock.fastForward(30_000);
+    await expect(answer).toBeVisible();
+    await page.clock.fastForward(90_000);
+    await expect(page.getByText('Vertailu on vanhentunut.', { exact: false })).toBeVisible();
+    await expect(answer).toHaveCount(0);
+    await expect(page.locator('.plan-rating')).toHaveCount(0);
+    // A new estimate can replace the expired one. A late reply for the
+    // previous day must not revive its badges.
+    if (scenario === 'charge-aging') {
+      await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-plan', url: baseURL ?? '' }]);
+    }
+    const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/next-charge');
+    await page.getByRole('button', { name: 'Päivitä' }).click();
+    expect((await refreshed).status()).toBe(200);
+    await expect(page.getByRole('button', { name: 'Päivitä' })).toBeEnabled();
+    if (scenario === 'charge-aging') {
+      await expect(answer).toContainText('Aloita huomenna klo 00.00');
+    } else {
+      await expect(page.locator('.plan-rating')).toHaveCount(0);
+      await expect(page.getByText('Vertailu on vanhentunut.', { exact: false })).toBeVisible();
+    }
+  });
+}
 
 for (const [size, width, height] of [
   ['phone', 320, 840],

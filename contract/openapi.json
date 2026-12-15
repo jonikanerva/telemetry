@@ -4317,6 +4317,7 @@
         "type": "object",
         "required": [
           "generated_at",
+          "valid_until",
           "connection",
           "battery",
           "limit",
@@ -4383,6 +4384,10 @@
             "items": {
               "$ref": "#/components/schemas/ChargeTarget"
             }
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Hide the plan and price indicators at this UTC instant."
           }
         }
       },

@@ -309,13 +309,19 @@ for future charging only. Use decimal points.
   interval's historical total in cents/kWh, including margin, transfer,
   tax and VAT. Each tariff applies from its start up to its exclusive
   end. Show the priced kWh and only a subtotal if either the counter or
-  the tariffs have gaps. Missing history stays missing.
+  the tariffs have gaps. A successful empty reply means no historical
+  prices. A failed or timed-out request affects only charges with meter
+  intervals on its Helsinki dates. Any priced subtotal stays visible.
 - **Plan.** Use the newest `BatteryLevel` and `ChargeLimitSoc` observations.
   A reading older than 20 minutes is stale. Without fresh charge level
   there is no estimate. Without a fresh limit only the independent 80%
   and 100% comparisons remain. The header labels the 80% comparison
   separately from the missing or stale limit and omits the car's price
-  badge. Grid kWh equal usable capacity times the
+  badge. The server returns `valid_until` in UTC. The page hides the plan
+  at the earliest of its five-minute cache limit, the next Helsinki
+  midnight, the charging deadline, an offered start, or the freshness
+  limit of a current observation. Select **Päivitä** for a new estimate.
+  Grid kWh equal usable capacity times the
   positive percentage-point gain divided by 100 minus the loss percentage.
   The search ends at the next 07:00 in Helsinki. Reserve 15 minutes
   beyond the charging duration and round up to whole minutes only

@@ -38,6 +38,31 @@ pub struct Observation {
     pub fresh: bool,
 }
 
+/// The first instant at which a displayed recommendation can be misleading.
+/// A reading already marked stale must not expire independent comparisons.
+#[must_use]
+pub fn valid_until(
+    now: Timestamp,
+    zone: &TimeZone,
+    deadline: Timestamp,
+    observations: [Option<Observation>; 2],
+    starts: impl Iterator<Item = Timestamp>,
+) -> Option<Timestamp> {
+    let midnight = now
+        .to_zoned_datetime(zone.clone())
+        .date()
+        .tomorrow()
+        .ok()?
+        .to_zoned_datetime(zone.clone())
+        .ok()?
+        .timestamp();
+    let mut until = midnight.min(deadline);
+    for reading in observations.into_iter().flatten().filter(|o| o.fresh) {
+        until = until.min(reading.at.checked_add(FRESHNESS_LIMIT).ok()?);
+    }
+    Some(starts.fold(until, Timestamp::min))
+}
+
 #[must_use]
 pub fn observe(rows: &[StoredRow], field: SnapshotField, now: Timestamp) -> Option<Observation> {
     let row = newest(rows, field, now)?;

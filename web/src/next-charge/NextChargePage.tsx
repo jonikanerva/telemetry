@@ -9,7 +9,7 @@ import { formatClock, formatDateTime, formatDuration, formatFixed, formatNumber 
 import { fi } from '../i18n/fi.js';
 import { Icon } from '../shell/Icon.js';
 import { toViewState } from '../view-state.js';
-import { coverage, euros, headline, observation, reference, savings, timeRange } from './view-state.js';
+import { coverage, euros, headline, observation, planLifetime, reference, savings, timeRange } from './view-state.js';
 import type { Offer } from './view-state.js';
 
 const markers = { very_cheap: '🤑🤑🤑', cheap: '🟢', medium: '🟠', expensive: '🔴' };
@@ -18,6 +18,7 @@ export function NextChargePage() {
   const query = useQuery({
     queryKey: ['next-charge'],
     queryFn: async ({ signal }) => unwrap(await api.getNextCharge({ signal })),
+    staleTime: ({ state }) => planLifetime(state.data, state.dataUpdatedAt),
     gcTime: 0,
     refetchOnWindowFocus: true,
   });

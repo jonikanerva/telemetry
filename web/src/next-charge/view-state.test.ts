@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fi } from '../i18n/fi.js';
-import { coverage, headline, observation, reference, savings, timeRange } from './view-state.js';
+import { coverage, headline, observation, planLifetime, reference, savings, timeRange } from './view-state.js';
 import type { Offer } from './view-state.js';
 
 const offer: Offer = {
@@ -21,6 +21,16 @@ const target = { car_limit: true, percent: 80, grid_kwh: 6.4, minutes: 41, now_e
 const plan = { battery: { ...reading, percent: 70 }, limit: reading, targets: [target] };
 
 describe('next home charge', () => {
+  it('caps the plan at the earlier of the server boundary and the usual cache lifetime', () => {
+    const time = { generated_at: '2026-03-28T21:59:00Z', valid_until: '2026-03-28T22:00:00Z' };
+    const start = Date.parse(time.generated_at);
+    expect(planLifetime(undefined, start)).toBe(0);
+    expect(planLifetime(time, start - 15000)).toBe(60000);
+    expect(planLifetime(time, start + 15000)).toBe(45000);
+    expect(planLifetime(time, start + 60000)).toBe(0);
+    expect(planLifetime(time, start + 90000)).toBe(0);
+    expect(planLifetime({ ...time, valid_until: '2026-03-29T04:00:00Z' }, start)).toBe(300000);
+  });
   it('uses the service window and distinguishes tomorrow on the Helsinki clock', () => {
     expect(timeRange(offer)).toBe('tänään 23.45–huomenna 00.30');
     expect(headline(plan)).toBe('Aloita tänään klo 23.45');

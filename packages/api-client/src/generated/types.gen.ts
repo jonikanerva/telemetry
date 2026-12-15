@@ -1177,6 +1177,10 @@ export type NextCharge = {
     published: Published;
     reserve_minutes: number;
     targets: Array<ChargeTarget>;
+    /**
+     * Hide the plan and price indicators at this UTC instant.
+     */
+    valid_until: Instant;
 };
 
 /**

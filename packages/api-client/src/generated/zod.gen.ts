@@ -718,7 +718,8 @@ export const zNextCharge = z.object({
     power_kw: z.number(),
     published: zPublished,
     reserve_minutes: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
-    targets: z.array(zChargeTarget)
+    targets: z.array(zChargeTarget),
+    valid_until: zInstant
 });
 
 /**

@@ -14,10 +14,10 @@ use crate::{
 use axum::extract::FromRef;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde_json::Value;
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use telemetry_web_domain::{
-    journal::charging::History,
-    pricing::{Model, Price, Window, history_ranges},
+    journal::charging::{GridInterval, History},
+    pricing::{Model, Price, Window, history_ranges, meter_dates},
 };
 use tokio::time::timeout;
 
@@ -125,7 +125,7 @@ impl Spot {
             (Source::Disabled, _) => return Err(Failure::Disabled),
             (Source::Online(client), _) => client.fetch(query).await?,
             #[cfg(any(test, feature = "test-server"))]
-            (Source::Fixture, name) => fake::answer(query, name)?,
+            (Source::Fixture, name) => fake::answer(query, name).await?,
         };
         serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)
     }
@@ -147,37 +147,53 @@ impl Spot {
         zone: &TimeZone,
         scenario: Option<&str>,
     ) -> Historical {
-        let mut result = Historical::default();
+        let ranges = history_ranges(history, zone);
+        // Only a valid reply clears a range, even if it has no prices.
+        // A timeout leaves the current and unattempted ranges unavailable.
+        let mut result = Historical {
+            prices: Vec::new(),
+            disabled: matches!(self.source, Source::Disabled),
+            unavailable: ranges.iter().copied().collect(),
+            zone: zone.clone(),
+        };
+        if result.disabled {
+            return result;
+        }
         let load = async {
-            for (from, to) in history_ranges(history, zone) {
-                match self.list(Query::History(from, to), scenario).await {
-                    Ok(list)
-                        if list.iter().all(|p| {
-                            (from..=to).contains(&p.from.to_zoned_datetime(zone.clone()).date())
-                        }) =>
-                    {
-                        result.prices.extend(list);
-                    }
-                    Err(Failure::Disabled) => {
-                        result.disabled = true;
-                        break;
-                    }
-                    Ok(_) | Err(_) => result.failed = true,
+            for (from, to) in ranges {
+                if let Ok(list) = self.list(Query::History(from, to), scenario).await
+                    && list.iter().all(|p| {
+                        (from..=to).contains(&p.from.to_zoned_datetime(zone.clone()).date())
+                    })
+                {
+                    result.unavailable.remove(&(from, to));
+                    result.prices.extend(list);
                 }
             }
         };
-        if timeout(budget(started), load).await.is_err() {
-            result.failed = true;
-        }
+        let _elapsed = timeout(budget(started), load).await;
         result
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Historical {
     pub prices: Vec<Price>,
     pub disabled: bool,
-    pub failed: bool,
+    unavailable: BTreeSet<(Date, Date)>,
+    zone: TimeZone,
+}
+
+impl Historical {
+    pub fn unavailable_for(&self, intervals: &[GridInterval]) -> bool {
+        !self.unavailable.is_empty()
+            && intervals.iter().any(|i| {
+                meter_dates(i, &self.zone).is_some_and(|(first, last)| {
+                    self.unavailable
+                        .iter()
+                        .any(|&(from, to)| first <= to && last >= from)
+                })
+            })
+    }
 }
 
 // Decode through Value to reject positional arrays and keep the last
