@@ -128,11 +128,12 @@ fn readings(
     activity: Activity,
     from: Timestamp,
     to: Option<Timestamp>,
+    earliest: Timestamp,
 ) -> Readings {
     // At midnight the same recent sample closes one portion and opens
     // the next. If it is absent we cannot apportion the whole change.
     let before = samples
-        .between(field, lookback_start(from), from)
+        .between(field, earliest, from)
         .last()
         .filter(|(at, _)| from == activity.start || *at > activity.start)
         .map(observed);
@@ -169,7 +170,7 @@ fn measurements(
     from: Timestamp,
     to: Option<Timestamp>,
 ) -> Measurements {
-    let pair = |field| readings(samples, field, activity, from, to);
+    let pair = |field| readings(samples, field, activity, from, to, lookback_start(from));
     let distance_km = if activity.kind == Kind::Drive {
         pair(ValueField::Odometer)
             .change()
