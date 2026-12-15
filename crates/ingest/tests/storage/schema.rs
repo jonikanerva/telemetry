@@ -15,11 +15,11 @@ async fn migrations_build_every_table_from_an_empty_schema() {
         let first = migrate(&migrate_options(&db.schema), &db.schema)
             .await
             .unwrap();
-        assert_eq!((first.applied, first.embedded), (1, 1));
+        assert_eq!((first.applied, first.embedded), (2, 2));
         let again = migrate(&migrate_options(&db.schema), &db.schema)
             .await
             .unwrap();
-        assert_eq!((again.applied, again.embedded), (0, 1));
+        assert_eq!((again.applied, again.embedded), (0, 2));
 
         let mut conn = db.owner().await;
         let tables: Vec<String> = sqlx::query_scalar(

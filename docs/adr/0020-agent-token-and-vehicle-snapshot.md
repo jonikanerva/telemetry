@@ -1,6 +1,8 @@
 # ADR 0020: Agent token and vehicle snapshot
 
 - Status: Accepted.
+- ADR 0022 extends decision 6 with one function grant for completed
+  drives. The column grants and the agent allowlist stay unchanged.
 - Date: 6 December 2026.
 - Deciders: the owner (the data flow to xAI, no rate limit, the grant of
   `bool_value` and `json_value`, and the scope, 6 December 2026; the
