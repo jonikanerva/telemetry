@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetHealthResponse, zGetSessionResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -127,6 +127,21 @@ export const login = <ThrowOnError extends boolean = false>(options: Options<Log
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Battery changes since the latest charging session at the selected
+ * Helsinki day end (at most now). Requires a browser session.
+ */
+export const getSinceCharge = <ThrowOnError extends boolean = false>(options: Options<GetSinceChargeData, ThrowOnError>): RequestResult<GetSinceChargeResponses, GetSinceChargeErrors, ThrowOnError> => (options.client ?? client).get<GetSinceChargeResponses, GetSinceChargeErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetSinceChargeQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetSinceChargeResponse.parseAsync(data),
+    url: '/api/v1/since-charge',
+    ...options
 });
 
 /**

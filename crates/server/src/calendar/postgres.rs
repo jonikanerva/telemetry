@@ -20,6 +20,19 @@ use telemetry_web_domain::consumption::{DriveSample, MAX_DRIVE_SAMPLES, ValueFie
 use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
+    fn since_charge<'a>(
+        &'a self,
+        request: &'a Request,
+    ) -> CalendarFuture<'a, super::since_charge::Rows> {
+        Box::pin(self.read_at(async move |now| {
+            let period = request.period(now)?;
+            let mut conn = self.connect().await?;
+            let result = super::since_charge::read_since_charge(&mut conn, &period).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn calendar<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a> {
         Box::pin(self.read_at(async move |now| {
             let period = request.period(now)?;

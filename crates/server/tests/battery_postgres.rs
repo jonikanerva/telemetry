@@ -2647,3 +2647,59 @@ async fn journal_context_loss_limit_cannot_hide_a_selected_loss_or_confirm_parki
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn since_charge_rebuilds_the_session_and_pairs_at_the_exclusive_end() {
+    use telemetry_web_domain::charge::SessionEnd;
+    use telemetry_web_domain::journal::since_charge::total;
+    use telemetry_web_server::calendar::since_charge::read_since_charge;
+    let midnight = "2026-11-26T22:00:00Z";
+    let rows = Rows {
+        vehicles: 1,
+        signals: vec![
+            row(179, "2026-11-26T21:59:56Z", 32, 4.0),
+            row(158, "2026-11-26T21:59:57Z", 5, 39.0),
+            row(179, midnight, 32, 6.0),
+            row(158, "2026-11-26T22:00:10Z", 5, 40.0),
+            row(158, "2026-11-26T22:00:11Z", 10, 0.0),
+            row(158, "2026-11-27T07:58:00Z", 5, 40.5),
+            row(10, "2026-11-27T08:00:00Z", 9, 5.0),
+            row(5, "2026-11-27T08:00:00Z", 5, 100.0),
+            row(158, "2026-11-27T08:22:00Z", 5, 38.0),
+            row(5, "2026-11-27T08:22:00Z", 5, 107.0),
+            row(10, "2026-11-27T08:23:00Z", 9, 2.0),
+            row(158, "2026-11-27T11:59:59.999999Z", 5, 37.5),
+            row(179, NOW, 32, 4.0),
+            row(158, NOW, 5, 41.0),
+        ],
+        events: vec![
+            journal_gap(at("2026-11-27T07:59:00Z")),
+            journal_gap(at(NOW)),
+        ],
+        ..Rows::default()
+    };
+    with_rows(&rows, async move |mut conn: PgConnection, _| {
+        let past = read_since_charge(&mut conn, &calendar_period("2026-11-26"))
+            .await
+            .unwrap();
+        assert_eq!(past.report.charge.unwrap().end, SessionEnd::InProgress);
+        assert_eq!(past.gaps.items, []);
+        assert_eq!(past.report.reading_count, 0);
+        let today = read_since_charge(&mut conn, &calendar_period("2026-11-27"))
+            .await
+            .unwrap();
+        let r = today.report;
+        assert_eq!(r.charge.unwrap().end, SessionEnd::Ended(at(midnight)));
+        assert_eq!(r.charge_kwh, None);
+        assert_eq!(r.reading_count, 4);
+        assert_eq!(r.readings.change(), Some(-2.5));
+        assert_eq!(today.gaps.items.len(), 1);
+        assert_eq!(r.drives.len(), 1);
+        assert!(r.drives[0].data_loss);
+        assert_eq!(total(&r.drives), Some(-2.5));
+        assert!(r.parking.is_empty());
+        assert_eq!(total(&r.unassigned), Some(0.0));
+        assert_eq!(r.unassigned.len(), 2);
+    })
+    .await;
+}

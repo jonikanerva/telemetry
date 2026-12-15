@@ -69,6 +69,20 @@ impl ConsumptionSource for Counting {
 }
 
 impl crate::calendar::CalendarSource for Counting {
+    fn since_charge<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::since_charge::Rows> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let period = request.period("2026-03-30T12:00:00Z".parse().unwrap())?;
+            crate::calendar::since_charge::Rows::empty(
+                &period,
+                telemetry_web_domain::battery::VehicleCount::None,
+            )
+        })
+    }
+
     fn calendar<'a>(
         &'a self,
         request: &'a crate::calendar::Request,
@@ -680,5 +694,40 @@ async fn calendar_rejects_bad_queries_and_future_days_with_a_problem() {
         assert_eq!(reply.body["days"].as_array().unwrap().len(), count);
         assert_eq!(reply.body["to"], "2026-03-30T12:00:00Z");
         assert_eq!(reply.body["days"][count - 1]["partial"], true);
+    }
+}
+
+#[tokio::test]
+async fn since_charge_is_session_only_and_uses_the_helsinki_cut() {
+    let app = App::with_token();
+    let uri = "/api/v1/since-charge?end=2026-03-29";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    let reply = app.send(request("GET", uri, &[("cookie", &cookie)])).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.cache_control, "no-store");
+    assert_eq!(reply.content_type, "application/json");
+    crate::battery::tests::check(
+        &reply.body,
+        &json!({"$ref": "#/components/schemas/SinceChargeView"}),
+    );
+    assert_eq!(reply.body["to"], "2026-03-29T21:00:00Z");
+    assert!(reply.body["charge"].is_null());
+    assert!(reply.body["net_kwh"].is_null());
+    for end in ["2026-02-29", "2026-03-31", "20260329", "2026-03-29&days=7"] {
+        let path = format!("/api/v1/since-charge?end={end}");
+        let reply = app
+            .send(request("GET", &path, &[("cookie", &cookie)]))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        assert_eq!(reply.body["code"], "invalid_request");
     }
 }

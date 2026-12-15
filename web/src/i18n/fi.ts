@@ -42,6 +42,46 @@ export const fi = {
   navBattery: 'Akku',
   navConsumption: 'Kulutus',
 
+  // Energy since the latest charging session.
+  sinceCharge: 'Viime latauksesta',
+  energyLoading: 'Haetaan energialukemia…',
+  backToOverview: 'Takaisin yleiskatsaukseen',
+  energyNet: 'Akun nettomuutos',
+  energyLimits: 'Mittausten rajat',
+  energyFirst: 'Ensimmäinen lukema',
+  energyLast: 'Viimeinen lukema',
+  energyCount: (count: number) => (count === 1 ? '1 energialukema' : `${String(count)} energialukemaa`),
+  energyBounds:
+    'Laskenta kattaa vain ensimmäisen ja viimeisen lukeman välisen ajan. Muutosta niiden ulkopuolella ei tunneta.',
+  noCharge: 'Valittua ajankohtaa edeltäneiltä 720 tunnilta ei löytynyt latauksen alkua.',
+  chargingNow: 'Lataus on kesken. Sen jälkeistä muutosta ei voi vielä laskea.',
+  unknownChargeEnd: 'Latauksen loppua ei tiedetä. Mukana ovat vain seuraavan ajon alusta lähtien saadut lukemat.',
+  waitingEnergy: 'Nettomuutokseen tarvitaan kaksi eri aikaan saatua energialukemaa.',
+  chargeEnded: 'Lataus päättyi',
+  chargeStarted: 'Lataus alkoi',
+  chargeUnknown: 'Ladattu määrä ei ole tiedossa.',
+  energyGroups: { drives: 'Ajoarviot', parking: 'Pysäköinti', unassigned: 'Kohdistamatta' },
+  energyRow: { drives: 'Ajo', parking: 'Pysäköinti', unassigned: 'Mittausväli' },
+  energyGroupLabel: 'Avaa osuuden tapahtumat',
+  energyCoverage: (used: number, all: number) => `${String(used)} / ${String(all)} jaksoa`,
+  energyIntervals: (count: number) => (count === 1 ? '1 mittausväli' : `${String(count)} mittausväliä`),
+  energyHelp: 'Valitse osuus nähdäksesi tapahtumat. Viiva tarkoittaa, ettei muutosta voitu laskea.',
+  energyBefore: 'Arvio sisältää aikaa ennen lähtöä.',
+  energyBeforeTotal: 'Ajosummaan sisältyy myös aikaa ennen lähtöä.',
+  energyDuring: 'Ensimmäinen lukema saatiin vasta ajon aikana.',
+  energyExcluded: 'Ei mukana ajosummassa',
+  energyMissingDistance: 'Matkamittarin lukemapari puuttuu.',
+  energyShort: 'Alle kilometrin ajo jää ajosumman ulkopuolelle.',
+  energyGap: 'Tapahtumaan tai sen mittausväliin osuu tietohäviö.',
+  energyRules:
+    'Mukaan lasketaan vähintään kilometrin ajot, joista saatiin sekä matka- että energialukemien parit. Lähtölukema voi olla enintään tunnin vanha. Kulutus lasketaan samojen ajojen yhteisenergiasta ja matkasta.',
+  energyParking:
+    'Pysäköintiin lasketaan vain päättyneen jakson omat mittausvälit. Tietohäviön yli ei päätellä pysäköintiä.',
+  energyResidual:
+    'Näitä muutoksia ei voi yhdistää varmasti yksittäiseen tapahtumaan tai laitteeseen. Myös viimeisen tapahtuman jälkeinen muutos jää kohdistamatta.',
+  energyBalance:
+    'Jokainen mittausväli lasketaan kerran. Luvut pyöristetään vasta lopuksi, joten näkyvien osuuksien summa voi hieman poiketa nettomuutoksesta.',
+
   // Calendar overview.
   overview: 'Yleiskatsaus',
   overviewLoading: 'Haetaan yleiskatsausta…',

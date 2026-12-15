@@ -218,6 +218,14 @@ export const zCapacityChange = z.union([
     })
 ]);
 
+export const zChargeBoundary = z.object({
+    added_kwh: z.number().nullable(),
+    data_loss: z.boolean(),
+    end: zInstant.nullable(),
+    start: zInstant,
+    state: zCalendarEnd
+});
+
 /**
  * The newest stored connectivity event of the vehicle, as it is.
  *
@@ -269,6 +277,18 @@ export const zDrive = z.object({
 export const zEventReading = z.object({
     at: zInstant,
     value: z.number()
+});
+
+export const zEnergyEvent = z.object({
+    before_departure: z.boolean(),
+    change_kwh: z.number().nullable(),
+    data_loss: z.boolean(),
+    distance_km: z.number().nullable(),
+    end: zInstant.nullable(),
+    first: zEventReading.nullable(),
+    included: z.boolean(),
+    last: zEventReading.nullable(),
+    start: zInstant
 });
 
 export const zEventValues = z.object({
@@ -522,6 +542,27 @@ export const zSignal = z.object({
     created_at: zInstant,
     received_at: zInstant,
     value: zSignalValue
+});
+
+export const zSinceChargeView = z.object({
+    charge: zChargeBoundary.nullable(),
+    covered_km: z.number().nullable(),
+    drive_kwh: z.number().nullable(),
+    drives: z.array(zEnergyEvent),
+    first: zEventReading.nullable(),
+    gaps: zGaps,
+    generated_at: zInstant,
+    last: zEventReading.nullable(),
+    net_kwh: z.number().nullable(),
+    parking: z.array(zEnergyEvent),
+    parking_kwh: z.number().nullable(),
+    reading_count: z.int().gte(0).max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' }),
+    status: zBatteryStatus.nullable(),
+    to: zInstant,
+    truncated: z.boolean(),
+    unassigned: z.array(zEnergyEvent),
+    unassigned_kwh: z.number().nullable(),
+    wh_per_km: z.number().nullable()
 });
 
 /**
@@ -799,6 +840,15 @@ export const zLoginBody = zLoginRequest;
  * The password is correct. The response sets the session cookie.
  */
 export const zLoginResponse = zSession;
+
+export const zGetSinceChargeQuery = z.object({
+    end: z.iso.date()
+});
+
+/**
+ * Signed battery changes and their supporting observations.
+ */
+export const zGetSinceChargeResponse = zSinceChargeView;
 
 /**
  * The newest stored value of each field.

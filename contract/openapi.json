@@ -539,6 +539,89 @@
         }
       }
     },
+    "/api/v1/since-charge": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Battery changes since the latest charging session at the selected\nHelsinki day end (at most now). Requires a browser session.",
+        "operationId": "getSinceCharge",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed battery changes and their supporting observations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SinceChargeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query, future date, or multiple session cookies.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data breaks an assumption or an unexpected failure occurred.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable, the server is busy, or the request timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/snapshot": {
       "get": {
         "tags": [
@@ -1389,6 +1472,45 @@
           "no_baseline"
         ]
       },
+      "ChargeBoundary": {
+        "type": "object",
+        "required": [
+          "start",
+          "state",
+          "end",
+          "added_kwh",
+          "data_loss"
+        ],
+        "properties": {
+          "added_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "data_loss": {
+            "type": "boolean"
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "Never inferred from a subsequent drive."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CalendarEnd"
+          }
+        }
+      },
       "ChargeSessionState": {
         "type": "string",
         "description": "Whether a charge session has ended.",
@@ -1746,6 +1868,79 @@
           "ended",
           "in_progress"
         ]
+      },
+      "EnergyEvent": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "first",
+          "last",
+          "change_kwh",
+          "distance_km",
+          "included",
+          "before_departure",
+          "data_loss"
+        ],
+        "properties": {
+          "before_departure": {
+            "type": "boolean"
+          },
+          "change_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "data_loss": {
+            "type": "boolean"
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "`EnergyRemaining` in kWh. The drive estimate can start before departure."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "included": {
+            "type": "boolean"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
       },
       "EnergyUnit": {
         "type": "string",
@@ -2730,6 +2925,157 @@
           }
         ],
         "description": "A stored value, by the type that the vehicle sent."
+      },
+      "SinceChargeView": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "to",
+          "status",
+          "charge",
+          "first",
+          "last",
+          "reading_count",
+          "net_kwh",
+          "covered_km",
+          "wh_per_km",
+          "drive_kwh",
+          "parking_kwh",
+          "unassigned_kwh",
+          "drives",
+          "parking",
+          "unassigned",
+          "gaps",
+          "truncated"
+        ],
+        "properties": {
+          "charge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChargeBoundary",
+                "description": "Latest session starting in the 720 hours before the cut."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covered_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Distance of exactly the drives included in `drive_kwh`."
+          },
+          "drive_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "drives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyEvent"
+            }
+          },
+          "first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "First usable `EnergyRemaining` observation at or after the charge end.\nFor an unknown end only observations from the next drive are certain."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "Last observation in kWh. Null without a second timestamp."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Last minus first, in kWh. A gain is positive in every component."
+          },
+          "parking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyEvent"
+            }
+          },
+          "parking_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "reading_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatteryStatus",
+                "description": "Current battery status for today only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "Exclusive end of the selected Helsinki day, capped at `generated_at`."
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unassigned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyEvent"
+            },
+            "description": "Contiguous spans between the assigned observations, including the tail."
+          },
+          "unassigned_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Energy used (negative of `drive_kwh`) over the same covered kilometres."
+          }
+        }
       },
       "SnapshotSignals": {
         "type": "object",

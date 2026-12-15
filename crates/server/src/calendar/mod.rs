@@ -4,6 +4,7 @@
 pub mod dto;
 pub(crate) mod journal;
 pub mod postgres;
+pub mod since_charge;
 
 use std::{fmt, future::Future, pin::Pin, sync::Arc};
 
@@ -33,6 +34,16 @@ pub struct Request {
 }
 
 impl Request {
+    fn parse(value: &str, days: u8, headers: &HeaderMap) -> Option<Self> {
+        // Jiff also parses datetimes and compact dates. Accept only YYYY-MM-DD.
+        let end = value.parse::<Date>().ok()?;
+        (value.len() == 10 && end.to_string() == value).then(|| Self {
+            end,
+            days,
+            scenario: scenario(headers),
+        })
+    }
+
     /// Resolves the local dates before opening a database connection.
     ///
     /// # Errors
@@ -73,9 +84,11 @@ impl Rows {
     }
 }
 
-pub type CalendarFuture<'a> = Pin<Box<dyn Future<Output = Result<Rows, SourceError>> + Send + 'a>>;
+pub type CalendarFuture<'a, T = Rows> =
+    Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
 
 pub trait CalendarSource: Send + Sync + fmt::Debug {
+    fn since_charge<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, since_charge::Rows>;
     fn calendar<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a>;
 }
 
@@ -99,7 +112,9 @@ impl FromRef<AppState> for State {
 
 #[must_use]
 pub fn router() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_calendar))
+    OpenApiRouter::new()
+        .routes(routes!(get_calendar))
+        .routes(routes!(since_charge::get_since_charge))
 }
 
 /// Read Helsinki calendar days ending on the selected date. Requires a
@@ -127,17 +142,8 @@ pub async fn get_calendar(
         Ok(query) => query,
         Err(rejection) => return Problem::from(rejection).into_response(),
     };
-    let Ok(end) = query.end.parse::<Date>() else {
+    let Some(request) = Request::parse(&query.end, query.days as u8, &headers) else {
         return Problem::new(ProblemCode::InvalidRequest).into_response();
-    };
-    // Jiff also parses datetimes and compact dates. Accept only YYYY-MM-DD.
-    if query.end.len() != 10 || end.to_string() != query.end {
-        return Problem::new(ProblemCode::InvalidRequest).into_response();
-    }
-    let request = Request {
-        end,
-        days: query.days as u8,
-        scenario: scenario(&headers),
     };
     let rows = match state.source.calendar(&request).await {
         Ok(rows) => rows,
