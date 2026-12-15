@@ -73,32 +73,24 @@ fn elapsed(line: &[Aligned], from: f64, to: f64) -> Option<f64> {
     Some(seconds(to)? - seconds(from)?)
 }
 
-// A falling level is ambiguous for elapsed time. Otherwise the runs
-// are ordered by charge level, so a single pass finds the widest overlap.
+// A restart can have a lower charge level. Judge monotonicity only
+// within connected runs, then scan in order of starting level.
+fn runs(line: &[Aligned]) -> Vec<&[Aligned]> {
+    let mut parts: Vec<_> = line
+        .chunk_by(|_, next| next.soc.join)
+        .filter(|run| run.len() >= 2 && run.windows(2).all(|p| p[0].soc.value <= p[1].soc.value))
+        .collect();
+    parts.sort_by(|a, b| a[0].soc.value.total_cmp(&b[0].soc.value));
+    parts
+}
+
 fn shared(first: &[Aligned], second: &[Aligned]) -> Option<Shared> {
-    let runs = |line: &[Aligned]| {
-        let mut ranges = Vec::new();
-        let mut start = 0;
-        for (i, pair) in line.windows(2).enumerate() {
-            if pair[1].soc.value < pair[0].soc.value {
-                return None;
-            }
-            if !pair[1].soc.join {
-                ranges.push(start..=i);
-                start = i + 1;
-            }
-        }
-        ranges.push(start..=line.len().checked_sub(1)?);
-        Some(ranges)
-    };
-    let a = runs(first)?;
-    let b = runs(second)?;
+    let a = runs(first);
+    let b = runs(second);
     let (mut i, mut j) = (0, 0);
     let mut widest = 0.0;
     let mut result = None;
-    while let (Some(x), Some(y)) = (a.get(i), b.get(j)) {
-        let left = first.get(x.clone())?;
-        let right = second.get(y.clone())?;
+    while let (Some(left), Some(right)) = (a.get(i), b.get(j)) {
         let from = left.first()?.soc.value.max(right.first()?.soc.value);
         let upper_a = left.last()?.soc.value;
         let upper_b = right.last()?.soc.value;

@@ -65,6 +65,8 @@ for (const phone of [false, true]) {
       await expect(session).toContainText('Yksi tauko');
       await expect(session).toContainText('Laskurin lukema pieneni');
       await expect(session).toContainText('Laturilta · osittain');
+      await expect(session).toContainText('Laturilta saadun energian on oltava yli 0 kWh');
+      await expect(session).toContainText('vähintään 0 kWh ja enintään laturilta saatu energia');
       await expect(session).toContainText('tietohäviö');
       await page.getByRole('link', { name: 'Takaisin yleiskatsaukseen' }).click();
       await expect(page).toHaveURL(/end=2026-11-26&days=7$/);
