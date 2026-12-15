@@ -107,22 +107,40 @@ fn fresh_limit_merges_with_an_equal_target() {
     assert_eq!(needs[0].minutes, 0);
     assert_eq!(needs[1].minutes, 76);
     near(needs[1].grid_kwh, 15.2);
-    let stale = Some(Observation {
-        fresh: false,
-        ..obs(65.0)
-    });
-    assert!(targets(stale, Some(obs(90.0)), MODEL).is_empty());
-    assert!(targets(None, None, MODEL).is_empty());
-    assert!(
-        targets(Some(obs(60.0)), stale, MODEL)
-            .iter()
-            .all(|n| !n.car_limit)
-    );
     let three = targets(Some(obs(50.0)), Some(obs(90.0)), MODEL);
     assert_eq!(
         three.iter().map(|n| n.minutes).collect::<Vec<_>>(),
         [160, 120, 200]
     );
+}
+
+#[test]
+fn sleeping_car_uses_the_same_energy_and_windows_as_a_fresh_reading() {
+    for (battery_fresh, limit_fresh) in [(false, true), (true, false), (false, false)] {
+        let battery = Some(Observation {
+            fresh: battery_fresh,
+            ..obs(60.0)
+        });
+        let limit = Some(Observation {
+            fresh: limit_fresh,
+            ..obs(70.0)
+        });
+        let estimates = targets(battery, limit, MODEL);
+        assert_eq!(estimates.len(), 3);
+        assert!(estimates[0].car_limit);
+        for (estimate, kwh, minutes) in [
+            (&estimates[0], 8.0, 55),
+            (&estimates[1], 16.0, 95),
+            (&estimates[2], 32.0, 175),
+        ] {
+            near(estimate.grid_kwh, kwh);
+            assert_eq!(estimate.search_minutes(), minutes);
+        }
+        assert!(targets(None, limit, MODEL).is_empty());
+        let fixed = targets(battery, None, MODEL);
+        assert_eq!(fixed.len(), 2);
+        assert!(fixed.iter().all(|n| !n.car_limit));
+    }
 }
 
 #[test]

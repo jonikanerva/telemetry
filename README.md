@@ -336,11 +336,12 @@ for future charging only. Use decimal points.
   prices. A failed or timed-out request affects only charges with meter
   intervals on its Helsinki dates. Any priced subtotal stays visible.
 - **Plan.** Use the newest `BatteryLevel` and `ChargeLimitSoc` observations.
-  A reading older than 20 minutes is stale. Without fresh charge level
-  there is no estimate. Without a fresh limit only the independent 80%
-  and 100% comparisons remain. The header labels the 80% comparison
-  separately from the missing or stale limit and omits the car's price
-  badge. The server returns `valid_until` in UTC. The page hides the plan
+  A sleeping car can still be priced. At 20 minutes, label the reading
+  as last known and show an estimate instead of a current recommendation
+  or a headline price badge. Show both observation ages and request new
+  prices. A missing or invalid battery reading prevents the estimate.
+  A missing or invalid limit leaves the independent 80% and 100% targets.
+  The server returns `valid_until` in UTC. The page hides the plan
   at the earliest of its five-minute cache limit, the next Helsinki
   midnight, the charging deadline, an offered start, or the freshness
   limit of a current observation. Select **Päivitä** for a new estimate.
