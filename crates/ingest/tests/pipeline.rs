@@ -43,6 +43,38 @@ fn count(event: &Value, field: &str) -> u64 {
 }
 
 #[test]
+fn concurrent_starts_route_traffic_to_their_own_child_on_the_first_attempt() {
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for records in [1, 3] {
+            let ready = &ready;
+            scope.spawn(move || {
+                ready.wait();
+                let mut ingest = start(&[]);
+                let mut vehicle = ingest.wait_for_vehicle();
+                assert_eq!(
+                    vehicle.command(&format!("publish V 0 {records}")),
+                    format!("ok {records}")
+                );
+                assert_eq!(ingest.control("publish V 10 1"), "ok 1");
+                ingest.signal("TERM");
+                assert_eq!(ingest.wait().code(), Some(FLUSH_INCOMPLETE));
+                assert_eq!(ingest.with_message("child_started").len(), 1);
+                assert_eq!(ingest.with_message("child_restart_scheduled").len(), 0);
+                assert_eq!(
+                    count(ingest.with_message("flush_incomplete")[0], "records"),
+                    records + 1
+                );
+                assert_eq!(
+                    count(ingest.with_message("shortfall_final_read")[0], "count"),
+                    0
+                );
+            });
+        }
+    });
+}
+
+#[test]
 fn records_pass_the_gate_in_degraded_mode_and_a_failed_final_flush_reports_them() {
     let mut ingest = start(&[]);
     ingest.read_event("degraded_mode");
