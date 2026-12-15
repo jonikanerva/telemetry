@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveQuery, zGetDriveResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { GetBatteryData, GetBatteryErrors, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetHealthResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -88,6 +88,20 @@ export const getDrive = <ThrowOnError extends boolean = false>(options: Options<
     }).parseAsync(data),
     responseTransformer: async (data) => await zGetDriveResponse.parseAsync(data),
     url: '/api/v1/drive',
+    ...options
+});
+
+/**
+ * Compare whole completed drives overlapping the selected dates. Owner session only.
+ */
+export const getDriveComparison = <ThrowOnError extends boolean = false>(options: Options<GetDriveComparisonData, ThrowOnError>): RequestResult<GetDriveComparisonResponses, GetDriveComparisonErrors, ThrowOnError> => (options.client ?? client).get<GetDriveComparisonResponses, GetDriveComparisonErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetDriveComparisonQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetDriveComparisonResponse.parseAsync(data),
+    url: '/api/v1/drive-comparison',
     ...options
 });
 

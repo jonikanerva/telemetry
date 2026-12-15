@@ -3,6 +3,7 @@
 //! The caller supplies Helsinki day boundaries as instants, including
 //! the actual end of a partial day. No fixed 24-hour arithmetic here.
 
+pub mod comparison;
 pub mod since_charge;
 
 use jiff::Timestamp;
@@ -65,6 +66,7 @@ pub struct Entry {
     pub data_loss: bool,
     pub values: Measurements,
     pub portions: Vec<Portion>,
+    pub drive_context: Option<comparison::Context>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -344,12 +346,16 @@ fn entry(
         start: activity.start,
         end: Some(end),
     };
+    let values = measured(activity.start, activity.finish());
+    let drive_context = (activity.kind == Kind::Drive && activity.finish().is_some())
+        .then(|| comparison::Context::new(samples, activity.start, end, values));
     Some(Entry {
         kind: activity.kind,
         start: activity.start,
         end: activity.end,
         data_loss: meets_loss(period, until, gaps),
-        values: measured(activity.start, activity.finish()),
+        values,
+        drive_context,
         portions,
     })
 }

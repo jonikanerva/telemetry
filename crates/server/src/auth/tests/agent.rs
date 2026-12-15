@@ -791,3 +791,29 @@ async fn drive_details_are_session_only_and_require_both_utc_bounds() {
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
     }
 }
+
+#[tokio::test]
+async fn comparison_requires_a_session_and_only_accepts_journal_drives() {
+    let app = App::with_token();
+    let uri = "/api/v1/drive-comparison?end=2026-03-29&days=7&starts=2026-03-29T11:00:00Z";
+    let cookie = app.login().await;
+    let token = bearer(TOKEN);
+    for headers in [
+        vec![],
+        vec![("authorization", token.as_str())],
+        vec![("authorization", token.as_str()), ("cookie", &cookie)],
+    ] {
+        assert_unauthenticated(&app.send(request("GET", uri, &headers)).await, uri);
+    }
+    assert_eq!(app.calls(), 0);
+    for path in [
+        "/api/v1/drive-comparison?end=2026-03-29&days=7&starts=bad",
+        uri,
+    ] {
+        let reply = app.send(request("GET", path, &[("cookie", &cookie)])).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        assert_eq!(reply.content_type, PROBLEM_CONTENT_TYPE);
+        assert_eq!(reply.body["code"], "invalid_request");
+    }
+    assert_eq!(app.calls(), 1);
+}

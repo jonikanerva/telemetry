@@ -1,6 +1,7 @@
 //! Session-only calendar history. The data source takes one observation
 //! time for the calendar cut and the latest vehicle status.
 
+pub mod comparison;
 pub mod drive;
 pub mod dto;
 pub(crate) mod journal;
@@ -122,6 +123,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_calendar))
         .routes(routes!(since_charge::get_since_charge))
         .routes(routes!(drive::get_drive))
+        .routes(routes!(comparison::get_drive_comparison))
 }
 
 /// Read Helsinki calendar days ending on the selected date. Requires a
