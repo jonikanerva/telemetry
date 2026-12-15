@@ -235,6 +235,45 @@ A recorded loss, invalid fix, or gap over 30 seconds
 breaks the line. A cursor without a position within five seconds has
 no marker.
 
+## Inspect charging
+
+Open **Lataukset** from the overview. The list covers the selected 1, 7,
+or 30 Helsinki days. Each charge has its journal start, end state, signed
+battery change, and separate daily portions. An overnight session appears
+once in a week and opens from either day.
+
+`GET /api/v1/charges` accepts the calendar's `end` and `days` parameters.
+It requires a browser session. The agent token cannot read this route.
+The server uses the journal's state context and reads at most 20,000
+samples per field plus one to detect a cut. A cut field is omitted. A
+truncated read cannot supply charger input, efficiency, or a comparison.
+Only consistent in-session location flags supply a place category.
+No previous location is carried forward.
+
+[Tesla's field descriptions](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)
+distinguish usable `Soc` (%), nominal `EnergyRemaining` (kWh),
+charger-side `ACChargingEnergyIn` (kWh), and battery-side
+`DCChargingEnergyIn` (kWh, also during AC charging). Positive power
+observations during charging identify AC or DC. AC power stays in source
+units. DC power is in kW. The module temperatures assume °C.
+
+Only AC sessions supply grid intervals. Each interval keeps the times and
+difference of consecutive nondecreasing counter readings within one
+active period. Invalid samples and recorded losses break coverage.
+No reset is assumed. The estimate divides the battery gain by positive
+grid input only when both cover the same complete session, the boundary
+samples coincide, and the gain lies between zero and the input.
+A partial subtotal stays partial. Cost is unknown.
+
+Select another DC charge in the same period to compare. The optional
+`first` and `second` parameters identify the two journal starts in UTC.
+Each power value is observed at the usable charge sample or linearly
+interpolated from readings within 15 seconds on each side. Traces split
+at pauses, losses, invalid samples, and gaps over two minutes. An
+unmatched charge sample breaks the comparison. For nondecreasing traces
+the times cover the widest shared continuous rise, with linear estimates
+at its boundaries. No common rise means no elapsed comparison.
+
 ## Agent token
 
 The owner's agent reads the API with a token instead of the password

@@ -89,6 +89,88 @@
         }
       }
     },
+    "/api/v1/battery/history": {
+      "get": {
+        "tags": [
+          "battery"
+        ],
+        "summary": "Rolling battery history. Requires a browser session.",
+        "operationId": "getBatteryHistory",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "The time range that ends now. Required.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Battery observations and complete parked periods.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatteryHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid range.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data violation or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable, busy or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/calendar": {
       "get": {
         "tags": [
@@ -175,6 +257,119 @@
           },
           "503": {
             "description": "The database is unavailable, the server is busy, or the request timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/charges": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Inspect whole charges overlapping the selected Helsinki days. Requires a browser session.",
+        "operationId": "getCharges",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Last Helsinki date to include.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30"
+              ]
+            }
+          },
+          {
+            "name": "first",
+            "in": "query",
+            "description": "Optional pair of distinct journal starts for a DC comparison.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Instant"
+            }
+          },
+          {
+            "name": "second",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Instant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Charging observations and any selected DC comparison.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query, date or incomplete comparison selection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Data contract or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -309,6 +504,111 @@
           },
           "400": {
             "description": "Invalid bounds or no matching completed drive.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Data contract or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive-comparison": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Compare whole completed drives overlapping the selected dates. Owner session only.",
+        "operationId": "getDriveComparison",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "description": "Last Helsinki date, inclusive.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30"
+              ]
+            }
+          },
+          {
+            "name": "starts",
+            "in": "query",
+            "description": "Comma-separated UTC journal start instants. Each drive counts once.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selected drives, eligibility and distance-weighted consumption.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveComparison"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dates, selection or unmatched drive.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -955,6 +1255,61 @@
           "soc": {
             "$ref": "#/components/schemas/Series",
             "description": "Field `Soc`."
+          }
+        }
+      },
+      "BatteryHistory": {
+        "type": "object",
+        "required": [
+          "report",
+          "energy_remaining",
+          "module_min",
+          "module_max",
+          "capacity_samples",
+          "first_capacity_at",
+          "parking",
+          "parking_truncated"
+        ],
+        "properties": {
+          "capacity_samples": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Usable readings in this range, excluding any earlier baseline.",
+            "minimum": 0
+          },
+          "energy_remaining": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "first_capacity_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "module_max": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "module_min": {
+            "$ref": "#/components/schemas/Series",
+            "description": "Module thermistor observations. Celsius is assumed."
+          },
+          "parking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParkingObservation"
+            },
+            "description": "Complete, loss-free stays in this range, newest first."
+          },
+          "parking_truncated": {
+            "type": "boolean"
+          },
+          "report": {
+            "$ref": "#/components/schemas/BatteryView",
+            "description": "The rolling report. Freshness also includes the two module fields."
           }
         }
       },
@@ -1703,6 +2058,181 @@
           }
         }
       },
+      "ChargeDetail": {
+        "type": "object",
+        "required": [
+          "event",
+          "mode",
+          "place",
+          "pauses",
+          "energy_start",
+          "energy_end",
+          "grid_kwh",
+          "grid_complete",
+          "grid_decreased",
+          "intervals",
+          "efficiency_percent",
+          "peak",
+          "soc_percent",
+          "ac_power",
+          "dc_kw",
+          "module_min",
+          "module_max"
+        ],
+        "properties": {
+          "ac_power": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargePoint"
+            },
+            "description": "`ACChargingPower` in original units. Tesla does not specify the unit."
+          },
+          "dc_kw": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargePoint"
+            }
+          },
+          "efficiency_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Battery change over charger input, for coincident complete endpoints."
+          },
+          "energy_end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "energy_start": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "`EnergyRemaining` in kWh. May precede the event by up to one hour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event": {
+            "$ref": "#/components/schemas/CalendarEvent"
+          },
+          "grid_complete": {
+            "type": "boolean"
+          },
+          "grid_decreased": {
+            "type": "boolean"
+          },
+          "grid_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Sum over supported intervals only. Null when there are none."
+          },
+          "intervals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GridInterval"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ChargeMode"
+          },
+          "module_max": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "module_min": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "First observed module minimum and maximum. Celsius is assumed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pauses": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "peak": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "In the same unit as the active series. Null for mixed or unknown mode."
+          },
+          "place": {
+            "$ref": "#/components/schemas/ChargePlace"
+          },
+          "soc_percent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargePoint"
+            }
+          }
+        }
+      },
+      "ChargeMode": {
+        "type": "string",
+        "enum": [
+          "ac",
+          "dc",
+          "mixed",
+          "unknown"
+        ]
+      },
+      "ChargePlace": {
+        "type": "string",
+        "enum": [
+          "home",
+          "work",
+          "favorite",
+          "away",
+          "unknown"
+        ]
+      },
+      "ChargePoint": {
+        "type": "object",
+        "required": [
+          "at",
+          "value",
+          "join"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "join": {
+            "type": "boolean",
+            "description": "False starts a new trace, including after pauses and losses."
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "ChargeSessionState": {
         "type": "string",
         "description": "Whether a charge session has ended.",
@@ -1711,6 +2241,142 @@
           "in_progress",
           "end_unknown"
         ]
+      },
+      "ChargesView": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "status",
+          "sessions",
+          "truncated",
+          "gaps",
+          "comparison"
+        ],
+        "properties": {
+          "comparison": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DcComparison",
+                "description": "Null without a valid DC pair or when the read was cut."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeDetail"
+            }
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatteryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ComparedDrive": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "distance_km",
+          "mean_speed_kmh",
+          "mean_outside_c",
+          "outside_samples",
+          "energy_kwh",
+          "wh_per_km",
+          "earlier_energy_at",
+          "data_loss",
+          "short",
+          "included"
+        ],
+        "properties": {
+          "data_loss": {
+            "type": "boolean"
+          },
+          "distance_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "earlier_energy_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "Energy start reading when it predates departure."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "energy_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "included": {
+            "type": "boolean",
+            "description": "Energy pair, at least one measured kilometre, and no recorded loss."
+          },
+          "mean_outside_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean of usable observations within the whole drive, inclusive."
+          },
+          "mean_speed_kmh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outside_samples": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "short": {
+            "type": "boolean"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          }
+        }
       },
       "Connection": {
         "oneOf": [
@@ -1960,6 +2626,64 @@
           "messages"
         ]
       },
+      "DcComparison": {
+        "type": "object",
+        "required": [
+          "first",
+          "second",
+          "shared"
+        ],
+        "properties": {
+          "first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DcPoint"
+            }
+          },
+          "second": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DcPoint"
+            }
+          },
+          "shared": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharedCharge",
+                "description": "Widest common uninterrupted rise, or null without support."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DcPoint": {
+        "type": "object",
+        "required": [
+          "at",
+          "percent",
+          "kw",
+          "join"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "join": {
+            "type": "boolean"
+          },
+          "kw": {
+            "type": "number",
+            "format": "double"
+          },
+          "percent": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "DistanceUnit": {
         "type": "string",
         "description": "Miles.",
@@ -2050,6 +2774,60 @@
           "start": {
             "$ref": "#/components/schemas/Instant",
             "description": "The start."
+          }
+        }
+      },
+      "DriveComparison": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "truncated",
+          "drives",
+          "included",
+          "covered_km",
+          "energy_kwh",
+          "wh_per_km"
+        ],
+        "properties": {
+          "covered_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "drives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComparedDrive"
+            },
+            "description": "Selected completed drives, including exclusions, in journal order."
+          },
+          "energy_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "included": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "wh_per_km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Total Wh over covered km. Null with fewer than two usable drives."
           }
         }
       },
@@ -2677,6 +3455,26 @@
           }
         }
       },
+      "GridInterval": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "kwh"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "description": "The body of `GET /health`.",
@@ -2917,6 +3715,116 @@
           "location",
           "unexpected_form"
         ]
+      },
+      "ParkingObservation": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "first",
+          "last",
+          "samples",
+          "change_points",
+          "outside_first",
+          "outside_last",
+          "heater_at",
+          "climate_at",
+          "sentry_at"
+        ],
+        "properties": {
+          "change_points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Last minus first, in percentage points."
+          },
+          "climate_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "First and last distinct usable charge observations, percent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heater_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant",
+                "description": "First active reports during the stay. Null does not mean off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outside_first": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading",
+                "description": "Independent outside temperature observations. Celsius is assumed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outside_last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "samples": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sentry_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
       },
       "Point": {
         "type": "object",
@@ -3236,6 +4144,33 @@
           "idle_expires_at": {
             "$ref": "#/components/schemas/Instant",
             "description": "The end of the session without another request: 7 days after the\nlast request, never later than `expires_at`."
+          }
+        }
+      },
+      "SharedCharge": {
+        "type": "object",
+        "required": [
+          "from_percent",
+          "to_percent",
+          "first_seconds",
+          "second_seconds"
+        ],
+        "properties": {
+          "first_seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "from_percent": {
+            "type": "number",
+            "format": "double"
+          },
+          "second_seconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "to_percent": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

@@ -1,7 +1,11 @@
 // All Finnish text of the user interface. Components take their text from
 // this object and contain no literal user-visible strings. A text with a
 // value is a function of that value.
+import { batteryHistory, technical } from './insights.js';
+
 export const fi = {
+  batteryHistory,
+  technical,
   model: 'Model Y',
   appName: 'Telemetria',
   skipToContent: 'Siirry sisältöön',
@@ -42,6 +46,61 @@ export const fi = {
   navBattery: 'Akku',
   navConsumption: 'Kulutus',
 
+  // Charging history and manual comparisons.
+  chargesLoading: 'Haetaan latauksia…',
+  chargeList: 'Latauskerrat',
+  chargeCut:
+    'Haun raja täyttyi. Mittauksia voi puuttua, joten laturin energiaa, hyötysuhdetta ja DC-vertailua ei näytetä.',
+  chargeCount: (n: number) => (n === 1 ? '1 lataus' : String(n) + ' latausta'),
+  chargeEmpty: 'Valitulla jaksolla ei havaittu latauksia.',
+  chargeModes: { ac: 'AC', dc: 'DC', mixed: 'AC ja DC', unknown: 'Tyyppi tuntematon' },
+  chargePlaces: {
+    home: 'Koti',
+    work: 'Työpaikka',
+    favorite: 'Suosikki',
+    away: 'Muualla',
+    unknown: 'Paikka tuntematon',
+  },
+  chargeWhole: 'Koko lataus',
+  chargePeak: 'Huipputeho',
+  chargeAcPeak: 'Huipputeho · lähdearvo',
+  chargeGrid: 'Laturilta',
+  chargeGridPartial: 'Laturilta · osittain',
+  chargeGridReset: 'Laskurin lukema pieneni. Muutosta pienentymisen yli ei laskettu.',
+  chargeEfficiency: 'Hyötysuhdearvio',
+  chargeNoEfficiency:
+    'Hyötysuhde vaatii aukottoman AC-mittauksen ja akun lukemat samoilta rajakohdilta. Laturilta saadun energian on oltava yli 0 kWh. Akun energian lisäyksen on oltava vähintään 0 kWh ja enintään laturilta saatu energia.',
+  chargeCost: 'Hinta on tuntematon, koska hintatietoja ei ole vielä liitetty latauksiin.',
+  chargeInput:
+    'Laturilta saatu energia on AC-laskurin peräkkäisten lukemien erotusten summa. Tauot, laskurin pienentymiset ja tietokatkot jäävät pois.',
+  chargeDcInput: 'DC-latauksesta ei ole laturin puoleista energiamittausta.',
+  chargeMissingInput: 'Laturin energialle ei ole riittäviä AC-havaintoja.',
+  chargeBattery:
+    'Akun muutos perustuu nimelliseen jäljellä olevaan energiaan. Alkulukema voi edeltää latausta enintään tunnilla.',
+  chargeAcPower: 'AC-teho · lähdearvo',
+  chargeAcUnit: 'Tesla ei ilmoita AC-tehon yksikköä. Lukemat näkyvät alkuperäisinä.',
+  chargeDcPower: 'DC-teho · kW',
+  chargeLevel: 'Varaustaso · %',
+  chargePause: (count: number) =>
+    count === 1 ? 'Yksi tauko latauksen aikana.' : String(count) + ' taukoa latauksen aikana.',
+  chargeBreak:
+    'Käyrä katkeaa tauon, tietohäviön, virheellisen havainnon tai yli kahden minuutin havaintovälin kohdalla.',
+  chargeReadings: 'Mittaukset ja laskentatapa',
+  chargeGridIntervals: 'Laturin mittausvälit',
+  chargeTemperatures: 'Akkumoduulien ensimmäiset lämpötilat · oletettu °C',
+  compareHeading: 'DC-latausten vertailu',
+  compareOther: 'Vertaa toiseen DC-lataukseen',
+  comparePrompt: 'Valitse lataus',
+  compareMissing: 'Vertailuun tarvitaan toinen DC-lataus samalta jaksolta.',
+  comparePower: 'Teho varaustason mukaan · kW',
+  compareShared: 'Laajin yhteinen varaustasoväli',
+  compareElapsed: 'Arvioitu aika samalla välillä',
+  compareUnpaired: 'Varaus- ja teholukemia ei voitu yhdistää molemmista latauksista.',
+  compareDisjoint: 'Yhteistä yhtenäistä nousevan varaustason väliä ei löytynyt.',
+  compareStale: 'Valittua paria ei enää löydy kokonaisena. Päivitä lataukset.',
+  compareRule:
+    'Teho kohdistetaan varaushavainnon aikaan. Jos samanaikaista lukemaa ei ole, teho arvioidaan suoraviivaisesti enintään 15 sekunnin päässä kummallakin puolella olevista lukemista. Aika arvioidaan varaushavaintojen välistä vain yhteiselle osuudelle.',
+  compareSeconds: (minutes: number, seconds: number) => String(minutes) + ' min ' + String(seconds) + ' s',
   // Energy since the latest charging session.
   sinceCharge: 'Viime latauksesta',
   energyLoading: 'Haetaan energialukemia…',
@@ -160,6 +219,26 @@ export const fi = {
   journalMissingPair: 'Mittausparia ei ole. Muutosta ei voi laskea.',
   journalLoss: 'Tapahtuman aikana on kirjattu tietohäviö. Luvut voivat olla puutteellisia.',
   journalClose: 'Sulje tiedot',
+  compareTitle: 'Vertaile ajoja',
+  compareRoute:
+    'Valitse saman reitin ajot samaan suuntaan. Jätä paluumatkat eri vertailuun. Reittiä ja suuntaa ei tarkisteta automaattisesti.',
+  compareList: 'Jaksolle osuvat päättyneet ajot kokonaisina',
+  compareNone: 'Jaksolla ei ole päättyneitä ajoja.',
+  compareSubmit: (count: number) => `Laske vertailu (${String(count)})`,
+  compareLoading: 'Lasketaan vertailua…',
+  compareResult: 'Valitut ajot',
+  compareIncluded: 'Mukana laskennassa',
+  compareExcluded: 'Ei mukana laskennassa',
+  compareWeighted: 'Matkan mukaan painotettu kulutus',
+  compareRules:
+    'Kulutus on kokonaisenergia jaettuna yhteismatkalla. Alle kilometrin ajot sekä ajot, joista puuttuu energialukema tai joilla on tietohäviö, jäävät laskennan ulkopuolelle.',
+  compareOne: 'Valitse vielä toinen saman reitin ja suunnan ajo, josta on riittävät mittaukset.',
+  compareZero: 'Vertailuun tarvitaan kaksi ajoa, joista on riittävät mittaukset.',
+  compareBefore:
+    'Näet lähtöä edeltävät havainnot kohdasta Tutki ajoa → Ennen lähtöä. Havainnoista ei voi päätellä kulutuseron syytä.',
+  compareEarlier: (time: string) => `Akun energia mitattiin ${time}. Arvio voi sisältää kulutusta ennen lähtöä.`,
+  compareMissingEnergy: 'Akun energian lukemapari puuttuu.',
+  compareSamples: (count: number) => (count === 1 ? '1 havainto' : `${String(count)} havaintoa`),
   inspectOpen: 'Tutki ajoa',
   inspectClose: 'Piilota ajon mittaukset',
   inspectTitle: 'Ajon kulku',
@@ -271,10 +350,8 @@ export const fi = {
 
   // Charts.
   chartSocTitle: 'Varaustaso',
-  chartSocSubtitle: 'Käytettävissä oleva varaus, %',
   chartCapacityTitle: 'Kapasiteetti',
   chartCapacitySubtitle: 'Akun nimellinen energia täytenä, kWh',
-  capacityChange: (delta: string) => `Muutos valitulla välillä: ${delta}.`,
   chartNoDataInRange: 'Ei dataa valitulla välillä.',
   chartCarryIn: (value: string, when: string) => `Viimeisin arvo ennen väliä: ${value} (${when}).`,
   chartSummary: (min: string, max: string, latest: string, when: string) =>

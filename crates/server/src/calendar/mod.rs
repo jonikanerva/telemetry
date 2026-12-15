@@ -1,6 +1,8 @@
 //! Session-only calendar history. The data source takes one observation
 //! time for the calendar cut and the latest vehicle status.
 
+pub mod charging;
+pub mod comparison;
 pub mod drive;
 pub mod dto;
 pub(crate) mod journal;
@@ -95,6 +97,7 @@ pub trait CalendarSource: Send + Sync + fmt::Debug {
         query: &'a drive::DriveQuery,
         scenario: Option<&'a str>,
     ) -> CalendarFuture<'a, route::DriveRoute>;
+    fn charging<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, charging::Rows>;
     fn since_charge<'a>(&'a self, request: &'a Request) -> CalendarFuture<'a, since_charge::Rows>;
     fn drive<'a>(
         &'a self,
@@ -126,9 +129,11 @@ impl FromRef<AppState> for State {
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_calendar))
+        .routes(routes!(charging::get_charges))
         .routes(routes!(since_charge::get_since_charge))
         .routes(routes!(drive::get_drive))
         .routes(routes!(route::get_drive_route))
+        .routes(routes!(comparison::get_drive_comparison))
 }
 
 /// Read Helsinki calendar days ending on the selected date. Requires a

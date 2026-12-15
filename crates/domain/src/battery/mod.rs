@@ -231,10 +231,20 @@ pub fn status(
     tiles: &PerField<TileSnapshot>,
     connectivity: Option<ConnectivityRow>,
 ) -> Option<Status> {
+    status_with_modules(window, tiles, connectivity, &[])
+}
+
+fn status_with_modules(
+    window: &Window,
+    tiles: &PerField<TileSnapshot>,
+    connectivity: Option<ConnectivityRow>,
+    modules: &[RowTimes],
+) -> Option<Status> {
     let latest_rows = || {
         Field::ALL
             .into_iter()
             .filter_map(|field| tiles.get(field).latest_row)
+            .chain(modules.iter().copied())
     };
     let latest_row = latest_rows().max_by_key(|row| row.created_at)?;
     let latest_received_at = latest_rows()
@@ -257,6 +267,18 @@ pub fn status(
 /// Returns a [`ContractViolation`] when the stored data breaks a
 /// contract; no partial view is published.
 pub fn derive_view(snapshot: &Snapshot) -> Result<View, ContractViolation> {
+    derive_with_modules(snapshot, &[])
+}
+
+/// A browser session can have temperature observations even when no
+/// charge, energy or outside temperature reading exists.
+///
+/// # Errors
+/// Returns the same contract violations as [`derive_view`].
+pub fn derive_with_modules(
+    snapshot: &Snapshot,
+    modules: &[RowTimes],
+) -> Result<View, ContractViolation> {
     let window = snapshot.window;
     match snapshot.vehicles {
         VehicleCount::None => return Ok(View::NoDataYet { window }),
@@ -264,7 +286,9 @@ pub fn derive_view(snapshot: &Snapshot) -> Result<View, ContractViolation> {
         VehicleCount::One(_) => {}
     }
     let gaps = derive_gaps(&snapshot.events.losses)?;
-    let Some(status) = status(&window, &snapshot.tiles, snapshot.connectivity) else {
+    let Some(status) =
+        status_with_modules(&window, &snapshot.tiles, snapshot.connectivity, modules)
+    else {
         return Ok(View::NoDataYet { window });
     };
 
@@ -330,8 +354,14 @@ fn reading(field: Field, tile: &TileSnapshot) -> Reading {
 }
 
 fn series_view(field: Field, snapshot: &SeriesSnapshot, gaps: &[Gap]) -> SeriesView {
+    series_with_unit(field.unit(), snapshot, gaps)
+}
+
+/// The session-only charts share the rolling report's gap and bucket rules.
+#[must_use]
+pub fn series_with_unit(unit: Unit, snapshot: &SeriesSnapshot, gaps: &[Gap]) -> SeriesView {
     SeriesView {
-        unit: field.unit(),
+        unit,
         carry_in: snapshot.carry_in,
         segments: segments(&snapshot.points, gaps),
         excluded: snapshot.excluded,

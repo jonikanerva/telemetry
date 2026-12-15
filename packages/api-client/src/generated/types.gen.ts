@@ -18,6 +18,29 @@ export type BatteryCharts = {
     soc: Series;
 };
 
+export type BatteryHistory = {
+    /**
+     * Usable readings in this range, excluding any earlier baseline.
+     */
+    capacity_samples: number;
+    energy_remaining: Series;
+    first_capacity_at: Instant | null;
+    module_max: Series;
+    /**
+     * Module thermistor observations. Celsius is assumed.
+     */
+    module_min: Series;
+    /**
+     * Complete, loss-free stays in this range, newest first.
+     */
+    parking: Array<ParkingObservation>;
+    parking_truncated: boolean;
+    /**
+     * The rolling report. Freshness also includes the two module fields.
+     */
+    report: BatteryView;
+};
+
 /**
  * The range of a response.
  */
@@ -394,10 +417,85 @@ export type ChargeBoundary = {
     state: CalendarEnd;
 };
 
+export type ChargeDetail = {
+    /**
+     * `ACChargingPower` in original units. Tesla does not specify the unit.
+     */
+    ac_power: Array<ChargePoint>;
+    dc_kw: Array<ChargePoint>;
+    /**
+     * Battery change over charger input, for coincident complete endpoints.
+     */
+    efficiency_percent: number | null;
+    energy_end: EventReading | null;
+    energy_start: EventReading | null;
+    event: CalendarEvent;
+    grid_complete: boolean;
+    grid_decreased: boolean;
+    /**
+     * Sum over supported intervals only. Null when there are none.
+     */
+    grid_kwh: number | null;
+    intervals: Array<GridInterval>;
+    mode: ChargeMode;
+    module_max: EventReading | null;
+    module_min: EventReading | null;
+    pauses: number;
+    /**
+     * In the same unit as the active series. Null for mixed or unknown mode.
+     */
+    peak: number | null;
+    place: ChargePlace;
+    soc_percent: Array<ChargePoint>;
+};
+
+export type ChargeMode = 'ac' | 'dc' | 'mixed' | 'unknown';
+
+export type ChargePlace = 'home' | 'work' | 'favorite' | 'away' | 'unknown';
+
+export type ChargePoint = {
+    at: Instant;
+    /**
+     * False starts a new trace, including after pauses and losses.
+     */
+    join: boolean;
+    value: number;
+};
+
 /**
  * Whether a charge session has ended.
  */
 export type ChargeSessionState = 'ended' | 'in_progress' | 'end_unknown';
+
+export type ChargesView = {
+    comparison: DcComparison | null;
+    gaps: Gaps;
+    generated_at: Instant;
+    sessions: Array<ChargeDetail>;
+    status: BatteryStatus | null;
+    truncated: boolean;
+};
+
+export type ComparedDrive = {
+    data_loss: boolean;
+    distance_km: number | null;
+    earlier_energy_at: Instant | null;
+    end: Instant;
+    energy_kwh: number | null;
+    /**
+     * Energy pair, at least one measured kilometre, and no recorded loss.
+     */
+    included: boolean;
+    /**
+     * Mean of usable observations within the whole drive, inclusive.
+     */
+    mean_outside_c: number | null;
+    mean_speed_kmh: number | null;
+    outside_samples: number;
+    short: boolean;
+    start: Instant;
+    wh_per_km: number | null;
+};
 
 /**
  * The newest stored connectivity event of the vehicle, as it is.
@@ -546,6 +644,19 @@ export type ConsumptionView = {
  */
 export type CountUnit = 'records' | 'messages';
 
+export type DcComparison = {
+    first: Array<DcPoint>;
+    second: Array<DcPoint>;
+    shared: SharedCharge | null;
+};
+
+export type DcPoint = {
+    at: Instant;
+    join: boolean;
+    kw: number;
+    percent: number;
+};
+
 /**
  * Miles.
  */
@@ -593,6 +704,22 @@ export type Drive = {
      * The start.
      */
     start: Instant;
+};
+
+export type DriveComparison = {
+    covered_km: number | null;
+    /**
+     * Selected completed drives, including exclusions, in journal order.
+     */
+    drives: Array<ComparedDrive>;
+    energy_kwh: number | null;
+    generated_at: Instant;
+    included: number;
+    truncated: boolean;
+    /**
+     * Total Wh over covered km. Null with fewer than two usable drives.
+     */
+    wh_per_km: number | null;
 };
 
 export type DrivePair = {
@@ -817,6 +944,12 @@ export type Gaps = {
     truncated: boolean;
 };
 
+export type GridInterval = {
+    from: Instant;
+    kwh: number;
+    to: Instant;
+};
+
 /**
  * The body of `GET /health`.
  */
@@ -958,6 +1091,23 @@ export type LoginRequest = {
  * Why a stored value is not shown.
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
+
+export type ParkingObservation = {
+    /**
+     * Last minus first, in percentage points.
+     */
+    change_points: number | null;
+    climate_at: Instant | null;
+    end: Instant;
+    first: EventReading | null;
+    heater_at: Instant | null;
+    last: EventReading | null;
+    outside_first: EventReading | null;
+    outside_last: EventReading | null;
+    samples: number;
+    sentry_at: Instant | null;
+    start: Instant;
+};
 
 /**
  * One bucket of usable samples.
@@ -1124,6 +1274,13 @@ export type Session = {
      * last request, never later than `expires_at`.
      */
     idle_expires_at: Instant;
+};
+
+export type SharedCharge = {
+    first_seconds: number;
+    from_percent: number;
+    second_seconds: number;
+    to_percent: number;
 };
 
 /**
@@ -1422,6 +1579,52 @@ export type GetBatteryResponses = {
 
 export type GetBatteryResponse = GetBatteryResponses[keyof GetBatteryResponses];
 
+export type GetBatteryHistoryData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The time range that ends now. Required.
+         */
+        range: RangeKey;
+    };
+    url: '/api/v1/battery/history';
+};
+
+export type GetBatteryHistoryErrors = {
+    /**
+     * Invalid range.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request body too large.
+     */
+    413: Problem;
+    /**
+     * Stored data violation or internal failure.
+     */
+    500: Problem;
+    /**
+     * Unavailable, busy or timed out.
+     */
+    503: Problem;
+};
+
+export type GetBatteryHistoryError = GetBatteryHistoryErrors[keyof GetBatteryHistoryErrors];
+
+export type GetBatteryHistoryResponses = {
+    /**
+     * Battery observations and complete parked periods.
+     */
+    200: BatteryHistory;
+};
+
+export type GetBatteryHistoryResponse = GetBatteryHistoryResponses[keyof GetBatteryHistoryResponses];
+
 export type GetCalendarData = {
     body?: never;
     path?: never;
@@ -1471,6 +1674,58 @@ export type GetCalendarResponses = {
 };
 
 export type GetCalendarResponse = GetCalendarResponses[keyof GetCalendarResponses];
+
+export type GetChargesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last Helsinki date to include.
+         */
+        end: string;
+        days: '1' | '7' | '30';
+        /**
+         * Optional pair of distinct journal starts for a DC comparison.
+         */
+        first?: Instant;
+        second?: Instant;
+    };
+    url: '/api/v1/charges';
+};
+
+export type GetChargesErrors = {
+    /**
+     * Invalid query, date or incomplete comparison selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetChargesError = GetChargesErrors[keyof GetChargesErrors];
+
+export type GetChargesResponses = {
+    /**
+     * Charging observations and any selected DC comparison.
+     */
+    200: ChargesView;
+};
+
+export type GetChargesResponse = GetChargesResponses[keyof GetChargesResponses];
 
 export type GetConsumptionData = {
     body?: never;
@@ -1567,6 +1822,57 @@ export type GetDriveResponses = {
 };
 
 export type GetDriveResponse = GetDriveResponses[keyof GetDriveResponses];
+
+export type GetDriveComparisonData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last Helsinki date, inclusive.
+         */
+        end: string;
+        days: '1' | '7' | '30';
+        /**
+         * Comma-separated UTC journal start instants. Each drive counts once.
+         */
+        starts: string;
+    };
+    url: '/api/v1/drive-comparison';
+};
+
+export type GetDriveComparisonErrors = {
+    /**
+     * Invalid dates, selection or unmatched drive.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Data contract or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetDriveComparisonError = GetDriveComparisonErrors[keyof GetDriveComparisonErrors];
+
+export type GetDriveComparisonResponses = {
+    /**
+     * Selected drives, eligibility and distance-weighted consumption.
+     */
+    200: DriveComparison;
+};
+
+export type GetDriveComparisonResponse = GetDriveComparisonResponses[keyof GetDriveComparisonResponses];
 
 export type GetDriveRouteData = {
     body: DriveQuery;

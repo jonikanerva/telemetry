@@ -1,0 +1,296 @@
+{
+  "now": "2026-11-25T15:00:00Z",
+  "vehicles": [1],
+  "signals": [
+    {
+      "vehicle_id": 1,
+      "field": 55,
+      "created_at": "2026-11-24T05:50:00Z",
+      "received_at": "2026-11-24T05:50:00Z",
+      "value_type": 6,
+      "bool_value": true
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-24T05:50:00Z",
+      "received_at": "2026-11-24T05:50:00Z",
+      "value_type": 5,
+      "float_value": 53
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-24T05:59:00Z",
+      "received_at": "2026-11-24T05:59:00Z",
+      "value_type": 5,
+      "float_value": 52
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-24T06:00:00Z",
+      "received_at": "2026-11-24T06:00:00Z",
+      "value_type": 9,
+      "int_value": 5
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-24T06:00:00Z",
+      "received_at": "2026-11-24T06:00:00Z",
+      "value_type": 5,
+      "float_value": 0
+    },
+    {
+      "vehicle_id": 1,
+      "field": 86,
+      "created_at": "2026-11-24T06:00:00Z",
+      "received_at": "2026-11-24T06:00:00Z",
+      "value_type": 5,
+      "float_value": -3
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-24T06:20:00Z",
+      "received_at": "2026-11-24T06:20:00Z",
+      "value_type": 9,
+      "int_value": 2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-24T06:20:00Z",
+      "received_at": "2026-11-24T06:20:00Z",
+      "value_type": 5,
+      "float_value": 10
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-24T06:20:00Z",
+      "received_at": "2026-11-24T06:20:00Z",
+      "value_type": 5,
+      "float_value": 49
+    },
+    {
+      "vehicle_id": 1,
+      "field": 86,
+      "created_at": "2026-11-24T06:20:00Z",
+      "received_at": "2026-11-24T06:20:00Z",
+      "value_type": 5,
+      "float_value": 3
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-24T15:00:00Z",
+      "received_at": "2026-11-24T15:00:00Z",
+      "value_type": 9,
+      "int_value": 5
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-24T15:00:00Z",
+      "received_at": "2026-11-24T15:00:00Z",
+      "value_type": 5,
+      "float_value": 10
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-24T15:00:00Z",
+      "received_at": "2026-11-24T15:00:00Z",
+      "value_type": 5,
+      "float_value": 49
+    },
+    {
+      "vehicle_id": 1,
+      "field": 86,
+      "created_at": "2026-11-24T15:00:00Z",
+      "received_at": "2026-11-24T15:00:00Z",
+      "value_type": 5,
+      "float_value": 10
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-24T15:20:00Z",
+      "received_at": "2026-11-24T15:20:00Z",
+      "value_type": 9,
+      "int_value": 2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-24T15:20:00Z",
+      "received_at": "2026-11-24T15:20:00Z",
+      "value_type": 5,
+      "float_value": 20
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-24T15:20:00Z",
+      "received_at": "2026-11-24T15:20:00Z",
+      "value_type": 5,
+      "float_value": 47
+    },
+    {
+      "vehicle_id": 1,
+      "field": 86,
+      "created_at": "2026-11-24T15:20:00Z",
+      "received_at": "2026-11-24T15:20:00Z",
+      "value_type": 5,
+      "float_value": 10
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T06:00:00Z",
+      "received_at": "2026-11-25T06:00:00Z",
+      "value_type": 9,
+      "int_value": 5
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T06:00:00Z",
+      "received_at": "2026-11-25T06:00:00Z",
+      "value_type": 5,
+      "float_value": 20
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-25T06:00:00Z",
+      "received_at": "2026-11-25T06:00:00Z",
+      "value_type": 5,
+      "float_value": 47
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T07:00:00Z",
+      "received_at": "2026-11-25T07:00:00Z",
+      "value_type": 9,
+      "int_value": 2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T07:00:00Z",
+      "received_at": "2026-11-25T07:00:00Z",
+      "value_type": 5,
+      "float_value": 50
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-25T07:00:00Z",
+      "received_at": "2026-11-25T07:00:00Z",
+      "value_type": 5,
+      "float_value": 42
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T07:10:00Z",
+      "received_at": "2026-11-25T07:10:00Z",
+      "value_type": 9,
+      "int_value": 5
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T07:10:00Z",
+      "received_at": "2026-11-25T07:10:00Z",
+      "value_type": 5,
+      "float_value": 50
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-25T07:10:00Z",
+      "received_at": "2026-11-25T07:10:00Z",
+      "value_type": 5,
+      "float_value": 42
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T07:11:00Z",
+      "received_at": "2026-11-25T07:11:00Z",
+      "value_type": 9,
+      "int_value": 2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T07:11:00Z",
+      "received_at": "2026-11-25T07:11:00Z",
+      "value_type": 5,
+      "float_value": 50.25
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-25T07:11:00Z",
+      "received_at": "2026-11-25T07:11:00Z",
+      "value_type": 5,
+      "float_value": 41.9
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T11:00:00Z",
+      "received_at": "2026-11-25T11:00:00Z",
+      "value_type": 9,
+      "int_value": 5
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T11:00:00Z",
+      "received_at": "2026-11-25T11:00:00Z",
+      "value_type": 5,
+      "float_value": 50.25
+    },
+    {
+      "vehicle_id": 1,
+      "field": 158,
+      "created_at": "2026-11-25T11:00:00Z",
+      "received_at": "2026-11-25T11:00:00Z",
+      "value_type": 5,
+      "float_value": 41.9
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T11:30:00Z",
+      "received_at": "2026-11-25T11:30:00Z",
+      "value_type": 9,
+      "int_value": 2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-25T11:30:00Z",
+      "received_at": "2026-11-25T11:30:00Z",
+      "value_type": 5,
+      "float_value": 60
+    },
+    {
+      "vehicle_id": 1,
+      "field": 10,
+      "created_at": "2026-11-25T14:00:00Z",
+      "received_at": "2026-11-25T14:00:00Z",
+      "value_type": 9,
+      "int_value": 5
+    }
+  ],
+  "connectivity": [],
+  "ingest_events": []
+}
