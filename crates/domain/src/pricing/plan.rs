@@ -39,7 +39,7 @@ pub struct Observation {
 }
 
 /// The first instant at which a displayed recommendation can be misleading.
-/// A reading already marked stale must not expire independent comparisons.
+/// A reading already labelled as historical can support a new price estimate.
 #[must_use]
 pub fn valid_until(
     now: Timestamp,
@@ -78,7 +78,7 @@ pub fn observe(rows: &[StoredRow], field: SnapshotField, now: Timestamp) -> Opti
     (0.0..=100.0).contains(&percent).then_some(Observation {
         percent,
         at: row.created_at,
-        fresh: now.duration_since(row.created_at) <= FRESHNESS_LIMIT,
+        fresh: now.duration_since(row.created_at) < FRESHNESS_LIMIT,
     })
 }
 
@@ -98,21 +98,22 @@ pub struct Need {
     duration: SignedDuration,
 }
 
-/// Only a current limit may lead. Without it, the two fixed targets remain
-/// independent comparisons. Round up for the API query only.
+/// Sleeping vehicles stop reporting. Age changes how the estimate is
+/// presented, not the energy needed from the last observed charge level.
+/// Round up for the API query only.
 #[must_use]
 pub fn targets(soc: Option<Observation>, limit: Option<Observation>, model: Model) -> Vec<Need> {
-    let Some(soc) = soc.filter(|s| s.fresh) else {
+    let Some(soc) = soc else {
         return vec![];
     };
-    let current = limit.filter(|s| s.fresh).map(|s| s.percent);
-    current
+    let last_limit = limit.map(|s| s.percent);
+    last_limit
         .into_iter()
         .map(|p| (p, true))
         .chain(
             [80.0, 100.0]
                 .into_iter()
-                .filter(|&p| current != Some(p))
+                .filter(|&p| last_limit != Some(p))
                 .map(|p| (p, false)),
         )
         .filter_map(|(percent, car_limit)| {

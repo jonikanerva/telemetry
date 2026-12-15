@@ -31,14 +31,17 @@ for (const [scenario, minutes] of [
     // A new estimate can replace the expired one. A late reply for the
     // previous day must not revive its badges.
     if (scenario === 'charge-aging') {
-      await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-plan', url: baseURL ?? '' }]);
+      await page
+        .context()
+        .addCookies([{ name: 'telemetry_test_scenario', value: 'charge-old-limit', url: baseURL ?? '' }]);
     }
     const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/next-charge');
     await page.getByRole('button', { name: 'Päivitä' }).click();
     expect((await refreshed).status()).toBe(200);
     await expect(page.getByRole('button', { name: 'Päivitä' })).toBeEnabled();
     if (scenario === 'charge-aging') {
-      await expect(answer).toContainText('Aloita huomenna klo 00.00');
+      await expect(answer).toContainText('Arvio 70 %:iin · 0,49 €');
+      await expect(answer.locator('.plan-rating')).toHaveCount(0);
     } else {
       await expect(page.locator('.plan-rating')).toHaveCount(0);
       await expect(page.getByText('Vertailu on vanhentunut.', { exact: false })).toBeVisible();
@@ -103,7 +106,37 @@ for (const [size, width, height] of [
   });
 }
 
-test('reached limit, insufficient coverage, stale input and a failed read have no bargain indicator', async ({
+test('a sleeping car gets new prices for the last readings and the prices still expire', async ({
+  page,
+  baseURL,
+}, info) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await loginByApi(page, baseURL ?? '');
+  await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'charge-stale', url: baseURL ?? '' }]);
+  await page.goto('/next-charge');
+  const answer = page.locator('.plan-answer');
+  await expect(answer).toContainText('Arvio 80 %:iin · 1,18 €');
+  await expect(answer).toContainText('Auto nukkuu');
+  await expect(answer.locator('.plan-rating')).toHaveCount(0);
+  await expect(page.locator('.plan-level')).toContainText('Viimeisin lukema');
+  const ages = page.locator('.plan-observations');
+  await expect(ages).toContainText('Akku 60 % · 1 h 37 min sitten');
+  await expect(ages).toContainText('Viimeisin raja 80 % · 2 h 6 min sitten');
+  const cards = page.locator('.plan-target');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('80 % Viimeisin raja');
+  await expect(cards.first()).toContainText('huomenna 00.00');
+  await expect(cards.first()).toContainText('1,18 €');
+  await expect(cards.last()).toContainText('4,14 €');
+  expect(await page.locator('.plan').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(600);
+  await page.screenshot({ path: info.outputPath('sleeping.png') });
+  await page.clock.fastForward(301_000);
+  await expect(page.getByText('Vertailu on vanhentunut.', { exact: false })).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(answer).toHaveCount(0);
+});
+
+test('a previous limit can be priced but missing inputs and errors cannot create a bargain', async ({
   page,
   baseURL,
 }) => {
@@ -123,20 +156,17 @@ test('reached limit, insufficient coverage, stale input and a failed read have n
   await scenario('charge-old-limit');
   await refresh.press('Enter');
   const answer = page.locator('.plan-answer');
-  await expect(answer).toContainText('Latausrajasta on vain vanha tieto');
-  await expect(answer).toContainText('Vertailu 80 % · huomenna klo 00.00 · 1,18 €');
+  await expect(answer).toContainText('Arvio 70 %:iin · 0,49 €');
   await expect(answer.locator('.plan-rating')).toHaveCount(0);
-  await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toContainText('80 %');
-  await expect(page.locator('.plan-target[data-limit="true"]')).toHaveCount(0);
-  await scenario('charge-stale');
-  await refresh.press('Enter');
-  await expect(page.locator('.plan-answer')).toContainText('Akun lukema on vanhentunut');
-  await expect(cards).toHaveCount(0);
-  await expect(answer).not.toContainText('Vertailu');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toContainText('70 % Viimeisin raja');
+  await expect(page.locator('.plan-observations')).toContainText('Viimeisin raja 70 % · 20 min sitten');
+  await expect(cards.nth(1)).toContainText('80 %');
+  await expect(cards.nth(1)).toContainText('1,18 €');
   await scenario('s3-no-data-yet');
   await refresh.press('Enter');
   await expect(page.locator('.plan-answer')).toContainText('Akun varaustaso puuttuu');
+  await expect(cards).toHaveCount(0);
   await scenario('fault-database-unavailable');
   await refresh.press('Enter');
   await expect(page.getByTestId('failure')).toContainText('Tietoja ei saatu');

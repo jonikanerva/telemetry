@@ -12,11 +12,17 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
     let value = match (scenario, query) {
         (Some("charge-outage"), _) => return Err(Failure::Unavailable),
         (
-            Some("charge-plan" | "charge-old-limit" | "charge-midnight" | "charge-aging"),
+            Some(
+                "charge-plan" | "charge-stale" | "charge-old-limit" | "charge-midnight"
+                | "charge-aging",
+            ),
             Query::All,
         ) => list(vec![early, night, later, end]),
         (
-            Some("charge-plan" | "charge-old-limit" | "charge-midnight" | "charge-aging"),
+            Some(
+                "charge-plan" | "charge-stale" | "charge-old-limit" | "charge-midnight"
+                | "charge-aging",
+            ),
             Query::Cheapest(minutes, end_time),
         ) if end_time.to_string() == "2026-11-28T05:00:00Z" => {
             let (to, average, prices) = match minutes {
