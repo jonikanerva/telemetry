@@ -3,6 +3,7 @@
 import { createRoute, redirect } from '@tanstack/react-router';
 import { OverviewPage } from '../overview/OverviewPage.js';
 import { validateSelection, todayInHelsinki } from '../overview/selection.js';
+import { SinceChargePage } from '../since-charge/SinceChargePage.js';
 import { protectedRoute } from './protected.js';
 
 export const indexRoute = createRoute({
@@ -31,5 +32,6 @@ export const indexRoute = createRoute({
 
 function Overview() {
   const { current, today } = indexRoute.useRouteContext();
+  if (current.view === 'energy') return <SinceChargePage current={current} today={today} />;
   return <OverviewPage current={current} today={today} />;
 }

@@ -177,6 +177,57 @@ impl ConsumptionSource for FakeSource {
 }
 
 impl crate::calendar::CalendarSource for FakeSource {
+    fn since_charge<'a>(
+        &'a self,
+        request: &'a crate::calendar::Request,
+    ) -> crate::calendar::CalendarFuture<'a, crate::calendar::since_charge::Rows> {
+        Box::pin(async move {
+            use crate::calendar::{journal, since_charge};
+            use telemetry_web_domain::battery::{gaps::events_between, status};
+            use telemetry_web_domain::consumption::SampleInput;
+            use telemetry_web_domain::journal::Timeline;
+
+            let scenario = self.scenario(request.scenario.as_deref()).await?;
+            let period = request.period(scenario.now.timestamp())?;
+            let window = since_charge::window(&period)?;
+            let facts = facts(&scenario).map_err(SourceError::Internal)?;
+            let VehicleCount::One(vehicle_id) = facts.vehicles else {
+                return since_charge::Rows::empty(&period, facts.vehicles);
+            };
+            let (from, to) = (window.from(), window.to());
+            let status = if to == period.now {
+                let request = SourceRequest {
+                    key: window.key(),
+                    scenario: None,
+                };
+                let battery = snapshot(&scenario, &request).map_err(SourceError::Internal)?;
+                status(&window, &battery.tiles, facts.connectivity)
+            } else {
+                None
+            };
+            let (gears, charges) = state_readings(&scenario, vehicle_id, (from, to));
+            let timeline = Timeline::new(&gears, &charges, from, to, to);
+            let start = timeline.last_charge().map_or(from, |s| s.start);
+            let events = events_between(start, to, &facts.events);
+            let samples = scenario
+                .signals
+                .iter()
+                .filter(|s| s.vehicle_id == vehicle_id && s.created_at.timestamp() < to)
+                .filter_map(|s| journal::value(s.field, &signal_row(s)))
+                .collect();
+            since_charge::Rows::derive(
+                &period,
+                status,
+                timeline,
+                &SampleInput {
+                    samples,
+                    cut_at: None,
+                },
+                &events,
+            )
+        })
+    }
+
     fn calendar<'a>(
         &'a self,
         request: &'a crate::calendar::Request,

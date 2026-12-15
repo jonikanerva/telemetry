@@ -3,6 +3,8 @@
 //! The caller supplies Helsinki day boundaries as instants, including
 //! the actual end of a partial day. No fixed 24-hour arithmetic here.
 
+pub mod since_charge;
+
 use jiff::Timestamp;
 
 use crate::battery::{Gap, Sample};

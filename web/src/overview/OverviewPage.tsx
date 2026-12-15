@@ -74,7 +74,7 @@ export function OverviewPage({ current, today }: SelectionProps) {
   );
 }
 
-function DateSelector({ current, today }: SelectionProps) {
+export function DateSelector({ current, today }: SelectionProps) {
   const navigate = useNavigate({ from: '/' });
   const input = useRef<HTMLInputElement>(null);
   const choose = (end: string) => {
@@ -141,6 +141,11 @@ function OverviewData({ view, current }: { readonly view: CalendarView; readonly
         {last?.partial === false && soc !== null && soc.value !== null ? (
           <span>{fi.historicSoc(formatNumber(soc.value), formatDateTime(Date.parse(soc.created_at)))}</span>
         ) : null}
+        <Link className="energy-link" to="/" search={{ ...current, view: 'energy' }}>
+          <Icon name="charge" />
+          {fi.sinceCharge}
+          <Icon name="next" />
+        </Link>
       </div>
       {cut ? <p className="losses">{fi.calendarTruncated}</p> : null}
       {view.gaps.items.length > 0 ? <p className="losses">{fi.calendarLoss(view.gaps.items.length)}</p> : null}

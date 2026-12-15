@@ -386,6 +386,14 @@ export type CapacityTile = {
  */
 export type ChangeUnknownReason = 'no_latest' | 'no_baseline';
 
+export type ChargeBoundary = {
+    added_kwh: number | null;
+    data_loss: boolean;
+    end: Instant | null;
+    start: Instant;
+    state: CalendarEnd;
+};
+
 /**
  * Whether a charge session has ended.
  */
@@ -591,6 +599,18 @@ export type Drive = {
  * Whether a drive has ended.
  */
 export type DriveState = 'ended' | 'in_progress';
+
+export type EnergyEvent = {
+    before_departure: boolean;
+    change_kwh: number | null;
+    data_loss: boolean;
+    distance_km: number | null;
+    end: Instant | null;
+    first: EventReading | null;
+    included: boolean;
+    last: EventReading | null;
+    start: Instant;
+};
 
 /**
  * Kilowatt-hours.
@@ -1097,6 +1117,42 @@ export type SignalValue = {
     reason: NotShownReason;
 };
 
+export type SinceChargeView = {
+    charge: ChargeBoundary | null;
+    /**
+     * Distance of exactly the drives included in `drive_kwh`.
+     */
+    covered_km: number | null;
+    drive_kwh: number | null;
+    drives: Array<EnergyEvent>;
+    first: EventReading | null;
+    gaps: Gaps;
+    generated_at: Instant;
+    last: EventReading | null;
+    /**
+     * Last minus first, in kWh. A gain is positive in every component.
+     */
+    net_kwh: number | null;
+    parking: Array<EnergyEvent>;
+    parking_kwh: number | null;
+    reading_count: number;
+    status: BatteryStatus | null;
+    /**
+     * Exclusive end of the selected Helsinki day, capped at `generated_at`.
+     */
+    to: Instant;
+    truncated: boolean;
+    /**
+     * Contiguous spans between the assigned observations, including the tail.
+     */
+    unassigned: Array<EnergyEvent>;
+    unassigned_kwh: number | null;
+    /**
+     * Energy used (negative of `drive_kwh`) over the same covered kilometres.
+     */
+    wh_per_km: number | null;
+};
+
 /**
  * The newest stored value of each field, keyed by the Tesla field
  * name. A key is null when the field has no stored row. The
@@ -1499,6 +1555,52 @@ export type LoginResponses = {
 };
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
+
+export type GetSinceChargeData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Last local date, YYYY-MM-DD, at most today in Europe/Helsinki.
+         */
+        end: string;
+    };
+    url: '/api/v1/since-charge';
+};
+
+export type GetSinceChargeErrors = {
+    /**
+     * Invalid query, future date, or multiple session cookies.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request body is larger than the limit.
+     */
+    413: Problem;
+    /**
+     * Stored data breaks an assumption or an unexpected failure occurred.
+     */
+    500: Problem;
+    /**
+     * The database is unavailable, the server is busy, or the request timed out.
+     */
+    503: Problem;
+};
+
+export type GetSinceChargeError = GetSinceChargeErrors[keyof GetSinceChargeErrors];
+
+export type GetSinceChargeResponses = {
+    /**
+     * Signed battery changes and their supporting observations.
+     */
+    200: SinceChargeView;
+};
+
+export type GetSinceChargeResponse = GetSinceChargeResponses[keyof GetSinceChargeResponses];
 
 export type GetSnapshotData = {
     body?: never;
