@@ -1,0 +1,5 @@
+Vehicle renders © Tesla, Inc. Model Y, Pearl White Multi-Coat. Source for each camera angle:
+https://static-assets.tesla.com/configurator/compositor?context=design_studio_2&options=$MTY60,$PPSW,$WY20A,$IPB8&view=STUD_3QTR&model=my&size=1440&bkba_opt=1
+https://static-assets.tesla.com/configurator/compositor?context=design_studio_2&options=$MTY60,$PPSW,$WY20A,$IPB8&view=STUD_SIDE&model=my&size=1440&bkba_opt=1
+https://static-assets.tesla.com/configurator/compositor?context=design_studio_2&options=$MTY60,$PPSW,$WY20A,$IPB8&view=STUD_REAR34&model=my&size=1440&bkba_opt=1
+Fonts: DM Sans and Space Grotesk, distributed via Fontsource.

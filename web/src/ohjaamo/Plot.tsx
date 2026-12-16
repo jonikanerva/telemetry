@@ -1,0 +1,320 @@
+import './plot.css';
+import { useId, useMemo, useState, type PointerEvent } from 'react';
+import { formatClock, formatDayMonth, formatNumber } from '../format/format.js';
+import { Feedback } from './Shared.js';
+function nearestIndex(times: readonly number[], ms: number) {
+  let left = 0,
+    right = times.length - 1;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if ((times[mid] ?? ms) < ms) left = mid + 1;
+    else right = mid;
+  }
+  return left > 0 && ms - (times[left - 1] ?? ms) < (times[left] ?? ms) - ms ? left - 1 : left;
+}
+
+export type Dot = {
+  at: number;
+  value: number | null;
+  join?: boolean;
+  charging?: boolean;
+  end?: number;
+  low?: number;
+  high?: number;
+};
+// Intervals are left-closed, right-open. The last plotted endpoint still
+// belongs to its final interval. Do not snap across an unmeasured gap.
+export function probeTime(times: readonly number[], intervals: readonly Dot[], at: number) {
+  if (!intervals.length) return times[nearestIndex(times, at)] ?? null;
+  const last = intervals.at(-1);
+  const interval = intervals.find(
+    (p) => p.at <= at && p.end !== undefined && (at < p.end || (at === p.end && p === last)),
+  );
+  return interval && interval.value !== null ? interval.at : null;
+}
+
+export type Track = { title: string; color: string; dots: readonly Dot[] };
+type Props = {
+  readonly title: string;
+  readonly tracks: readonly Track[];
+  readonly unit: string;
+  readonly from: number;
+  readonly to: number;
+  readonly range?: readonly [number, number];
+  readonly cursor?: number;
+  readonly select?: (ms: number) => void;
+  readonly bars?: boolean;
+  readonly ticks?: readonly { x: number; label: string }[];
+  readonly guides?: readonly { at: number; label: string }[];
+  readonly labels?: readonly { at: number; value: number; label: string }[];
+  readonly highlightGain?: boolean;
+  readonly reference?: number;
+};
+const w = 1000,
+  h = 180;
+function numbers(points: readonly Dot[]) {
+  return points.flatMap((p) => (p.value === null ? [] : [p.low ?? p.value, p.high ?? p.value]));
+}
+function trace(track: Track, x: (v: number) => number, y: (v: number) => number, highlight: boolean) {
+  let line = '',
+    up = '',
+    prior: Dot | undefined,
+    bands = '';
+  for (const d of track.dots) {
+    if (d.value === null) {
+      prior = undefined;
+      continue;
+    }
+    const join = prior && d.join !== false;
+    const xx = String(x(d.at)),
+      yy = String(y(d.value));
+    if (d.low !== undefined && d.high !== undefined)
+      bands += 'M' + xx + ' ' + String(y(d.low)) + 'V' + String(y(d.high));
+    if (join && highlight && d.charging === true && prior && prior.value !== null) {
+      up += 'M' + String(x(prior.at)) + ' ' + String(y(prior.value)) + 'L' + xx + ' ' + yy;
+    }
+    line += (join ? 'L' : 'M') + xx + ' ' + yy + 'h0';
+    if (d.end !== undefined) line += 'H' + String(x(d.end));
+    prior = d;
+  }
+  return (
+    <g
+      key={track.title}
+      fill="none"
+      stroke={track.color}
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {bands && <path d={bands} strokeWidth="5" opacity=".65" vectorEffect="non-scaling-stroke" />}
+      <path d={line} vectorEffect="non-scaling-stroke" />
+      {up && <path d={up} stroke="var(--amber)" strokeWidth="3" vectorEffect="non-scaling-stroke" />}
+    </g>
+  );
+}
+export function Plot({
+  title,
+  tracks,
+  unit,
+  from,
+  to,
+  range,
+  cursor,
+  select,
+  bars = false,
+  ticks,
+  guides,
+  labels,
+  highlightGain = false,
+  reference,
+}: Props) {
+  const [active, setActive] = useState<number | 'gap' | null>(null);
+  const help = useId();
+  const times = useMemo(
+    () =>
+      [...new Set(tracks.flatMap((t) => t.dots.filter((d) => d.value !== null).map((d) => d.at)))].sort(
+        (a, b) => a - b,
+      ),
+    [tracks],
+  );
+  const intervals = useMemo(
+    () => tracks.flatMap((s) => s.dots.filter((d) => d.end !== undefined)).sort((a, b) => a.at - b.at),
+    [tracks],
+  );
+  const values = tracks.flatMap((s) => numbers(s.dots));
+  if (!times.length || !values.length || to <= from) return <Feedback kind="empty">Ei mitattuja arvoja.</Feedback>;
+  let min = range?.[0] ?? values.reduce((n, v) => Math.min(n, v), Infinity);
+  let max = range?.[1] ?? values.reduce((n, v) => Math.max(n, v), -Infinity);
+  if (reference !== undefined) max = Math.max(max, reference);
+  if (bars) {
+    min = Math.min(0, min);
+    max = Math.max(0, max);
+  }
+  if (max === min) {
+    max += 1;
+    min -= 1;
+  }
+  const pad = range ? 0 : (max - min) * 0.09;
+  min -= pad;
+  max += pad;
+  if (unit === '%' || unit === 'km/h' || unit === 'kW') min = Math.max(0, min);
+  if (unit === '%') max = Math.min(100, max);
+  if (max === min) max = min + 1;
+  const tickPrecision = unit === 'kWh' ? 2 : max - min < 2 ? 2 : max - min < 8 || unit === 'kW' ? 1 : 0;
+  const x = (t: number) => Math.min(w, Math.max(0, ((t - from) / (to - from)) * w));
+  const y = (v: number) => Math.min(h, Math.max(0, ((max - v) / (max - min)) * h));
+  const target = cursor ?? (typeof active === 'number' ? active : to);
+  const observed = probeTime(times, intervals, target);
+  const index = nearestIndex(times, observed ?? target);
+  const ms = times[index] ?? from;
+  const label = (v: number) => formatNumber(v, unit === 'kWh' ? 2 : unit === 'kW' ? 1 : 0) + (unit ? ' ' + unit : '');
+  const clock = (at: number) => (to - from > 86400000 ? formatDayMonth(at) + ' ' : '') + formatClock(at);
+  const caption = tracks.flatMap((s) => {
+    const value = s.dots.find((d) => d.at === ms);
+    if (!value || value.value === null) return [];
+    return [
+      (tracks.length > 1 ? s.title + ' ' : '') +
+        (value.low !== undefined && value.high !== undefined && value.low !== value.high
+          ? formatNumber(value.low) + '–' + label(value.high)
+          : label(value.value)),
+    ];
+  });
+  const position = x(ms) / 10;
+  function choose(i: number) {
+    const t = times[Math.max(0, Math.min(i, times.length - 1))];
+    if (t !== undefined) {
+      setActive(t);
+      select?.(t);
+    }
+  }
+  function point(e: PointerEvent<HTMLDivElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const at = from + ((to - from) * (e.clientX - r.left)) / r.width;
+    const chosen = probeTime(times, intervals, at);
+    if (chosen === null) {
+      setActive('gap');
+      return;
+    }
+    choose(nearestIndex(times, chosen));
+  }
+  const labelsX = ticks ?? [0, 0.5, 1].map((f) => ({ x: f, label: clock(from + (to - from) * f) }));
+  return (
+    <div className="plot-shell">
+      <div
+        className="series-plot"
+        role="slider"
+        tabIndex={0}
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={times.length - 1}
+        aria-valuenow={index}
+        aria-valuetext={
+          active === 'gap' || (observed === null && cursor !== undefined)
+            ? 'Ei mittausta'
+            : [clock(ms), ...caption].join(', ')
+        }
+        aria-describedby={help}
+        onPointerDown={point}
+        onPointerMove={point}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch') setActive(null);
+        }}
+        onPointerCancel={() => {
+          setActive(null);
+        }}
+        onBlur={() => {
+          setActive(null);
+        }}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) setActive(ms);
+        }}
+        onKeyDown={(e) => {
+          switch (e.key) {
+            case 'ArrowLeft':
+            case 'ArrowDown':
+              choose(index - 1);
+              break;
+            case 'ArrowRight':
+            case 'ArrowUp':
+              choose(index + 1);
+              break;
+            case 'Home':
+              choose(0);
+              break;
+            case 'End':
+              choose(times.length - 1);
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+        }}
+      >
+        <svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
+          {[0, 90, 180].map((row) => (
+            <line
+              key={row}
+              x1={0}
+              x2={w}
+              y1={row}
+              y2={row}
+              stroke="#b3d2e838"
+              strokeDasharray="4 5"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {reference !== undefined && (
+            <path
+              d={'M0 ' + String(y(reference)) + 'H1000'}
+              stroke="#a9c7d7"
+              strokeDasharray="5 6"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          {bars
+            ? tracks.flatMap((t) =>
+                t.dots.map((d) =>
+                  d.value === null ? null : (
+                    <rect
+                      key={t.title + String(d.at)}
+                      x={x(d.at)}
+                      width={Math.max(0.5, x(d.end ?? d.at) - x(d.at) - 1)}
+                      y={Math.min(y(0), y(d.value))}
+                      height={Math.max(0.7, Math.abs(y(d.value) - y(0)))}
+                      rx={2}
+                      fill={d.value >= 0 ? t.color : 'var(--amber)'}
+                    />
+                  ),
+                ),
+              )
+            : tracks.map((t) => trace(t, x, y, highlightGain))}
+        </svg>
+        {[max, (max + min) / 2, min].map((n, i) => (
+          <span className="plot-y" key={n} style={{ top: String(50 * i) + '%' }}>
+            {formatNumber(n, tickPrecision)}
+            {unit === '%' ? ' %' : ''}
+          </span>
+        ))}
+        {labelsX.map((t) => (
+          <span
+            className="plot-x"
+            key={t.x}
+            style={{ left: String(t.x * 100) + '%', transform: 'translateX(' + String(-100 * t.x) + '%)' }}
+          >
+            {t.label}
+          </span>
+        ))}
+        {labels?.map((l) => (
+          <span
+            key={l.at}
+            className="plot-label"
+            style={{ left: String(x(l.at) / 10) + '%', top: String((y(l.value) / h) * 100) + '%' }}
+          >
+            {l.label}
+          </span>
+        ))}
+        {guides?.map((g) => (
+          <span
+            key={g.label + String(g.at)}
+            className="plot-guide"
+            style={{ left: String(x(g.at) / 10) + '%' }}
+            title={g.label}
+          />
+        ))}
+        {typeof active === 'number' && (cursor === undefined || observed !== null) && (
+          <div className={'plot-probe' + (position > 50 ? ' flip' : '')} style={{ left: String(position) + '%' }}>
+            <span>
+              <b>{clock(ms)}</b>
+              {caption.map((c) => (
+                <span key={c}>{c}</span>
+              ))}
+            </span>
+          </div>
+        )}
+      </div>
+      <span className="visually-hidden" id={help}>
+        Nuolinäppäimillä voit selata havaintoja. {unit}
+      </span>
+    </div>
+  );
+}

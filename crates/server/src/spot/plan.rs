@@ -87,9 +87,11 @@ pub enum ChargeWindow {
     Unavailable,
     Offer {
         from: Instant,
+        /// Estimated finish. The search reserve is not charging time.
         to: Instant,
         start_tomorrow: bool,
         end_tomorrow: bool,
+        /// All-in average over the actual charge only.
         average_cents_kwh: f64,
         band: PriceBand,
         euros: f64,
@@ -128,8 +130,9 @@ fn coverage(response: &Result<Vec<Price>, Failure>) -> Published {
 type Windows = BTreeMap<u32, Result<Window, Failure>>;
 
 impl Spot {
-    // At most three distinct durations. Bound the total time as well as
-    // each response.
+    // Send one request per distinct duration, prioritising the default.
+    // The price list can hold the other outbound slot. Keep completed
+    // windows even if fetching the remaining choices exhausts the budget.
     async fn windows(
         &self,
         needs: &[Need],
@@ -137,7 +140,9 @@ impl Spot {
         scenario: Option<&str>,
         results: &mut Windows,
     ) {
-        for need in needs {
+        let mut order: Vec<_> = needs.iter().collect();
+        order.sort_by_key(|need| (need.percent.to_bits() != 80.0_f64.to_bits(), need.minutes));
+        for need in order {
             let duration = need.search_minutes();
             if (1..=1440).contains(&duration) && !results.contains_key(&duration) {
                 let result = self
@@ -172,10 +177,10 @@ fn target(
                 };
                 ChargeWindow::Offer {
                     from: Instant::truncated(w.from),
-                    to: Instant::truncated(w.to),
+                    to: Instant::truncated(quote.finish),
                     start_tomorrow: after_today(w.from),
-                    end_tomorrow: after_today(w.to),
-                    average_cents_kwh: w.average,
+                    end_tomorrow: after_today(quote.finish),
+                    average_cents_kwh: quote.cents_kwh,
                     euros: quote.euros,
                     window_euros: quote.window_euros,
                     saving_euros: quote.saving,
@@ -202,7 +207,7 @@ fn target(
     }
 }
 
-/// Compare the configured limit, 80% and 100% using only published prices.
+/// Price the limit and all reachable ten-percent targets using published prices.
 /// A browser session is required. This operation never controls the car.
 #[utoipa::path(
     get, path = "/next-charge", operation_id = "getNextCharge", tag = "calendar",

@@ -113,10 +113,10 @@ function pad(value: number): string {
   return value < 10 ? `0${String(value)}` : String(value);
 }
 
-/** The time of day, for example "14.32". */
+/** The time of day, for example "9:32". */
 export function formatClock(epochMs: number): string {
   const parts = zonedParts(epochMs);
-  return `${pad(parts.hour)}.${pad(parts.minute)}`;
+  return `${String(parts.hour)}:${pad(parts.minute)}`;
 }
 
 /** The date without a year, for example "27.11.". */
@@ -131,7 +131,7 @@ export function formatDate(epochMs: number): string {
   return `${String(parts.day)}.${String(parts.month)}.${String(parts.year)}`;
 }
 
-/** The date and time, for example "27.11.2026 klo 14.32". */
+/** The date and time, for example "27.11.2026 klo 14:32". */
 export function formatDateTime(epochMs: number): string {
   return `${formatDate(epochMs)} ${fi.timeWord} ${formatClock(epochMs)}`;
 }
@@ -154,7 +154,7 @@ export function previousDate(date: CalendarDate): CalendarDate {
 
 /**
  * The date and time relative to a reference instant of the server: "tänään
- * klo 14.32", "eilen klo 14.32", or "27.11.2026 klo 14.32". "tänään" and
+ * klo 14.32", "eilen klo 14.32", or "27.11.2026 klo 14:32". "tänään" and
  * "eilen" compare the calendar dates of Europe/Helsinki.
  */
 export function formatDateTimeNear(epochMs: number, referenceMs: number): string {

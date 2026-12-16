@@ -4,16 +4,18 @@ import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from 'telemetry-web-api-client';
 import type { DriveRoute, DriveView } from 'telemetry-web-api-client';
 import { fi } from '../i18n/fi.js';
-import { preciseClock } from '../overview/view-state.js';
+import { formatClock } from '../format/format.js';
+import { Glyph } from '../ohjaamo/Glyph.js';
 import { toViewState } from '../view-state.js';
 import { badge, closest, endpoints, fit, lines, marker, track } from './geometry.js';
 import type { Endpoint, XY } from './geometry.js';
 import type { MapControls } from './basemap.js';
 
 type Cursor = { readonly time: number; readonly select: (time: number) => void };
-type Props = Cursor & { readonly view: DriveView };
+type Names = { readonly origin: string | null; readonly destination: string | null };
+type Props = Cursor & Names & { readonly view: DriveView };
 
-export function Route({ view, time, select }: Props) {
+export function Route({ view, time, select, origin, destination }: Props) {
   const { start, end } = view;
   const query = useQuery({
     queryKey: ['drive-route', start, end],
@@ -36,10 +38,19 @@ export function Route({ view, time, select }: Props) {
         </button>
       </p>
     );
-  return <Drawing key={start + end} route={result.data} time={time} select={select} />;
+  return (
+    <Drawing
+      origin={origin}
+      destination={destination}
+      key={start + end}
+      route={result.data}
+      time={time}
+      select={select}
+    />
+  );
 }
 
-function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute }) {
+function Drawing({ route, time, select, origin, destination }: Cursor & Names & { readonly route: DriveRoute }) {
   const fixes = useMemo(() => track(route), [route]);
   const first = fixes[0],
     last = fixes.at(-1);
@@ -47,7 +58,21 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
   const surface = useRef<HTMLDivElement>(null);
   const controls = useRef<MapControls | null>(null);
   const [size, resize] = useState({ width: 0, height: 0 });
-  const [mode, change] = useState<'off' | 'consent' | 'loading' | 'ready' | 'failed'>('off');
+  const [mode, change] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [expanded, expand] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        expand(false);
+      }
+    };
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('keydown', close);
+    };
+  }, [expanded]);
   const [projected, setProjected] = useState<XY[]>([]);
   const online = mode === 'loading' || mode === 'ready';
 
@@ -108,12 +133,13 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
   const past = useMemo(() => paths.slice(0, latest + 1).join(' '), [paths, latest]);
   const sample = marker(route, time);
   const pin = sample === null ? undefined : points[fixes.findIndex((p) => p.at === sample.at)];
-  const { start, end } = endpoints(points, width, height);
+  const labelWidth = origin || destination ? 78 : badge.width;
+  const { start, end } = endpoints(points, width, height, labelWidth);
   const markerLabel = ({ point, label: { x, y } }: Endpoint, label: string, begin: boolean) => {
     return (
       <g className={begin ? 'route-first' : 'route-last'}>
         <circle cx={point.x} cy={point.y} r="6" />
-        <rect x={x - badge.width / 2} y={y - badge.height / 2} rx="6" width={badge.width} height={badge.height} />
+        <rect x={x - labelWidth / 2} y={y - badge.height / 2} rx="6" width={labelWidth} height={badge.height} />
         <text x={x} y={y + 4} textAnchor="middle">
           {label}
         </text>
@@ -124,13 +150,13 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
     return <p className="route-sparse">{route.gaps.truncated ? fi.routeLoss : fi.routeSparse(fixes.length)}</p>;
   }
   return (
-    <section className="route" aria-label={fi.routeTitle}>
-      <div className="route-heading">
-        <h4>{fi.routeTitle}</h4>
-        <small>{fi.routeCount(fixes.length)}</small>
-        <span className="route-position">
-          {pin && sample ? fi.routeFix(preciseClock.format(Date.parse(sample.at))) : fi.routeMissing}
-        </span>
+    <section
+      className={expanded ? 'route map-frame enlarged route-expanded' : 'route map-frame'}
+      aria-label={fi.routeTitle}
+    >
+      <div className="visually-hidden">
+        {fi.routeCount(fixes.length)} ·{' '}
+        {pin && sample ? fi.routeFix(formatClock(Date.parse(sample.at))) : fi.routeMissing}
       </div>
       <div className="route-surface" ref={surface}>
         {online ? <div className="route-map" ref={container} /> : null}
@@ -138,7 +164,7 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
           className="route-plane"
           viewBox={width === 0 ? undefined : `0 0 ${String(width)} ${String(height)}`}
           role="img"
-          aria-label={fi.routeDescription(preciseClock.format(first.ms), preciseClock.format(last.ms))}
+          aria-label={fi.routeDescription(formatClock(first.ms), formatClock(last.ms))}
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             const fix = fixes[closest(points, { x: e.clientX - rect.left, y: e.clientY - rect.top })];
@@ -148,8 +174,8 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
           <path className="route-outline" d={full} />
           <path className="route-full" d={full} />
           <path className="route-past" d={past} />
-          {start ? markerLabel(start, fi.routeStart, true) : null}
-          {end ? markerLabel(end, fi.routeEnd, false) : null}
+          {start ? markerLabel(start, origin ?? fi.routeStart, true) : null}
+          {end ? markerLabel(end, destination ?? fi.routeEnd, false) : null}
           {pin ? (
             <g className="route-marker">
               <circle cx={pin.x} cy={pin.y} r="16" />
@@ -201,50 +227,38 @@ function Drawing({ route, time, select }: Cursor & { readonly route: DriveRoute 
           </div>
         </div>
       ) : null}
-      <div className="route-actions">
-        <div>
-          <span>{fi.routeTravelled}</span>
-          <span>{fi.routeAhead}</span>
-        </div>
-        <button
-          type="button"
-          className="route-toggle"
-          aria-expanded={mode === 'consent' || online}
-          onClick={() => {
-            change(online || mode === 'consent' ? 'off' : 'consent');
-          }}
-        >
-          {online ? fi.routeClose : fi.routeMap}
-        </button>
-      </div>
-      {mode === 'consent' ? (
-        <div className="route-permission">
-          <p>{fi.routePrivacy}</p>
+      <button
+        type="button"
+        className="map-size"
+        aria-label={expanded ? 'Pienennä kartta' : 'Suurenna kartta'}
+        aria-pressed={expanded}
+        onClick={() => {
+          expand(!expanded);
+        }}
+      >
+        <Glyph name={expanded ? 'shrink' : 'expand'} />
+      </button>
+      {mode === 'failed' && (
+        <div role="status" className="route-notice">
+          {fi.routeFailure}{' '}
           <button
-            className="inspection-open"
             type="button"
             onClick={() => {
               setProjected([]);
               change('loading');
             }}
           >
-            {fi.routeOpen}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              change('off');
-            }}
-          >
-            {fi.routeCancel}
+            {fi.retry}
           </button>
         </div>
-      ) : null}
-      {mode === 'failed' ? <p role="status">{fi.routeFailure}</p> : null}
-      {mode === 'loading' ? <p role="status">{fi.routeMapLoading}</p> : null}
-      {route.truncated ? <p className="day-loss">{fi.routeTruncated}</p> : null}
-      {fixes.length === 2 ? <p className="route-sparse">{last.join ? fi.routePair : fi.routePairGap}</p> : null}
-      <p>{fi.routeHelp}</p>
+      )}
+      {mode === 'loading' && (
+        <div role="status" className="route-notice">
+          {fi.routeMapLoading}
+        </div>
+      )}
+      {route.truncated && <p className="route-notice">{fi.routeTruncated}</p>}
+      {fixes.length === 2 && <p className="route-notice">{last.join ? fi.routePair : fi.routePairGap}</p>}
     </section>
   );
 }

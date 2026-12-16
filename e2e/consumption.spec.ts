@@ -1,94 +1,88 @@
-// The journeys of the consumption view against the test server and the
-// synthetic scenario files of e2e/scenarios: one for the data state, with
-// the axe check, and one for a failure (503). The view model tests
-// (web/src/consumption/view-state.test.ts) cover each state.
-//
-// The scenario `consumption-data` holds four drives (Helsinki time):
-// 24.11. 08.00, 20 mi, 6,5 kWh; 25.11. 17.00, 12,5 mi, 4 kWh; 26.11.
-// 11.00, 8 mi without EnergyRemaining; and today 09.30, 30 mi, 8,4 kWh,
-// with an invalid Gear reading inside it.
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
-
-import { loginByApi, resetAuth } from './auth-support.js';
-import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, recordForeignRequests, test } from './support.js';
-
-test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
-
-test.beforeEach(async ({ page, request, baseURL }) => {
-  await resetAuth(request);
-  await loginByApi(page, baseURL ?? '');
-  await recordCspViolations(page);
-});
-
-async function setScenario(page: Page, baseURL: string | undefined, name: string): Promise<void> {
-  await page.context().addCookies([{ name: 'telemetry_test_scenario', value: name, url: baseURL ?? '' }]);
+import { accessible, dashboard, scenario, sizes } from './dashboard-support.js';
+import { expect, test } from './support.js';
+for (const size of sizes) {
+  test.describe(size.name, () => {
+    test.use({ viewport: { width: size.width, height: size.height }, hasTouch: size.name === 'phone' });
+    test('distance-weighted efficiency, an evidence-based 80 to 20 estimate and the four breakdowns', async ({
+      page,
+      baseURL,
+    }) => {
+      await dashboard(page, baseURL, 'ohjaamo');
+      await page.goto('/energia/ajokulutus');
+      await expect(page.locator('.ef-measure').first()).toContainText('199 Wh/km');
+      await expect(page.locator('.ef-count')).toContainText('6 ajoa · 158 km');
+      const range = page.getByRole('button', { name: /80 → 20 %/ });
+      await expect(range).toContainText('226 km');
+      await expect(page.getByRole('button', { name: 'Lämpötila', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(page.locator('.ef-bin').first()).toContainText('273 Wh/km');
+      await range.click();
+      await expect(page.locator('.ef-value').first()).toHaveText('165');
+      const first = page.locator('.ef-bin').first();
+      await first.press('Home');
+      await first.press('ArrowRight');
+      await expect(page.locator('.ef-tip')).toContainText('194 Wh/km');
+      await expect(page.locator('.ef-tip')).toContainText('2 ajoa');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.ef-tip')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Miten ajomatka on arvioitu?' }).click();
+      await expect(page.locator('.ef-help')).toContainText('45 kWh');
+      await accessible(page);
+      for (const name of ['Aika', 'Keskinopeus', 'Matkan pituus', 'Lämpötila']) {
+        const choice = page.getByRole('button', { name, exact: true });
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('.ef-bin').first()).toBeVisible();
+        if (name === 'Aika') {
+          await page.locator('.ef-bin').first().press('End');
+          await expect(page.locator('.ef-tip')).toContainText('Keskilämpötila −3,3 °C');
+          await page.keyboard.press('Escape');
+        }
+      }
+      await page.getByRole('button', { name: '30 pv' }).click();
+      await expect(page).toHaveURL(/jakso=30d$/);
+      await expect(page.locator('.ef-count')).toContainText('3 ajoa · 87 km');
+    });
+  });
 }
-
-test('data: the drives, the totals, and the charts', async ({ page, baseURL }) => {
-  const foreign = recordForeignRequests(page, baseURL ?? '');
-  await setScenario(page, baseURL, 'consumption-data');
-  await page.goto('/battery?range=7d');
-  await page.getByRole('navigation', { name: 'Näkymät' }).getByRole('link', { name: 'Kulutus' }).click();
-  await expect(page).toHaveURL(/\/consumption\?range=7d$/);
-  const view = page.locator('section.consumption');
-  await expect(view).toHaveAttribute('data-state', 'data');
-  await expect(page.getByTestId('consumption-data')).toHaveAttribute('data-partial', 'true');
-
-  // The sums cover the three drives with a Wh/km value: 62,5 mi =
-  // 100,6 km and 18,9 kWh; 18 900 Wh / 100,584 km = 187,9 Wh/km.
-  await expect(page.getByTestId('totals').getByRole('definition')).toHaveText([
-    '188 Wh/km',
-    '100,6 km',
-    '18,9 kWh',
-    '3 / 4',
-  ]);
-  await expect(page.getByTestId('totals')).toContainText('1 ajolla ei ole kulutusarvoa');
-  // The recorded loss on 25.11. marks that drive; the car is asleep.
-  await expect(page.getByTestId('totals')).toContainText('1 ajo on merkitty: datan menetys ajon aikana');
-  await expect(page.getByTestId('status-line')).toHaveText(
-    'Ei yhteyttä tänään klo 10.20 alkaen: auto nukkuu tai on verkon ulkopuolella. Uusin data tänään klo 10.15.',
-  );
-
-  const rows = page.getByTestId('drives-table').locator('tbody tr');
-  await expect(rows).toHaveCount(4);
-  // Newest first. 30 mi = 48,3 km; 8 400 Wh / 48,28 km = 174 Wh/km.
-  await expect(rows.nth(0)).toContainText('tänään klo 09.30');
-  await expect(rows.nth(0)).toContainText('48,3');
-  await expect(rows.nth(0)).toContainText('174');
-  await expect(rows.nth(1)).toContainText('ei tietoa');
-  await expect(rows.nth(2)).toContainText('25.11.2026 klo 17.00 (datan menetys ajon aikana)');
-
-  const byTemp = page.getByRole('figure', { name: 'Kulutus ja ulkolämpötila' });
-  await expect(byTemp.getByTestId('scatter-point')).toHaveCount(3);
-  // The drive of 25.11. has a loss mark, also in the chart.
-  await expect(byTemp.getByTestId('scatter-summary')).toHaveText(
-    '3/4 ajoa kaaviossa.1 kaavion ajoista on merkitty: datan menetys ajon aikana.',
-  );
-  await expect(page.getByTestId('losses-line')).toHaveText('1 aukko valitulla välillä.');
-  // The keyboard cursor reads the coldest drive first.
-  await byTemp.getByRole('slider').focus();
-  await expect(byTemp.getByTestId('scatter-readout')).toContainText('°C');
-
-  expect(await cspViolations(page)).toEqual([]);
-  const result = await new AxeBuilder({ page }).withTags(WCAG_AA_TAGS).analyze();
-  expect(result.violations).toEqual([]);
-  expect(foreign).toEqual([]);
+test('missing capacity hides the distance estimate, dropped observations do not inflate coverage', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'consumption-data');
+  await page.goto('/energia/ajokulutus?jakso=30d');
+  await expect(page.locator('.ef-count')).toContainText('2 ajoa · 80 km');
+  await expect(page.locator('.ef-measure')).toContainText('185 Wh/km');
+  await expect(page.getByText('Näytetään osa mittauksista.')).toBeVisible();
+  await expect(page.getByText('80 → 20 %')).toHaveCount(0);
+});
+test('a failed source does not become an empty series', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'fault-database-unavailable');
+  await page.goto('/energia/ajokulutus');
+  await expect(page.getByRole('alert')).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('.ef-figure')).toHaveCount(0);
+  await scenario(page, baseURL, 'consumption-no-drives');
+  await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+  await expect(page.getByText('Tähän vertailuun ei ole riittävästi mittauksia.')).toBeVisible();
+  await expect(page.locator('.ef-bin')).toHaveCount(0);
 });
 
-test('failure: a 503 is unavailable, never an empty list', async ({ page, baseURL }) => {
-  await setScenario(page, baseURL, 'fault-database-unavailable');
-  await page.goto('/consumption?range=30d');
-  const view = page.locator('section.consumption');
-  await expect(view).toHaveAttribute('data-state', 'unavailable', { timeout: 10_000 });
-  await expect(page.getByTestId('failure')).toContainText('Tietokanta ei ole juuri nyt käytettävissä');
-  await expect(page.getByTestId('no-drives')).toHaveCount(0);
-  await expect(page.getByTestId('drives-table')).toHaveCount(0);
-
-  // The same view without drives says so.
-  await setScenario(page, baseURL, 'consumption-no-drives');
-  await page.getByRole('button', { name: 'Päivitä' }).click();
-  await expect(view).toHaveAttribute('data-state', 'no_drives');
-  await expect(page.getByTestId('no-drives')).toHaveText('Ei ajoja valitulla aikavälillä.');
-  expect(await cspViolations(page)).toEqual([]);
+test('time groups use known trip temperatures only and never substitute zero for missing observations', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/consumption?**', async (r) => {
+    const response = await r.fetch();
+    const body = (await response.json()) as { drives: { mean_outside_temp: number | null }[] };
+    for (const drive of body.drives) drive.mean_outside_temp = null;
+    await r.fulfill({ response, json: body });
+  });
+  await page.goto('/energia/ajokulutus');
+  await page.getByRole('button', { name: 'Aika', exact: true }).click();
+  await page.locator('.ef-bin').first().press('End');
+  await expect(page.locator('.ef-tip')).toContainText('Ei lämpötilatietoa');
+  await expect(page.locator('.ef-tip')).not.toContainText('0 °C');
 });

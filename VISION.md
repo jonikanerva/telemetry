@@ -17,7 +17,7 @@ A live dashboard while the car is awake is optional.
 ## Audience and environment
 
 - One person, the owner, uses this product. One vehicle: a 2025 Tesla Model Y Long Range AWD.
-- The owner uses a browser on a desktop computer and on a phone.
+- The owner mostly uses Chrome on a laptop, occasionally a phone, and the parked car’s browser for charging estimates.
 - The product runs on the owner's existing infrastructure: Railway (Hobby
   plan), Neon (Free plan), and Cloudflare (Free plan). The domain is
   `calmdonut.com`.
@@ -62,14 +62,26 @@ signals and derives three kinds of period:
 | Charge | Charging starts until charging ends      | Place, energy added, power, start and end charge level, cost    |
 | Parked | End of a drive or charge until the next  | Charge level loss, duration, outside temperature                |
 
-Views, in priority order:
+The owner uses five directly bookmarkable pages, with dark styling and
+one consistent navigation rail. Each page starts with a small number
+of readings or a visualization. Detailed readings belong with the
+selected drive, stay, or report.
 
-1. Battery: charge level over time, capacity trend, and loss while parked.
-2. Consumption: Wh/km against temperature and speed.
-3. Charging sessions, with cost where a price source is available.
-4. Drives, with the route as a line.
-5. Live dashboard: the current values while the car is awake. Optional, a
-   later view.
+1. **Auto** shows the last observed state of the car, range estimates,
+   temperatures, odometer, tires, available software information, and
+   the most recent drives. The gauge opens the battery history.
+2. **Ajot** shows the archive, Tesla Assisted Driving share, seasonal
+   comparisons, and individual drives. Short moves are hidden by default.
+3. **Parkissa** combines stationary time and charging in a single stay.
+   It distinguishes battery use while parked from energy added and
+   shows charging power changes. Completed stops under 15 minutes stay
+   out of the list.
+4. **Energia** compares costs and energy use over time, explores driving
+   efficiency against temperature, speed, distance, and time, and shows
+   the battery history.
+5. **Lataus** estimates the cheapest home charge before the next 07:00
+   in Helsinki. The touch slider changes the estimate only. Home
+   Assistant continues to use the limit in the car.
 
 Charging cost: the price source is the
 owner's `spot-price` service, for charging at home. The cost of a session
@@ -81,9 +93,9 @@ because it spends the shared Tesla usage.
 
 The drive view shows a line, the first and last observed positions, the
 distance, and the duration. It follows the time cursor and leaves gaps
-visible. The line works without a background map. For each drive the
-owner may choose to load an OpenFreeMap background after seeing what
-the provider learns. A new drive starts without a background.
+visible. Opening a drive automatically loads its OpenFreeMap background
+when a route is available. If the map fails, the line works on its own.
+Lists use local silhouettes without a map or an external request.
 
 States that every view handles: loading, data, no data yet, a gap in the
 data, the car is asleep, the data is stale, and the service is unavailable.
@@ -140,14 +152,14 @@ Tesla overage.
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
 | Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN, but they hold the drive times and the charge times | Not controlled by the product (xAI) |
-| Map resources and requested tiles | Optional background for one selected drive | OpenFreeMap sees the IP address, requested area, and zoom | Outside the application's control |
+| Map resources and requested tiles | Background for one opened drive | OpenFreeMap sees the IP address, requested area, and zoom | Outside the application's control |
 | What a development task shows a coding agent: code, logs, and query results, also location, VIN, and signal values when the task needs them | The owner's coding agents build, check, and operate the product | The model provider of the agent: OpenAI, Anthropic, Google, or xAI with Cursor and SpaceX (one company, as the owner states) | Not controlled by the product (the provider) |
 
 - Forbidden data flows: location, VIN, or signal data to any party other
   than Neon and Railway without owner approval. No secret in the repository,
   in an image, or in the browser bundle. Allowed flow: the request to the
   owner's `spot-price` service holds a time range only, with no location
-  and no VIN. When the owner opens a map, the browser may request
+  and no VIN. When the owner opens a drive with a route, the browser may request
   styles, fonts, sprites, and tiles from OpenFreeMap. The requested tile
   area may identify a private place. Route samples, drive times, vehicle
   data, identifiers, and credentials stay out of these requests.

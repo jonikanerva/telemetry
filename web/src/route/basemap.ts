@@ -1,4 +1,4 @@
-// Loaded only after consent for this drive. No map request goes through
+// Loaded only for an opened drive. No map request goes through
 // the application server, and the renderer itself has no external access.
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as BaseMap, LngLatBounds, addProtocol, removeProtocol, setWorkerUrl } from 'maplibre-gl';
@@ -53,7 +53,12 @@ export function attach(container: HTMLDivElement, fixes: readonly Fix[], handler
   const bounds = new LngLatBounds();
   for (const p of fixes) bounds.extend([p.lng, p.lat]);
   let map: BaseMap | undefined;
-  const options = { padding: { top: 50, right: 45, bottom: 56, left: 45 }, maxZoom: 16, duration: 0 };
+  // Keep the zoom column clear without consuming half of a narrow map.
+  const fitOptions = () => ({
+    padding: { top: 50, right: Math.min(99, Math.max(60, container.clientWidth * 0.21)), bottom: 61, left: 45 },
+    maxZoom: 16,
+    duration: 0,
+  });
   const dispose = () => {
     map?.remove();
     map = undefined;
@@ -71,12 +76,11 @@ export function attach(container: HTMLDivElement, fixes: readonly Fix[], handler
     return { data: bytes };
   });
   try {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const instance = new BaseMap({
       container,
-      style: provider + 'styles/' + (dark ? 'dark' : 'positron'),
+      style: provider + 'styles/dark',
       bounds,
-      fitBoundsOptions: options,
+      fitBoundsOptions: fitOptions(),
       attributionControl: false,
       dragRotate: false,
       touchPitch: false,
@@ -111,7 +115,7 @@ export function attach(container: HTMLDivElement, fixes: readonly Fix[], handler
     return {
       dispose,
       zoom: (step) => {
-        if (step === 0) instance.fitBounds(bounds, options);
+        if (step === 0) instance.fitBounds(bounds, fitOptions());
         else instance.zoomTo(instance.getZoom() + step, { duration: 0 });
       },
     };

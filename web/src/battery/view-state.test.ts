@@ -95,13 +95,13 @@ describe('the status line: one sentence for the connection fact and the freshnes
 
   it('data: connected with current data', () => {
     expect(toBatteryViewState(snapshot('success', base))).toMatchObject({ kind: 'data' });
-    expect(statusLine(base)).toBe('Yhdistetty tänään klo 13.00. Uusin data tänään klo 13.50.');
+    expect(statusLine(base)).toBe('Yhdistetty tänään klo 13:00. Uusin data tänään klo 13:50.');
   });
 
   it('stale: connected, but no new data arrives', () => {
     const view = availableView({ status: { ...base.status, freshness: 'overdue' } });
     expect(statusLine(view)).toBe(
-      'Yhdistetty tänään klo 13.00, mutta uutta dataa ei ole tallentunut yli 20 minuuttiin. Uusin data tänään klo 13.50.',
+      'Yhdistetty tänään klo 13:00, mutta uutta dataa ei ole tallentunut yli 20 minuuttiin. Uusin data tänään klo 13:50.',
     );
   });
 
@@ -115,7 +115,7 @@ describe('the status line: one sentence for the connection fact and the freshnes
       },
     });
     expect(statusLine(view)).toBe(
-      'Ei yhteyttä 25.11.2026 klo 14.01 alkaen: auto nukkuu tai on verkon ulkopuolella. Uusin data 25.11.2026 klo 14.00.',
+      'Ei yhteyttä 25.11.2026 klo 14:01 alkaen: auto nukkuu tai on verkon ulkopuolella. Uusin data 25.11.2026 klo 14:00.',
     );
   });
 
@@ -124,7 +124,7 @@ describe('the status line: one sentence for the connection fact and the freshnes
       status: { ...base.status, connection: { state: 'none' }, freshness: 'not_expected' },
     });
     expect(statusLine(view)).toBe(
-      'Ei yhteystietoja: auto nukkuu tai on verkon ulkopuolella. Uusin data tänään klo 13.50.',
+      'Ei yhteystietoja: auto nukkuu tai on verkon ulkopuolella. Uusin data tänään klo 13:50.',
     );
   });
 
@@ -157,17 +157,17 @@ describe('refreshStatus: the text of the one live region', () => {
   });
 
   it('tells new data with its fetch time, and late data as late', () => {
-    expect(refreshStatus({ kind: 'data', view }, false)).toBe('Haettu klo 14.00');
+    expect(refreshStatus({ kind: 'data', view }, false)).toBe('Haettu klo 14:00');
     const overdue = availableView({ status: { ...view.status, freshness: 'overdue' } });
-    expect(refreshStatus({ kind: 'data', view: overdue }, false)).toBe('Haettu klo 14.00. Data on myöhässä.');
+    expect(refreshStatus({ kind: 'data', view: overdue }, false)).toBe('Haettu klo 14:00. Data on myöhässä.');
     expect(refreshStatus({ kind: 'no_data_yet', view: noDataYetView as NoDataYetView }, false)).toBe(
-      'Haettu klo 14.00',
+      'Haettu klo 14:00',
     );
   });
 
   it('tells a failed refresh as a failure, with the time of the data that stays', () => {
     expect(refreshStatus({ kind: 'stale_usable', reason: 'server_error', view }, false)).toBe(
-      'Päivitys epäonnistui. Näytetään aiemmin haettu data (haettu klo 14.00).',
+      'Päivitys epäonnistui. Näytetään aiemmin haettu data (haettu klo 14:00).',
     );
   });
 

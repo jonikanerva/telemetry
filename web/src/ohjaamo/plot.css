@@ -1,0 +1,112 @@
+.plot-shell {
+  padding: 10px 0 33px 43px;
+}
+.series-plot {
+  height: var(--plot-height, clamp(124px, 12vw, 190px));
+  position: relative;
+  touch-action: pan-y;
+  cursor: crosshair;
+  outline-offset: 6px;
+}
+.series-plot > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.series-plot > * {
+  pointer-events: none;
+}
+.plot-x,
+.plot-y,
+.plot-label {
+  position: absolute;
+  font-size: 14px;
+  color: #b1c6da;
+  white-space: nowrap;
+  line-height: 1.05;
+}
+.plot-x {
+  top: calc(100% + 13px);
+}
+.plot-y {
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+.plot-label {
+  color: var(--amber);
+  background: #141c29ec;
+  font-weight: 600;
+  transform: translateX(-50%);
+  padding: 3px 6px;
+  border-radius: 6px;
+  margin-top: 8px;
+}
+.plot-probe,
+.plot-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #d0f9fc99;
+  width: 1px;
+}
+.plot-guide {
+  background: transparent;
+  border-left: 1px dashed #ffbf78;
+  opacity: 0.8;
+}
+.plot-probe > span {
+  display: flex;
+  position: absolute;
+  flex-direction: column;
+  gap: 3px;
+  top: 4px;
+  left: 8px;
+  border: 1px solid #485e72;
+  border-radius: 10px;
+  background: #0b1521f7;
+  padding: 9px 13px;
+  white-space: nowrap;
+  font-size: 14px;
+  color: #deecfc;
+  z-index: 2;
+}
+.plot-probe.flip > span {
+  right: 8px;
+  left: auto;
+}
+.plot-probe b {
+  color: var(--link);
+}
+.plot-probe {
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  .series-plot {
+    height: var(--plot-height, 140px);
+  }
+  .plot-shell {
+    padding-left: 34px;
+  }
+  .plot-y,
+  .plot-x,
+  .plot-label {
+    font-size: 12px;
+  }
+  .plot-y {
+    right: calc(100% + 6px);
+  }
+  .plot-probe > span {
+    left: 3px;
+    padding: 7px;
+    white-space: normal;
+    width: max-content;
+    max-width: 126px;
+    font-size: 13px;
+  }
+  .plot-probe.flip > span {
+    right: 3px;
+  }
+}

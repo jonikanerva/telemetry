@@ -1,29 +1,13 @@
-.route {
-  margin-bottom: var(--space-3);
-}
-.route-heading,
-.route-map-footer,
-.route-actions,
-.route-actions > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.route-heading {
-  margin-bottom: var(--space-2);
-  justify-content: flex-start;
-}
 .route-surface {
-  position: relative;
+  position: absolute;
+  inset: 0;
   isolation: isolate;
   border-radius: var(--radius);
   background:
     radial-gradient(circle, #9ebbd044 0.9px, transparent 1px) 0 0/18px 18px,
     radial-gradient(ellipse at 45% 45%, #203b4d, #0f1c29);
   overflow: hidden;
-  height: clamp(16rem, 32vw, 23rem);
+  height: 100%;
 }
 .route-map,
 .route-plane {
@@ -82,103 +66,103 @@
   stroke: white;
   stroke-width: 3;
 }
-.route-position {
-  margin-left: auto;
-  min-width: 16ch;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  background: #102234;
-  color: #eef6fa;
-  border-radius: 0.375rem;
-  padding: 0.375rem 0.5rem;
-  font-size: 0.75rem;
-}
-.route-map-footer {
-  margin-top: var(--space-2);
-}
+
 .route-zoom {
-  display: flex;
-  gap: 0.25rem;
+  position: absolute;
+  right: 13px;
+  top: 13px;
+  display: grid;
+  min-width: 42px;
+  border-radius: 12px;
+  border: 1px solid #446071;
+  overflow: hidden;
+  background: #0b1522ed;
 }
-.route .route-zoom button {
-  font-size: 0.875rem;
-  min-height: 2rem;
-  min-width: 2rem;
-  padding: 0 0.375rem;
-  text-decoration: none;
-  background: var(--color-bg);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
+.route-zoom button,
+.route .map-size {
+  height: 40px;
+  min-width: 40px;
+  font-size: 19px;
+  color: #e5f2ff;
+}
+.route-zoom button + button {
+  border-top: 1px solid #7e9abf4a;
+}
+.route-zoom button:last-child {
+  font-size: 13px;
+  padding: 3px 6px;
+}
+.route-zoom button {
+  text-align: center;
+}
+.route-zoom button:hover,
+.route .map-size:hover {
+  color: var(--accent);
+  background: #173340;
+}
+.route-zoom button:focus-visible {
+  outline-offset: -4px;
 }
 .route-attribution {
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-2);
-}
-.route-attribution a {
-  color: inherit;
-  line-height: 1.55rem;
-}
-.route-actions span {
-  font-size: 0.8125rem;
+  position: absolute;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 24px;
+  padding: 0 7px;
+  background: #091621ea;
+  border-radius: 0 6px 0 0;
 }
-.route-actions span::before {
-  content: '';
-  width: 0.875rem;
-  height: 4px;
-  border-radius: 3px;
-  background: var(--color-chart-primary);
-}
-.route-actions span + span::before {
-  background: var(--color-chart-secondary);
-}
-.route .route-toggle,
-.inspection .route-play {
-  font-size: 0.8125rem;
-  padding: 0 0.25rem;
-}
-.route-permission {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius);
-  background: var(--color-bg);
-}
-.route-permission button {
-  margin-top: var(--space-2);
-  margin-right: var(--space-2);
-}
-.inspection .route-play {
-  display: block;
+.route-attribution a {
+  color: #d8e6f4;
   text-decoration: none;
-  color: var(--color-link);
-  min-height: 1.875rem;
 }
-.route-map .maplibregl-canvas {
+.route-attribution a:hover {
+  text-decoration: underline;
+}
+.route .route-map .maplibregl-canvas {
   position: absolute;
-  left: 0;
-  top: 0;
+  inset: 0;
 }
-@media (max-width: 44rem) {
-  .route-position {
-    padding: 0.3rem;
+.route-notice {
+  display: inline-block;
+  position: relative;
+  background: #0e1b2cec;
+  color: var(--ink);
+  font-size: 14px;
+  padding: 8px 12px;
+  max-width: calc(100% - 85px);
+  border-radius: 8px;
+}
+.route-notice button,
+.map-missing button {
+  color: var(--link);
+  min-height: 32px;
+}
+.route-sparse,
+.map-missing {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  min-height: 180px;
+  padding: 24px;
+  gap: 10px;
+  text-align: center;
+  background: var(--panel);
+  border-radius: var(--r);
+}
+.route-expanded {
+  z-index: 100;
+}
+@media (max-width: 640px) {
+  .route-attribution {
+    font-size: 10px;
+    gap: 5px;
   }
-  .route-actions span {
-    font-size: 0.75rem;
-  }
-  .route .route-toggle {
-    font-size: 0.75rem;
-    padding-inline: 0;
-  }
-  .route-permission {
-    padding: var(--space-2);
-  }
-  .route-permission button.inspection-open {
-    padding-inline: 0.5rem;
-    font-size: 0.75rem;
+  .route .map-size {
+    bottom: 29px;
   }
 }

@@ -115,7 +115,9 @@
     on standard input (16 to 1024 bytes, one optional line end).
 13. **Logs.** Events with a static name and the field `reason` from a
     closed set only. No password, hash, cookie, token, or IP address.
-14. **Logout in the browser.** The SPA treats the owner as logged out
+14. **Logout in the browser.** The protected `/ulos` page offers an
+    explicit sign-out button. Opening a page never sends a DELETE.
+    The SPA treats the owner as logged out
     only after the server answered 204. On any other result (network
     error, timeout, another status) it removes the cached data at once,
     shows the page `/logout`: the logout did not complete and the session

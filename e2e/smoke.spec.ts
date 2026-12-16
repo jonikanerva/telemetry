@@ -23,10 +23,16 @@ test.describe('shell', () => {
     expect(response?.status()).toBe(200);
     expect(response?.headers()['content-security-policy']).toContain("script-src 'self'");
     // The start page is the overview (its axe check: overview.spec.ts).
-    await expect(page).toHaveURL(/\/\?end=2026-11-27&days=7$/);
-    await expect(page.getByRole('banner')).toContainText('Telemetria');
-    await expect(page.getByRole('heading', { level: 1, name: 'Yleiskatsaus' })).toBeVisible();
-    await expect(page.getByText('Ajat ovat Suomen aikaa (Europe/Helsinki).')).toBeVisible();
+    await expect(page).toHaveURL(/\/auto$/);
+    await expect(page.getByRole('banner').getByRole('link')).toHaveText([
+      'Auto',
+      'Ajot',
+      'Parkissa',
+      'Energia',
+      'Lataus',
+    ]);
+    await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
+    await expect(page.getByRole('banner').locator('time')).toHaveText('13:55');
     // The server filled in the version, so the placeholder is gone.
     await expect(page.locator('meta[name="telemetry-version"]')).toHaveAttribute('content', SERVER_VERSION);
     // Equal versions give no reload banner.
@@ -69,7 +75,7 @@ test('a missing asset gives a 404, not index.html', async ({ request }) => {
 
 test('the keyboard reaches the controls with a visible focus', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Yleiskatsaus' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 
   await page.keyboard.press('Tab');
   const skipLink = page.getByRole('link', { name: 'Siirry sisältöön' });
@@ -79,7 +85,7 @@ test('the keyboard reaches the controls with a visible focus', async ({ page }) 
   await page.keyboard.press('Enter');
   await expect(page.locator('main')).toBeFocused();
 
-  const refresh = page.getByRole('button', { name: 'Päivitä' });
+  const refresh = page.getByRole('link', { name: /Varaushistoria/ });
   for (let presses = 0; presses < 10; presses += 1) {
     if (await refresh.evaluate((element) => element === document.activeElement)) {
       break;

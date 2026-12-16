@@ -6,6 +6,110 @@
     "version": "1"
   },
   "paths": {
+    "/api/v1/activity": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Compact, paged local-day evidence for the authenticated dashboard.",
+        "operationId": "getActivity",
+        "parameters": [
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30"
+              ]
+            }
+          },
+          {
+            "name": "prices",
+            "in": "query",
+            "description": "Price reads are needed only on the cost tab.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event summaries and daily energy without position samples.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/battery": {
       "get": {
         "tags": [
@@ -858,6 +962,107 @@
         }
       }
     },
+    "/api/v1/drive/previews": {
+      "post": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Relative line previews for up to eight completed drives. Session only.",
+        "operationId": "getRoutePreviews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Relative shapes in request order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutePreviews"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request has no valid session, or it carries an agent token, which this route does not accept.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the application origin.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected a JSON body.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stored data or internal failure.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable, busy, or timed out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/drive/route": {
       "post": {
         "tags": [
@@ -964,7 +1169,7 @@
         "tags": [
           "calendar"
         ],
-        "summary": "Compare the configured limit, 80% and 100% using only published prices.\nA browser session is required. This operation never controls the car.",
+        "summary": "Price the limit and all reachable ten-percent targets using published prices.\nA browser session is required. This operation never controls the car.",
         "operationId": "getNextCharge",
         "responses": {
           "200": {
@@ -1606,6 +1811,245 @@
   },
   "components": {
     "schemas": {
+      "ActivityDay": {
+        "type": "object",
+        "required": [
+          "date",
+          "from",
+          "to",
+          "usage",
+          "incomplete",
+          "home"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "home": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DailyCharge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyUse"
+            },
+            "description": "One source for the totals and ranked events. Zero is observed."
+          }
+        }
+      },
+      "ActivityItem": {
+        "type": "object",
+        "required": [
+          "event",
+          "origin",
+          "destination",
+          "mean_outside_c",
+          "heater_at",
+          "hvac_at",
+          "defrost_at",
+          "sentry_at",
+          "precondition_at"
+        ],
+        "properties": {
+          "defrost_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnownPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event": {
+            "$ref": "#/components/schemas/CalendarEvent"
+          },
+          "heater_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hvac_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mean_outside_c": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnownPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "precondition_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sentry_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ActivityPage": {
+        "type": "object",
+        "required": [
+          "generated_at",
+          "earlier",
+          "days",
+          "items",
+          "gaps",
+          "truncated",
+          "usable_kwh"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDay"
+            }
+          },
+          "earlier": {
+            "type": "boolean"
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/Gaps"
+          },
+          "generated_at": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "usable_kwh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Fitted energy per full display-level span. Absent without sufficient evidence."
+          }
+        }
+      },
+      "Allocation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "start",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "drive"
+                ]
+              },
+              "start": {
+                "$ref": "#/components/schemas/Instant"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "start",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "parked"
+                ]
+              },
+              "start": {
+                "$ref": "#/components/schemas/Instant"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "BatteryCharts": {
         "type": "object",
         "description": "The series of the range.",
@@ -2877,7 +3321,8 @@
             "properties": {
               "average_cents_kwh": {
                 "type": "number",
-                "format": "double"
+                "format": "double",
+                "description": "All-in average over the actual charge only."
               },
               "band": {
                 "$ref": "#/components/schemas/PriceBand"
@@ -2912,7 +3357,8 @@
                 ]
               },
               "to": {
-                "$ref": "#/components/schemas/Instant"
+                "$ref": "#/components/schemas/Instant",
+                "description": "Estimated finish. The search reserve is not charging time."
               },
               "window_euros": {
                 "type": "number",
@@ -3329,6 +3775,44 @@
           "records",
           "messages"
         ]
+      },
+      "DailyCharge": {
+        "type": "object",
+        "required": [
+          "grid_kwh",
+          "priced_kwh",
+          "euros",
+          "matched_grid_kwh",
+          "matched_gain_kwh",
+          "incomplete"
+        ],
+        "properties": {
+          "euros": {
+            "type": "number",
+            "format": "double"
+          },
+          "grid_kwh": {
+            "type": "number",
+            "format": "double",
+            "description": "Observed input at confirmed AC home sessions."
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "matched_gain_kwh": {
+            "type": "number",
+            "format": "double"
+          },
+          "matched_grid_kwh": {
+            "type": "number",
+            "format": "double",
+            "description": "Pairs with matched endpoints only."
+          },
+          "priced_kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
       },
       "DcComparison": {
         "type": "object",
@@ -3941,6 +4425,27 @@
           "kWh"
         ]
       },
+      "EnergyUse": {
+        "type": "object",
+        "required": [
+          "from",
+          "allocation",
+          "kwh"
+        ],
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/Allocation"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "First contributing observation. Include only if it lies in range."
+          },
+          "kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "EventPortion": {
         "type": "object",
         "required": [
@@ -4211,6 +4716,14 @@
         "description": "An instant on the wire: RFC 3339 UTC with `Z`, microsecond precision.\n\nThe value holds no sub-microsecond part, so the text form always has\n0 to 6 fractional digits.",
         "example": "2026-11-27T08:15:30.123456Z",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+      },
+      "KnownPlace": {
+        "type": "string",
+        "enum": [
+          "home",
+          "work",
+          "favorite"
+        ]
       },
       "LastCharge": {
         "type": "object",
@@ -4668,6 +5181,23 @@
           }
         }
       },
+      "PreviewSelection": {
+        "type": "object",
+        "required": [
+          "drives"
+        ],
+        "properties": {
+          "drives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveQuery"
+            },
+            "maxItems": 8,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "PriceBand": {
         "type": "string",
         "enum": [
@@ -4908,6 +5438,27 @@
         ],
         "description": "The newest usable value of a field.\n\nA row is usable when it holds a finite number: a double or float, an\ninteger of at most 2^53 in magnitude, or a text of the form\n`-?[0-9]+(.[0-9]+)?` with at most 32 characters. The invalid marker of\nthe vehicle and every other value are not usable. A float and an\ninteger are kept exactly. A text is converted to the nearest 64-bit\nfloat, so a text with more than 15 significant digits can change in\nits last digits. No value is replaced with zero."
       },
+      "RelativePoint": {
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "y": {
+            "type": "number",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0
+          }
+        }
+      },
       "Restarts": {
         "type": "object",
         "description": "The starts of the ingest process in the range. A start states only\nthat the process started there, not that data was lost.",
@@ -4926,6 +5477,21 @@
           "truncated": {
             "type": "boolean",
             "description": "True when more starts lie in the range than `items` holds."
+          }
+        }
+      },
+      "RoutePreviews": {
+        "type": "object",
+        "required": [
+          "shapes"
+        ],
+        "properties": {
+          "shapes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteShape"
+            },
+            "description": "Same order as the requested drives. No line if evidence is missing."
           }
         }
       },
@@ -4948,6 +5514,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "RouteShape": {
+        "type": "object",
+        "required": [
+          "segments"
+        ],
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/RelativePoint"
+              }
+            }
           }
         }
       },

@@ -1,40 +1,53 @@
-/* Contrast pairs for both system themes are checked in tokens.test.ts. */
+/* Ohjaamo deliberately uses the same palette in both device themes. */
 :root {
-  color-scheme: light dark;
-  --color-bg: #f3f6f8;
-  --color-surface: #ffffff;
-  --color-text: #122335;
-  --color-text-muted: #526576;
-  --color-border: #758492;
-  --color-border-subtle: #d8e1e7;
-  --color-link: #006a58;
-  --color-focus: #1166b1;
-  --color-notice-bg: #fff4ce;
-  --color-warning-bg: #fff4ce;
-  --color-warning-text: #34230b;
-  --color-notice-text: #34230b;
-  --color-error-bg: #fde7e9;
-  --color-error-text: #7a0010;
-  --color-info-bg: #e1edf9;
-  --color-info-text: #122335;
-  --color-button-bg: #006a58;
-  --color-button-text: #ffffff;
+  color-scheme: dark;
+  --color-bg: #0c1118;
+  --color-surface: #161e29;
+  --color-text: #f2f6fc;
+  --color-text-muted: #acbaca;
+  --color-border: #8596a7;
+  --color-border-subtle: #2e3945;
+  --color-link: #89e9d8;
+  --color-focus: #b8d7fc;
+  --color-notice-bg: #3d3200;
+  --color-warning-bg: #3d3200;
+  --color-warning-text: #f0f0f0;
+  --color-notice-text: #f0f0f0;
+  --color-error-bg: #4a0d14;
+  --color-error-text: #ffd6db;
+  --color-info-bg: #192f47;
+  --color-info-text: #f2f6fc;
+  --color-button-bg: #89e9d8;
+  --color-button-text: #0c1118;
 
-  --color-chart-primary: #007963;
-  --color-chart-secondary: #246eb5;
-  --color-chart-grid: #dde6ec;
-  --color-chart-axis-text: #526576;
-  --color-chart-crosshair: #526576;
-  --color-gap-hatch: #915000;
-  --color-gap-fill: #fff2df;
-  --color-status-connected: #007963;
-  --color-status-offline: #687986;
-  --color-placeholder: #e4ebef;
-
+  --color-chart-primary: #89e9d8;
+  --color-chart-secondary: #83bafa;
+  --color-chart-grid: #2d3946;
+  --color-chart-axis-text: #acbaca;
+  --color-chart-crosshair: #acbaca;
+  --color-gap-hatch: #f1bc72;
+  --color-gap-fill: #382d20;
+  --color-status-connected: #89e9d8;
+  --color-status-offline: #acbaca;
+  --color-placeholder: #1d2732;
+  --ink: var(--color-text);
+  --muted: var(--color-text-muted);
+  --soft: #9aaec3;
+  --surface: var(--color-bg);
+  --panel: var(--color-surface);
+  --border-ui: #ffffff20;
+  --link: var(--color-link);
+  --accent: #83ecd4;
+  --tint: #1d343b;
+  --green: #7cedc3;
+  --amber: #ffbf70;
+  --r: 17px;
+  --headline: 'Space', 'DM', system-ui, sans-serif;
+  --bodyfont: var(--font-body);
   --focus-ring: 3px solid var(--color-focus);
   --focus-offset: 2px;
 
-  --font-body: -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
+  --font-body: 'DM', -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -44,38 +57,4 @@
   --panel-radius: 1rem;
   --panel-padding: clamp(0.9375rem, 2.25vw, 1.5625rem);
   --target-min: 2.75rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0d1219;
-    --color-surface: #151e28;
-    --color-text: #eef4f7;
-    --color-text-muted: #abbac8;
-    --color-border: #8596a7;
-    --color-border-subtle: #2e3945;
-    --color-link: #72e3c2;
-    --color-focus: #b8d7fc;
-    --color-notice-bg: #3d3200;
-    --color-warning-bg: #3d3200;
-    --color-warning-text: #f0f0f0;
-    --color-notice-text: #f0f0f0;
-    --color-error-bg: #4a0d14;
-    --color-error-text: #ffd6db;
-    --color-info-bg: #192f47;
-    --color-info-text: #eef4f7;
-    --color-button-bg: #72e3c2;
-    --color-button-text: #0d1219;
-
-    --color-chart-primary: #72e3c2;
-    --color-chart-secondary: #83bafa;
-    --color-chart-grid: #2d3946;
-    --color-chart-axis-text: #abbac8;
-    --color-chart-crosshair: #abbac8;
-    --color-gap-hatch: #f1bc72;
-    --color-gap-fill: #382d20;
-    --color-status-connected: #72e3c2;
-    --color-status-offline: #abbac8;
-    --color-placeholder: #1d2732;
-  }
 }

@@ -14,21 +14,21 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
         (
             Some(
                 "charge-plan" | "charge-stale" | "charge-old-limit" | "charge-midnight"
-                | "charge-aging",
+                | "charge-aging" | "ohjaamo",
             ),
             Query::All,
         ) => list(vec![early, night, later, end]),
         (
             Some(
                 "charge-plan" | "charge-stale" | "charge-old-limit" | "charge-midnight"
-                | "charge-aging",
+                | "charge-aging" | "ohjaamo",
             ),
             Query::Cheapest(minutes, end_time),
         ) if end_time.to_string() == "2026-11-28T05:00:00Z" => {
             let (to, average, prices) = match minutes {
-                56 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
-                97 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
-                179 => ("2026-11-28T03:00:00+02:00", 15.0, vec![night, later, end]),
+                40 | 56 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
+                81 | 97 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
+                122 | 163 | 179 => ("2026-11-28T03:00:00+02:00", 15.0, vec![night, later, end]),
                 _ => return Err(Failure::Insufficient),
             };
             json!({"startLocal":"2026-11-28T00:00:00+02:00", "endLocal":to, "averageTotalCentsKwh":average, "prices":prices})
@@ -49,7 +49,7 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
             "2026-11-23T22:00:00Z",
             10.0,
         )]),
-        (Some("charging"), Query::History(from, to))
+        (Some("charging" | "ohjaamo"), Query::History(from, to))
             if from.to_string() == "2026-11-23" && to.to_string() == "2026-11-24" =>
         {
             list(vec![

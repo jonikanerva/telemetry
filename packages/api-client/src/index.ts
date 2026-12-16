@@ -29,6 +29,8 @@ export { mapResource } from './map-resource.js';
 import { createClient, createConfig } from './generated/client/index.js';
 import type { Client } from './generated/client/index.js';
 import {
+  getActivity as generatedGetActivity,
+  getRoutePreviews as generatedGetRoutePreviews,
   getBattery as generatedGetBattery,
   getBatteryHistory as generatedGetBatteryHistory,
   getCalendar as generatedGetCalendar,
@@ -47,6 +49,15 @@ import {
   logout as generatedLogout,
 } from './generated/sdk.gen.js';
 import type {
+  ActivityDay,
+  ActivityPage,
+  ActivityItem,
+  DailyCharge,
+  KnownPlace,
+  RoutePreviews,
+  RouteShape,
+  RelativePoint,
+  PreviewSelection,
   BatteryCharts,
   BatteryHistory,
   ParkingObservation,
@@ -95,6 +106,7 @@ import type {
   GapKind,
   Gaps,
   GetCalendarData,
+  GetActivityData,
   GetChargesData,
   DriveQuery,
   DriveRoute,
@@ -127,6 +139,8 @@ import type {
 import {
   zBatteryView,
   zBatteryHistory,
+  zActivityPage,
+  zRoutePreviews,
   zCalendarView,
   zChargesView,
   zNextCharge,
@@ -152,6 +166,15 @@ export type {
   DriveView,
   ComparedDrive,
   DriveComparison,
+  ActivityDay,
+  ActivityPage,
+  ActivityItem,
+  DailyCharge,
+  KnownPlace,
+  RoutePreviews,
+  RouteShape,
+  RelativePoint,
+  PreviewSelection,
   BatteryCharts,
   BatteryHistory,
   ParkingObservation,
@@ -296,6 +319,8 @@ export type ApiClient = {
   readonly getTad: (query: CalendarQuery, options?: RequestOptions) => Promise<ApiResult<TadView>>;
   readonly getCharges: (query: GetChargesData['query'], options?: RequestOptions) => Promise<ApiResult<ChargesView>>;
   /** One completed drive. Requires a browser session. */
+  readonly getActivity: (query: GetActivityData['query'], options?: RequestOptions) => Promise<ApiResult<ActivityPage>>;
+  readonly getRoutePreviews: (body: PreviewSelection, options?: RequestOptions) => Promise<ApiResult<RoutePreviews>>;
   readonly getDriveRoute: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveRoute>>;
   readonly getDrive: (query: DriveQuery, options?: RequestOptions) => Promise<ApiResult<DriveView>>;
   /** Helsinki calendar history and current vehicle status. Requires a browser session. */
@@ -329,6 +354,8 @@ const batteryHistoryBody: Success<BatteryHistory> = { kind: 'json', schema: zBat
 const batteryBody: Success<BatteryView> = { kind: 'json', schema: zBatteryView };
 const sinceChargeBody: Success<SinceChargeView> = { kind: 'json', schema: zSinceChargeView };
 const planBody: Success<NextCharge> = { kind: 'json', schema: zNextCharge };
+const activityBody: Success<ActivityPage> = { kind: 'json', schema: zActivityPage };
+const shapesBody: Success<RoutePreviews> = { kind: 'json', schema: zRoutePreviews };
 const routeBody: Success<DriveRoute> = { kind: 'json', schema: zDriveRoute };
 const comparisonBody: Success<DriveComparison> = { kind: 'json', schema: zDriveComparison };
 const tadBody: Success<TadView> = { kind: 'json', schema: zTadView };
@@ -412,11 +439,45 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     return { ok: false, error: classifyErrorBody(response.status, outcome.error) };
   }
 
+  // The reader has two database slots. Queue additional panel reads here,
+  // outside the per-request deadline. Authentication never waits on history.
+  let slots = 2;
+  const waiting: (() => void)[] = [];
+  async function read<T>(
+    caller: AbortSignal | undefined,
+    success: Success<T>,
+    call: (signal: AbortSignal) => Promise<GeneratedOutcome>,
+  ): Promise<ApiResult<T>> {
+    caller?.throwIfAborted();
+    if (slots > 0) slots--;
+    else
+      await new Promise<void>((resolve, reject) => {
+        const ready = () => {
+          caller?.removeEventListener('abort', cancel);
+          resolve();
+        };
+        const cancel = () => {
+          const i = waiting.indexOf(ready);
+          if (i !== -1) waiting.splice(i, 1);
+          reject(caller?.reason instanceof Error ? caller.reason : new DOMException('Request cancelled', 'AbortError'));
+        };
+        waiting.push(ready);
+        caller?.addEventListener('abort', cancel, { once: true });
+      });
+    try {
+      return await run(caller, success, call);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else slots++;
+    }
+  }
+
   return {
     getHealth: async (request = {}) =>
       run(request.signal, healthBody, async (signal) => generatedGetHealth({ client, signal })),
     getSnapshot: async (request = {}) =>
-      run(request.signal, snapshotBody, async (signal) => generatedGetSnapshot({ client, signal })),
+      read(request.signal, snapshotBody, async (signal) => generatedGetSnapshot({ client, signal })),
     getSession: async (request = {}) =>
       run(request.signal, sessionBody, async (signal) => generatedGetSession({ client, signal })),
     login: async (password, request = {}) =>
@@ -424,31 +485,39 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     logout: async (request = {}) =>
       run(request.signal, noContent, async (signal) => generatedLogout({ client, signal })),
     getBatteryHistory: async (range, request = {}) =>
-      run(request.signal, batteryHistoryBody, async (signal) =>
+      read(request.signal, batteryHistoryBody, async (signal) =>
         generatedGetBatteryHistory({ client, signal, query: { range } }),
       ),
     getBattery: async (range, request = {}) =>
-      run(request.signal, batteryBody, async (signal) => generatedGetBattery({ client, signal, query: { range } })),
+      read(request.signal, batteryBody, async (signal) => generatedGetBattery({ client, signal, query: { range } })),
     getSinceCharge: async (end, request = {}) =>
-      run(request.signal, sinceChargeBody, async (signal) =>
+      read(request.signal, sinceChargeBody, async (signal) =>
         generatedGetSinceCharge({ client, signal, query: { end } }),
       ),
     getNextCharge: async (request = {}) =>
-      run(request.signal, planBody, async (signal) => generatedGetNextCharge({ client, signal })),
+      read(request.signal, planBody, async (signal) => generatedGetNextCharge({ client, signal })),
+    getActivity: async (query, request = {}) =>
+      read(request.signal, activityBody, async (signal) =>
+        generatedGetActivity({ client, signal, query, cache: 'no-store' }),
+      ),
+    getRoutePreviews: async (body, request = {}) =>
+      read(request.signal, shapesBody, async (signal) =>
+        generatedGetRoutePreviews({ client, signal, body, cache: 'no-store' }),
+      ),
     getDriveRoute: async (body, request = {}) =>
-      run(request.signal, routeBody, async (signal) =>
+      read(request.signal, routeBody, async (signal) =>
         generatedGetDriveRoute({ client, signal, body, cache: 'no-store' }),
       ),
     getDriveComparison: async (body, request = {}) =>
-      run(request.signal, comparisonBody, async (signal) =>
+      read(request.signal, comparisonBody, async (signal) =>
         generatedCompareDrives({ client, signal, body, cache: 'no-store' }),
       ),
     getTad: async (query, request = {}) =>
-      run(request.signal, tadBody, async (signal) => generatedGetTad({ client, signal, query })),
+      read(request.signal, tadBody, async (signal) => generatedGetTad({ client, signal, query })),
     getCharges: async (query, request = {}) =>
-      run(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
+      read(request.signal, chargesBody, async (signal) => generatedGetCharges({ client, signal, query })),
     getDrive: async (body, request = {}) =>
-      run(request.signal, driveBody, async (signal) =>
+      read(request.signal, driveBody, async (signal) =>
         generatedInspectDrive({ client, signal, body, cache: 'no-store' }),
       ),
     getCalendar: async (query, request = {}) => {
@@ -469,10 +538,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           },
         };
       }
-      return run(request.signal, calendarBody, async (signal) => generatedGetCalendar({ client, signal, query }));
+      return read(request.signal, calendarBody, async (signal) => generatedGetCalendar({ client, signal, query }));
     },
     getConsumption: async (range, request = {}) =>
-      run(request.signal, consumptionBody, async (signal) =>
+      read(request.signal, consumptionBody, async (signal) =>
         generatedGetConsumption({ client, signal, query: { range } }),
       ),
   };

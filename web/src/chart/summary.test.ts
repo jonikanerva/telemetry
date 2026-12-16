@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { point, series } from '../battery/fixtures.js';
-import { chartSummary } from './TimeSeriesChart.js';
+import { chartSummary } from './summary.js';
 
 const generatedAtMs = Date.parse('2026-11-27T12:00:00Z');
 const soc = series([[point('2026-11-27T11:50:00Z', 61)]]);

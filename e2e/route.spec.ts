@@ -5,6 +5,10 @@ import type { Page, Request } from '@playwright/test';
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   await resetAuth(request);
+  await page.clock.setFixedTime('2026-11-27T12:00:00Z');
+  await page.context().route('https://tiles.openfreemap.org/**', async (route) => {
+    await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
+  });
   await loginByApi(page, baseURL ?? '');
   await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'inspection', url: baseURL ?? '' }]);
   await recordCspViolations(page);
@@ -41,12 +45,9 @@ async function openMap(page: Page, positions: readonly { latitude: number; longi
       },
     });
   });
-  await page.goto('/?end=2026-11-25&days=1&kind=drive');
-  await page.locator('.journal-row').first().click();
-  await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+  await page.goto('/ajot?lyhyet=true');
+  await page.locator('.journey-row').last().click();
   const route = page.getByRole('region', { name: 'Ajoreitti' });
-  await route.getByRole('button', { name: 'Taustakartta' }).click();
-  await route.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
   await expect(route.locator('.maplibregl-canvas')).toBeVisible();
   await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
   return route;
@@ -183,12 +184,15 @@ for (const phone of [false, true]) {
         }
         await r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
       });
-      await page.goto('/?end=2026-11-25&days=1&kind=drive');
-      const rows = page.locator('.journal-row');
-      await rows.first().click();
+      await page.goto('/ajot?lyhyet=true');
+      const rows = page.locator('.journey-row');
+      await expect(rows).toHaveCount(2);
+      await expect(rows.last().getByRole('img', { name: 'Ajoreitin muoto' })).toBeVisible();
+      expect(assets.some((p) => /basemap|maplibre|tiles.worker/.test(p))).toBe(false);
+      expect(external).toHaveLength(0);
       const detail = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/drive');
       const request = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/drive/route');
-      await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+      await rows.last().click();
       for (const selected of await Promise.all([detail, request])) {
         expect(new URL(selected.url()).search).toBe('');
         expect(selected.method()).toBe('POST');
@@ -196,36 +200,39 @@ for (const phone of [false, true]) {
       }
       const route = page.getByRole('region', { name: 'Ajoreitti' });
       await expect(route).toContainText('17 GPS-pistettä');
-      const slider = page.locator('.inspection').getByRole('slider');
+      // The local line appears first. Once the basemap is ready, both
+      // paths use its projection instead of the initial local fit.
+      await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+      await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
+      const slider = page.locator('.plots').getByRole('slider');
       await slider.press('Home');
       await expect(route.locator('.route-marker')).toBeVisible();
       const path = route.locator('.route-full');
       expect((await path.getAttribute('d'))?.match(/M/g)).toHaveLength(2);
       await slider.press('End');
-      await expect(route.locator('.route-past')).toHaveAttribute('d', (await path.getAttribute('d')) ?? '');
+      await expect
+        .poll(() =>
+          route.evaluate((node) => {
+            const full = node.querySelector('.route-full')?.getAttribute('d');
+            return Boolean(full) && node.querySelector('.route-past')?.getAttribute('d') === full;
+          }),
+        )
+        .toBe(true);
       const start = route.locator('.route-first circle');
-      if (phone) await start.tap();
-      else await start.click();
-      await expect(slider).toHaveValue('0');
-      await page.getByRole('button', { name: 'Toista 30×' }).click();
-      await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(0);
-      await page.getByRole('button', { name: 'Pysäytä' }).click();
-      await slider.press('Home');
-      for (let i = 0; i < 8; i++) await slider.press('Shift+ArrowRight');
-      await expect(route.locator('.route-marker')).toHaveCount(0);
-      await expect(route).toContainText('Ei sijaintia');
-      expect(assets.some((p) => /basemap|maplibre|tiles.worker/.test(p))).toBe(false);
-      await route.getByRole('button', { name: 'Taustakartta' }).click();
-      await expect(route).toContainText('IP-osoitteesi');
-      expect(external).toHaveLength(0);
-      await route.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
+      const box = await start.boundingBox();
+      if (!box) throw new Error('Missing start');
+      if (phone) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(slider).toHaveAttribute('aria-valuenow', '0');
+      await expect(page.getByRole('button', { name: 'Toista 30×' })).toHaveCount(0);
+      expect(assets.some((p) => /basemap/.test(p))).toBe(true);
       await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
       await expect(route.locator('.maplibregl-canvas')).toBeVisible();
       await route.getByRole('button', { name: 'Lähennä karttaa' }).click();
       await route.getByRole('button', { name: 'Sovita' }).click();
       await slider.press('End');
       await expect(route.locator('.route-marker')).toBeVisible();
-      expect(external.map((r) => r.url())).toEqual([endpoint + '/styles/' + (phone ? 'dark' : 'positron')]);
+      expect(external.map((r) => r.url())).toEqual([endpoint + '/styles/dark']);
       for (const r of external) {
         expect(r.method()).toBe('GET');
         expect(r.postData()).toBeNull();
@@ -235,14 +242,17 @@ for (const phone of [false, true]) {
       await route.screenshot({ path: info.outputPath(mode + '.png') });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
       expect((await new AxeBuilder({ page }).withTags(WCAG_AA_TAGS).analyze()).violations).toEqual([]);
-      await route.getByRole('button', { name: 'Sulje kartta' }).click();
-      await expect(route.locator('.route-map')).toHaveCount(0);
+      await route.getByRole('button', { name: 'Suurenna kartta' }).click();
+      await expect(route).toHaveClass(/route-expanded/);
+      await page.keyboard.press('Escape');
+      await expect(route).not.toHaveClass(/route-expanded/);
       await expect(path).toBeVisible();
       await slider.press('Escape');
       const resources = await page.evaluate(() => performance.getEntriesByType('resource').map((entry) => entry.name));
       expect(resources.map(decodeURIComponent).join(' ')).not.toMatch(/2026-11-25T09:(00|02):00/);
-      await rows.last().click();
-      await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+      await expect(rows.last()).toBeVisible();
+      await expect(rows.last()).toBeFocused();
+      await rows.first().click();
       await expect(page.locator('.route-sparse')).toContainText('ei ole sijaintihavaintoja');
       expect(external).toHaveLength(1);
       expect(await cspViolations(page)).toEqual([]);
@@ -268,20 +278,15 @@ for (const phone of [false, true]) {
             json: { samples, truncated: false, gaps: { items: shape === 'gap' ? [loss] : [], truncated: false } },
           });
         });
-        await page.goto('/?end=2026-11-25&days=1&kind=drive');
-        await page.locator('.journal-row').first().click();
-        await page.getByRole('button', { name: 'Tutki ajoa' }).click();
+        await page.goto('/ajot?lyhyet=true');
+        await page.locator('.journey-row').last().click();
         const route = page.getByRole('region', { name: 'Ajoreitti' });
         const first = route.getByText('Alku', { exact: true });
         await expect(first).toBeVisible();
         await expect(route.getByText('Loppu', { exact: true })).toBeVisible();
-        const badge = route.locator('.route-position');
-        await expect(badge).toBeVisible();
-        const labelBox = await first.boundingBox();
-        const badgeBox = await badge.boundingBox();
-        if (!labelBox || !badgeBox) throw new Error('Missing start or GPS label');
-        expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(labelBox.y);
-        const slider = page.locator('.inspection').getByRole('slider');
+        await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+        await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
+        const slider = page.locator('.plots').getByRole('slider');
         await slider.press('Home');
         await expect(route.locator('.route-marker')).toBeVisible();
         if (shape !== 'diagonal') {
@@ -291,11 +296,10 @@ for (const phone of [false, true]) {
             shape === 'gap' ? /^M[^L]+M[^L]+$/ : /^M[^M]+L[^M]+$/,
           );
         }
-        await slider.press('ArrowRight');
-        await slider.press('ArrowRight');
-        await expect(route.locator('.route-marker')).toHaveCount(shape === 'gap' ? 0 : 1);
-        await route.locator('.route-last circle').click();
-        await expect(slider).toHaveValue('5000');
+        const last = await route.locator('.route-last circle').boundingBox();
+        if (!last) throw new Error('Missing endpoint');
+        await page.mouse.click(last.x + last.width / 2, last.y + last.height / 2);
+        await expect(route).toContainText('GPS · 11:00');
         await expect(route.locator('.route-marker')).toBeVisible();
       });
     }
@@ -306,12 +310,9 @@ test('map service failure leaves the route and measurements usable', async ({ pa
   await context.route('https://tiles.openfreemap.org/**', async (route) => {
     await route.abort();
   });
-  await page.goto('/?end=2026-11-25&days=1&kind=drive');
-  await page.locator('.journal-row').first().click();
-  await page.getByRole('button', { name: 'Tutki ajoa' }).click();
-  await page.getByRole('button', { name: 'Taustakartta' }).click();
-  await page.getByRole('button', { name: 'Avaa OpenFreeMap' }).click();
+  await page.goto('/ajot?lyhyet=true');
+  await page.locator('.journey-row').last().click();
   await expect(page.locator('.route')).toContainText('Taustakartta ei latautunut');
   await expect(page.locator('.route-full')).toBeVisible();
-  await expect(page.locator('[data-channel="speed_kmh"]')).toContainText('0 km/h');
+  await expect(page.getByRole('slider', { name: 'Nopeus' })).toBeVisible();
 });

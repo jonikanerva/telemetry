@@ -690,3 +690,59 @@ describe('getTad', () => {
     });
   });
 });
+
+describe('session-only dashboard requests', () => {
+  const query = { end: '2026-11-27', days: '30', prices: false } as const;
+  const drives = [{ start: '2026-11-27T08:00:00Z', end: '2026-11-27T08:30:00Z' }];
+  it('rejects malformed or out-of-range data instead of accepting empty history', async () => {
+    const { client, requests } = clientWith(() =>
+      Promise.resolve(json(200, { shapes: [{ segments: [[{ x: 12, y: 0.1 }]] }] })),
+    );
+    for (const result of [await client.getActivity(query), await client.getRoutePreviews({ drives })]) {
+      expect(result).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    }
+    const post = requests.at(-1);
+    expect(post?.method).toBe('POST');
+    expect(post?.url).toBe(BASE_URL + '/api/v1/drive/previews');
+    expect(post?.cache).toBe('no-store');
+    expect(await post?.json()).toEqual({ drives });
+  });
+  it('accepts a normalized line, strips extra fields, and retains stroke boundaries', async () => {
+    const segments = [
+      [
+        { x: 0, y: 0.75 },
+        { x: 1, y: 0.3 },
+      ],
+      [
+        { x: 0.75, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    ];
+    const { client } = clientWith(() => Promise.resolve(json(200, { shapes: [{ segments, other: true }] })));
+    expect(await client.getRoutePreviews({ drives })).toEqual({ ok: true, data: { shapes: [{ segments }] } });
+  });
+  it('reserves two data reads, skips a cancelled waiter and never queues session checks behind reports', async () => {
+    const ready = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    let reads = 0;
+    const { client } = clientWith(async (req) => {
+      if (req.url.endsWith('/session')) return problem(401, 'unauthenticated');
+      reads++;
+      if (reads === 2) ready.resolve(undefined);
+      await gate.promise;
+      return problem(503, 'service_busy');
+    });
+    const ctrl = new AbortController();
+    const active = [client.getActivity(query), client.getSnapshot()];
+    const cancelled = client.getRoutePreviews({ drives }, { signal: ctrl.signal });
+    const waiting = client.getConsumption('7d');
+    await ready.promise;
+    expect((await client.getSession()).ok).toBe(false);
+    expect(reads).toBe(2);
+    ctrl.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    gate.resolve(undefined);
+    await Promise.all([...active, waiting]);
+    expect(reads).toBe(3);
+  });
+});

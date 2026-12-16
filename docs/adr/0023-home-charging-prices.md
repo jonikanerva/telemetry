@@ -16,9 +16,25 @@ proxy, or retries. No vehicle observations or identifiers leave the web server.
 - `/api/v1/price/all` takes no parameters and returns published prices.
 - `/api/v1/price/cheapest` takes only `duration` and `endTime`, once per distinct
   duration of 1 to 1440 minutes. The deadline is the next 07:00 in
-  Europe/Helsinki. A 15-minute reserve affects search time only. Use the service's local window and
-  `averageTotalCentsKwh` for the indicator. Price partial intervals by
-  actual duration. The forecast route is never used.
+  Europe/Helsinki. A 15-minute reserve affects search time only.
+  Use the service's chosen start. The cost, cents/kWh, price band, and
+  cost per 100 km all use the real delivery interval, including only
+  the used fraction of its last tariff. Retain the reserved-window
+  comparison as a distinct API field. The forecast route is never used.
+
+The owner chose a local slider on 16 December 2026. Return all reachable
+ten-point targets in one answer, retaining the car limit and fixed
+reference targets. Ask for the 80% default first and then one distinct
+duration at a time alongside the published list. Preserve completed
+answers if the shared budget expires. Do not query during a drag.
+The estimate never changes the car or the automation.
+
+For longer home cost reports, `GET /api/v1/activity` with `prices=true`
+clips the measured grid intervals to each Helsinki day, using their
+elapsed time. The web server reads the journal and charging evidence
+in one read-only transaction and closes it before requesting prices.
+The client combines successive pages and shows partial prices as such.
+Other charging locations and DC sessions never receive a home tariff.
 
 Use the web profile's [reqwest client](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html)
 with the existing rustls provider and embedded Mozilla roots. Limit work to

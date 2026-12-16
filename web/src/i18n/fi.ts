@@ -1,6 +1,5 @@
-// All Finnish text of the user interface. Components take their text from
-// this object and contain no literal user-visible strings. A text with a
-// value is a function of that value.
+// Finnish session, measurement, format and API terminology. The dashboard
+// owns its navigation vocabulary and view-specific copy.
 import { batteryHistory, technical } from './insights.js';
 
 export const fi = {

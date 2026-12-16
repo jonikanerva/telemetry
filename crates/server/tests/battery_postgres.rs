@@ -2791,7 +2791,10 @@ async fn drive_detail_confirms_the_gear_pair_and_reads_only_its_observations() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn route_reads_only_location_within_the_confirmed_drive() {
-    use telemetry_web_server::calendar::{drive::DriveQuery, postgres::read_route};
+    use telemetry_web_server::calendar::{
+        drive::DriveQuery,
+        postgres::{read_previews, read_route},
+    };
     let start = "2026-11-24T11:00:00.123456Z";
     let end = "2026-11-24T11:20:00Z";
     let fix = |field, t, lat| Signal {
@@ -2805,6 +2808,7 @@ async fn route_reads_only_location_within_the_confirmed_drive() {
             row(10, end, 9, 2.0),
             fix(21, "2026-11-24T11:00:00.123455Z", 10.0),
             fix(21, start, 11.0),
+            fix(21, "2026-11-24T11:00:07Z", 11.01),
             fix(111, start, 12.0),
             fix(112, start, 13.0),
             row(21, "2026-11-24T11:05:00Z", 10, 0.0),
@@ -2820,13 +2824,30 @@ async fn route_reads_only_location_within_the_confirmed_drive() {
             end: end.parse().unwrap(),
         };
         let result = read_route(&mut conn, &q, at(NOW)).await.unwrap();
-        assert_eq!(result.samples.len(), 4);
+        assert_eq!(result.samples.len(), 5);
         assert_eq!(result.samples[0].at, q.start);
         assert!(result.samples[0].position.is_some());
-        assert!(result.samples[1].position.is_none());
+        assert!(result.samples[1].position.is_some());
         assert!(result.samples[2].position.is_none());
-        assert_eq!(result.samples[3].at, q.end);
+        assert!(result.samples[3].position.is_none());
+        assert_eq!(result.samples[4].at, q.end);
         assert!(!result.truncated);
+        let wrong = DriveQuery {
+            start: "2026-11-24T11:00:00Z".parse().unwrap(),
+            end: q.end,
+        };
+        let pair = [
+            DriveQuery {
+                start: q.start,
+                end: q.end,
+            },
+            wrong,
+        ];
+        let shapes = read_previews(&mut conn, &pair, at(NOW)).await.unwrap();
+        assert_eq!(shapes.len(), 2);
+        assert_eq!(shapes[0].segments[0].len(), 2);
+        assert!(shapes[1].segments.is_empty());
+        assert!(read_previews(&mut conn, &[], at(NOW)).await.is_err());
         q.start = "2026-11-24T11:00:00Z".parse().unwrap();
         assert_eq!(
             read_route(&mut conn, &q, at(NOW))
@@ -2942,6 +2963,39 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
             assert_eq!(ac.grid.subtotal(), Some(10.0));
             assert_eq!(ac.grid.efficiency_percent, Some(80.0));
         }
+        let activity = telemetry_web_server::calendar::postgres::read_activity(
+            &mut conn,
+            journal_range("2026-11-27", 7),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            activity
+                .calendar
+                .signals
+                .activity
+                .place(at(start), true, &[]),
+            Some(telemetry_web_domain::calendar::activity::Place::Home)
+        );
+        assert_eq!(
+            activity.charges.unwrap().history.sessions[0]
+                .grid
+                .subtotal(),
+            Some(10.0)
+        );
+        let unpriced = telemetry_web_server::calendar::postgres::read_activity(
+            &mut conn,
+            journal_range("2026-11-27", 7),
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(unpriced.charges.is_none());
+        assert_eq!(
+            activity.calendar.journal.items,
+            unpriced.calendar.journal.items
+        );
         let result = charging::read(&mut conn, &journal_range("2026-11-27", 7))
             .await
             .unwrap();

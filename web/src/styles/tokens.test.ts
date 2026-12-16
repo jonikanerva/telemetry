@@ -20,10 +20,10 @@ function declarations(block: string): Scheme {
 }
 
 function schemes(): { light: Scheme; dark: Scheme } {
-  const darkStart = tokensCss.indexOf('@media (prefers-color-scheme: dark)');
-  expect(darkStart).toBeGreaterThan(0);
-  const light = declarations(tokensCss.slice(0, darkStart));
-  const dark = new Map([...light, ...declarations(tokensCss.slice(darkStart))]);
+  expect(tokensCss).toContain('color-scheme: dark');
+  expect(tokensCss).not.toContain('prefers-color-scheme');
+  const light = declarations(tokensCss);
+  const dark = declarations(tokensCss);
   return { light, dark };
 }
 

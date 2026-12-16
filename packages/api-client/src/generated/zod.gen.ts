@@ -122,6 +122,15 @@ export const zConsumptionUnit = z.enum(['Wh/km']);
  */
 export const zCountUnit = z.enum(['records', 'messages']);
 
+export const zDailyCharge = z.object({
+    euros: z.number(),
+    grid_kwh: z.number(),
+    incomplete: z.boolean(),
+    matched_gain_kwh: z.number(),
+    matched_grid_kwh: z.number(),
+    priced_kwh: z.number()
+});
+
 /**
  * Miles.
  */
@@ -191,6 +200,20 @@ export const zHealth = z.object({
  * 0 to 6 fractional digits.
  */
 export const zInstant = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/);
+
+export const zAllocation = z.union([
+    z.object({
+        kind: z.enum(['drive']),
+        start: zInstant
+    }),
+    z.object({
+        kind: z.enum(['parked']),
+        start: zInstant
+    }),
+    z.object({
+        kind: z.enum(['unknown'])
+    })
+]);
 
 export const zCalendarDay = z.object({
     date: z.iso.date(),
@@ -394,6 +417,21 @@ export const zDriveSignals = z.object({
     speed_kmh: z.array(zDrivePoint)
 });
 
+export const zEnergyUse = z.object({
+    allocation: zAllocation,
+    from: zInstant,
+    kwh: z.number()
+});
+
+export const zActivityDay = z.object({
+    date: z.iso.date(),
+    from: zInstant,
+    home: zDailyCharge.nullable(),
+    incomplete: z.boolean(),
+    to: zInstant,
+    usage: z.array(zEnergyUse)
+});
+
 export const zEventReading = z.object({
     at: zInstant,
     value: z.number()
@@ -526,6 +564,34 @@ export const zChargeDetail = z.object({
     soc_percent: z.array(zChargePoint)
 });
 
+export const zKnownPlace = z.enum([
+    'home',
+    'work',
+    'favorite'
+]);
+
+export const zActivityItem = z.object({
+    defrost_at: zInstant.nullable(),
+    destination: zKnownPlace.nullable(),
+    event: zCalendarEvent,
+    heater_at: zInstant.nullable(),
+    hvac_at: zInstant.nullable(),
+    mean_outside_c: z.number().nullable(),
+    origin: zKnownPlace.nullable(),
+    precondition_at: zInstant.nullable(),
+    sentry_at: zInstant.nullable()
+});
+
+export const zActivityPage = z.object({
+    days: z.array(zActivityDay),
+    earlier: z.boolean(),
+    gaps: zGaps,
+    generated_at: zInstant,
+    items: z.array(zActivityItem),
+    truncated: z.boolean(),
+    usable_kwh: z.number().nullable()
+});
+
 /**
  * The last charge session: a group of charging intervals. The next
  * interval joins the group when the pause between the two is at most 1
@@ -607,6 +673,10 @@ export const zPoint = z.object({
 export const zPosition = z.object({
     latitude: z.number().gte(-90).lte(90),
     longitude: z.number().gte(-180).lte(180)
+});
+
+export const zPreviewSelection = z.object({
+    drives: z.array(zDriveQuery).min(1).max(8)
 });
 
 export const zPriceBand = z.enum([
@@ -753,6 +823,11 @@ export const zConsumptionRange = z.object({
     to: zInstant
 });
 
+export const zRelativePoint = z.object({
+    x: z.number().gte(0).lte(1),
+    y: z.number().gte(0).lte(1)
+});
+
 /**
  * The starts of the ingest process in the range. A start states only
  * that the process started there, not that data was lost.
@@ -771,6 +846,14 @@ export const zDriveRoute = z.object({
     gaps: zGaps,
     samples: z.array(zRouteSample),
     truncated: z.boolean()
+});
+
+export const zRouteShape = z.object({
+    segments: z.array(z.array(zRelativePoint))
+});
+
+export const zRoutePreviews = z.object({
+    shapes: z.array(zRouteShape)
 });
 
 /**
@@ -1166,6 +1249,21 @@ export const zVehicleSnapshot = z.object({
     vehicle: zVehicle
 });
 
+export const zGetActivityQuery = z.object({
+    end: z.iso.date(),
+    days: z.enum([
+        '1',
+        '7',
+        '30'
+    ]),
+    prices: z.boolean()
+});
+
+/**
+ * Event summaries and daily energy without position samples.
+ */
+export const zGetActivityResponse = zActivityPage;
+
 export const zGetBatteryQuery = z.object({
     range: zRangeKey
 });
@@ -1261,6 +1359,13 @@ export const zCompareDrivesBody = zComparisonQuery;
  * Selected drives, eligibility and distance-weighted consumption.
  */
 export const zCompareDrivesResponse = zDriveComparison;
+
+export const zGetRoutePreviewsBody = zPreviewSelection;
+
+/**
+ * Relative shapes in request order.
+ */
+export const zGetRoutePreviewsResponse = zRoutePreviews;
 
 export const zGetDriveRouteBody = zDriveQuery;
 

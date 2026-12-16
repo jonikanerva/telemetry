@@ -50,3 +50,14 @@ test('the agent token cannot log in or read the session', async ({ request, base
   const session = await request.get('/api/v1/session', { headers: agentHeaders(AGENT_TOKEN) });
   expect(session.status()).toBe(401);
 });
+
+test('the bearer token never grants the dashboard, preview, or per-drive operations', async ({ request, baseURL }) => {
+  const headers = { ...agentHeaders(AGENT_TOKEN), origin: baseURL ?? '' };
+  const page = await request.get('/api/v1/activity?end=2026-11-27&days=30&prices=false', { headers });
+  expect(page.status()).toBe(401);
+  for (const path of ['/api/v1/drive/previews', '/api/v1/drive', '/api/v1/drive/route']) {
+    const response = await request.post(path, { headers, data: {} });
+    expect(response.status(), path).toBe(401);
+    expect(response.headers()['cache-control']).toBe('no-store');
+  }
+});
