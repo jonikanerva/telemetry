@@ -229,3 +229,47 @@ test('expired QR requests show a fresh start and the old number does not grant a
   await expect(page.locator('.owner-qr')).toBeVisible();
   await signIn(page);
 });
+
+test('unconfirmed sign-out everywhere drops the cached view and retries the same action', async ({ page }) => {
+  await device(page);
+  await recovery(page, 'Owner');
+  await signIn(page);
+  await page.goto('/turvallisuus');
+  const endAll = '**/api/v1/security/sessions';
+  await page.route(endAll, (r) => r.abort('failed'));
+  await page.getByRole('button', { name: 'Kirjaudu ulos kaikilta laitteilta' }).click();
+  await expect(page).toHaveURL(/\/logout$/u);
+  await expect(page.getByRole('alert')).toContainText('Kaikkien laitteiden uloskirjautumista ei voitu vahvistaa');
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(page.getByText('Owner', { exact: true })).toHaveCount(0);
+  expect(await session(page)).toBe(200);
+  await page.unroute(endAll);
+  const retry = page.waitForResponse((r) => r.url().endsWith('/api/v1/security/sessions'));
+  await page.getByRole('button', { name: 'Yritä uloskirjautumista uudelleen' }).click();
+  expect((await retry).status()).toBe(204);
+  await expect(page).toHaveURL(/\/login/u);
+  expect(await session(page)).toBe(401);
+});
+
+test('a lost confirmation never makes the browser promise that every device was signed out', async ({ page }) => {
+  await device(page);
+  await recovery(page, 'Owner');
+  await signIn(page);
+  await page.goto('/turvallisuus');
+  await page.route(
+    '**/api/v1/security/sessions',
+    async (route) => {
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(204);
+      await route.abort('failed');
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Kirjaudu ulos kaikilta laitteilta' }).click();
+  await expect(page).toHaveURL(/\/logout$/u);
+  await expect(page.getByRole('alert')).toContainText('Kaikkien laitteiden uloskirjautumista ei voitu vahvistaa');
+  expect(await session(page)).toBe(401);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Palaa turvallisuusasetuksiin' }).click();
+  await expect(page.getByRole('button', { name: 'Kirjaudu tällä laitteella' })).toBeVisible();
+});

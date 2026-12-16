@@ -122,21 +122,21 @@ impl Ledger {
         let mut guard = self.lock(clock).await?;
         let book = guard.as_mut().ok_or(BROKEN)?;
         let now = clock.now();
+        // A cache hit is only a prefilter. A replacement process may
+        // have loaded this row just before the serving process revoked it.
+        // Confirm every hit against the committed store, even when the
+        // idle deadline does not need another write.
         let Some(old) = book.sessions.active(token, now) else {
             return Ok(None);
         };
-        let deadlines = book.sessions.touch(token, now).ok_or(BROKEN)?;
-        // A page can issue several reads at once. Persist at most once
-        // per UTC minute per session. A restart may shorten the idle
-        // window by under a minute. It can never extend it.
-        if let Some(db) = &self.db
-            && now.wall_at(deadlines.idle).as_second().div_euclid(60)
-                > now.wall_at(old.idle).as_second().div_euclid(60)
-            && let Err(error) = persist_idle(db, token, now.wall_at(deadlines.idle)).await
-        {
-            *guard = None;
-            return Err(error);
+        if let Some(db) = &self.db {
+            let idle = (now.mono + book.sessions.limits().idle).min(old.absolute);
+            if !authorize(db, token, now.wall, now.wall_at(idle)).await? {
+                *guard = None;
+                return Ok(None);
+            }
         }
+        let deadlines = book.sessions.touch(token, now).ok_or(BROKEN)?;
         Ok(Some((deadlines, now)))
     }
 
@@ -241,22 +241,40 @@ async fn save(
     Ok(revision)
 }
 
-async fn persist_idle(db: &DatabaseOptions, token: &SessionToken, idle: Timestamp) -> Result<()> {
+// Keep the read and optional extension in a single database statement.
+// The row lock orders an overlapping revocation. Never resurrect an
+// expired or missing session. Even a failed query denies the request.
+async fn authorize(
+    db: &DatabaseOptions,
+    token: &SessionToken,
+    at: Timestamp,
+    idle: Timestamp,
+) -> Result<bool> {
     timeout(READ_DEADLINE, async {
         let mut conn = connection(db).await?;
         let digest = token.digest();
-        let result = sqlx::query!(
-            "UPDATE owner_session SET idle_until = LEAST(expires_at, $2) WHERE digest = $1",
+        sqlx::query_scalar!(
+            r#"WITH live AS MATERIALIZED (
+                   SELECT digest, idle_until, expires_at
+                   FROM owner_session
+                   WHERE digest = $1 AND idle_until > $2 AND expires_at > $2
+                   FOR UPDATE
+               ), renewed AS (
+                   UPDATE owner_session AS s
+                   SET idle_until = LEAST(live.expires_at, $3::timestamptz)
+                   FROM live
+                   WHERE s.digest = live.digest
+                     AND date_trunc('minute', live.idle_until)
+                          < date_trunc('minute', LEAST(live.expires_at, $3::timestamptz))
+               )
+               SELECT EXISTS(SELECT FROM live) AS "active!""#,
             digest.as_slice(),
+            at.to_sqlx() as _,
             idle.to_sqlx() as _
         )
-        .execute(&mut conn)
+        .fetch_one(&mut conn)
         .await
-        .map_err(|_| UNAVAILABLE)?;
-        if result.rows_affected() != 1 {
-            return Err(UNAVAILABLE);
-        }
-        Ok(())
+        .map_err(|_| UNAVAILABLE)
     })
     .await
     .map_err(|_| UNAVAILABLE)?

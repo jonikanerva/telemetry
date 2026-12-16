@@ -67,7 +67,12 @@ existing privileges. No schema migration runs in the web process.
 
 Keep one web instance, with no deployment overlap. Load up to eight
 session digests and the credential set on startup. A cold start can wake
-Neon once. Public login and pending QR polls use memory. Serialize changes
+Neon once. Public login and pending QR polls use memory. The session
+cache can reject unknown cookies but cannot authorize a request. Check
+every locally recognized cookie against a live PostgreSQL row. This
+costs one connection per authenticated request and prevents a new
+process that read before cutover from accepting a revoked session.
+A database error denies access. Serialize changes
 under the async lock and check the owner revision in the transaction.
 Discard the cache across an uncertain commit. Never share this in-memory
 authorization model across replicas.

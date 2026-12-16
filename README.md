@@ -182,7 +182,9 @@ browser returns to its bookmark. The phone gains no session from approval.
 **First key or loss of all keys.** With operator access to the production
 web service, run `mise run reset-passkey` in the repository. This uses
 Railway SSH and prints a one-use code to your own terminal. Keep it
-private. Open [recovery](https://tesla.calmdonut.com/palautus) within
+private. To select a registered local key for this command only, set
+`TELEMETRY_SSH_IDENTITY` to its path. This leaves your SSH settings
+unchanged and skips the SSH agent for that connection. Open [recovery](https://tesla.calmdonut.com/palautus) within
 15 minutes, enter the code and a label, and create the key. Prove the
 new key by signing with it. Until that succeeds the old keys stay valid.
 Success replaces **all** old keys and ends all sessions. Restarting the

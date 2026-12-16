@@ -9,7 +9,7 @@ import { useRef, useState } from 'react';
 import { api } from 'telemetry-web-api-client';
 
 import { fi } from '../i18n/fi.js';
-import { retryLogout } from './logout.js';
+import { logoutFailureMark, retryLogout } from './logout.js';
 import type { LogoutAttempt } from './logout.js';
 import { LogoutFailureView } from './LogoutFailureView.js';
 
@@ -18,21 +18,25 @@ export function LogoutFailure() {
   const navigate = useNavigate();
   const attempt = useRef<LogoutAttempt>({ running: false });
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(fi.logoutFailedBody);
+  const everywhere = logoutFailureMark.everywhere === true;
+  const [message, setMessage] = useState<string | null>(everywhere ? fi.logoutAllFailedBody : fi.logoutFailedBody);
 
   return (
-    <LogoutFailureView
-      pending={pending}
-      message={message}
-      onRetry={() => {
-        void retryLogout(attempt.current, {
-          logout: async () => api.logout(),
-          queryClient,
-          navigate: async (target) => navigate(target),
-          setPending,
-          setMessage,
-        });
-      }}
-    />
+    <>
+      <LogoutFailureView
+        pending={pending}
+        message={message}
+        onRetry={() => {
+          void retryLogout(attempt.current, {
+            logout: async () => (everywhere ? api.logoutEverywhere() : api.logout()),
+            queryClient,
+            navigate: async (target) => navigate(target),
+            setPending,
+            setMessage,
+          });
+        }}
+      />
+      {everywhere ? <a href="/turvallisuus">Palaa turvallisuusasetuksiin</a> : null}
+    </>
   );
 }

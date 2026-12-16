@@ -50,7 +50,7 @@ run = "cargo run --locked --quiet -p ingest --example setup_passkeys"
 
 [tasks.reset-passkey]
 description = "Issue a 15-minute owner recovery code via the production web service"
-run = "railway ssh --project 769d9bca-f98e-49a6-a504-d13129362170 --service telemetry-web --environment production -- /usr/local/bin/telemetry-web-server reset-passkey"
+run = "sh scripts/reset-passkey.sh"
 
 [tasks.format]
 description = "Format the Rust code and the TypeScript packages with their config files"
@@ -178,6 +178,7 @@ run = [
   "sh scripts/image-check-web-test.sh",
   "sh -n scripts/contract-check.sh",
   "sh -n scripts/bundle-size.sh",
+  "sh -n scripts/reset-passkey.sh",
   "sh -n e2e/tls-cert.sh",
   "! git ls-files | grep -E '(^|/)(\\.env|secrets/|\\.bin/|node_modules/)'",
 ]

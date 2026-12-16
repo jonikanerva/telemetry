@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from 'telemetry-web-api-client';
 import type { Challenge, Manage } from 'telemetry-web-api-client';
 
+import { performLogout } from './logout.js';
 import { LogoutButton } from './LogoutButton.js';
 import { assertPasskey, createPasskey, passkeyMessage } from './passkey.js';
 import './passkeys.css';
@@ -170,6 +172,7 @@ export function Recovery() {
 }
 
 export function Security() {
+  const navigate = useNavigate();
   const client = useQueryClient();
   const keys = useQuery({
     queryKey: ['security'],
@@ -211,13 +214,12 @@ export function Security() {
   async function all() {
     if (busy) return;
     setBusy(true);
-    try {
-      unwrap(await api.logoutEverywhere());
-      signedOut();
-    } catch {
-      setError('Uloskirjautumista ei voitu vahvistaa. Istunnot voivat olla yhä voimassa.');
-      setBusy(false);
-    }
+    await performLogout({
+      logout: async () => api.logoutEverywhere(),
+      queryClient: client,
+      navigate: async (target) => navigate(target),
+      everywhere: true,
+    });
   }
 
   function added() {

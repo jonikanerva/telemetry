@@ -169,12 +169,7 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
         .await
         .unwrap();
     assert!(after.to_jiff() > before.to_jiff());
-    assert_eq!(
-        call(&second, "DELETE", "/api/v1/security/sessions", cookie)
-            .await
-            .status(),
-        StatusCode::NO_CONTENT
-    );
+    verify_overlapping_process(&db, hash.trim(), &second, cookie).await;
     drop(second);
     let third = web(&db, None).await;
     assert_eq!(
@@ -201,4 +196,40 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
         DO $$ BEGIN EXECUTE format('REVOKE ALL ON DATABASE %I FROM {name}',current_database()); END $$;
         DROP ROLE {name}; COMMIT")).await;
     cleanup(&mut owner, &prefix).await;
+}
+
+async fn verify_overlapping_process(
+    db: &DatabaseOptions,
+    hash: &str,
+    serving: &Router,
+    cookie: &str,
+) {
+    // Railway can start the next process before it switches traffic.
+    // This process saw the live session during its startup read.
+    let overlapping = web(db, Some(hash)).await;
+    assert_eq!(
+        call(&overlapping, "GET", "/api/v1/session", cookie)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(serving, "DELETE", "/api/v1/security/sessions", cookie)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&overlapping, "GET", "/api/v1/session", cookie)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&overlapping, "GET", "/api/v1/security", cookie)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    drop(overlapping);
 }

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH live AS MATERIALIZED (\n                   SELECT digest, idle_until, expires_at\n                   FROM owner_session\n                   WHERE digest = $1 AND idle_until > $2 AND expires_at > $2\n                   FOR UPDATE\n               ), renewed AS (\n                   UPDATE owner_session AS s\n                   SET idle_until = LEAST(live.expires_at, $3::timestamptz)\n                   FROM live\n                   WHERE s.digest = live.digest\n                     AND date_trunc('minute', live.idle_until)\n                          < date_trunc('minute', LEAST(live.expires_at, $3::timestamptz))\n               )\n               SELECT EXISTS(SELECT FROM live) AS \"active!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e80910a682f5cb81fb2813e4ac488a621ae3d3abdd76822e90ad9313bb098ce3"
+}
