@@ -200,15 +200,24 @@ for (const phone of [false, true]) {
       }
       const route = page.getByRole('region', { name: 'Ajoreitti' });
       await expect(route).toContainText('17 GPS-pistettä');
+      // The local line appears first. Once the basemap is ready, both
+      // paths use its projection instead of the initial local fit.
+      await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+      await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
       const slider = page.locator('.plots').getByRole('slider');
       await slider.press('Home');
       await expect(route.locator('.route-marker')).toBeVisible();
       const path = route.locator('.route-full');
       expect((await path.getAttribute('d'))?.match(/M/g)).toHaveLength(2);
       await slider.press('End');
-      await expect(route.locator('.route-past')).toHaveAttribute('d', (await path.getAttribute('d')) ?? '');
-      await expect(route.getByText('Ladataan taustakarttaa…')).toHaveCount(0);
-      await expect(route.locator('.maplibregl-canvas')).toBeVisible();
+      await expect
+        .poll(() =>
+          route.evaluate((node) => {
+            const full = node.querySelector('.route-full')?.getAttribute('d');
+            return Boolean(full) && node.querySelector('.route-past')?.getAttribute('d') === full;
+          }),
+        )
+        .toBe(true);
       const start = route.locator('.route-first circle');
       const box = await start.boundingBox();
       if (!box) throw new Error('Missing start');
