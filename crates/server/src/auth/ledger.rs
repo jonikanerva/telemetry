@@ -14,7 +14,7 @@ use tokio::time::timeout;
 
 use super::clock::{Clock, Now};
 use super::cookie;
-use super::store::{Deadlines, SessionLimits, SessionStore};
+use super::store::{Created, Deadlines, SessionLimits, SessionStore};
 use super::token::SessionToken;
 use crate::battery::postgres::{DatabaseOptions, READ_DEADLINE};
 use crate::problem::ProblemCode;
@@ -35,11 +35,27 @@ pub(super) struct Key {
     pub passkey: StoredPasskey,
 }
 
+// One operation can start a session, end one, or end all. Never turn
+// a snapshot of the other browsers into a write to their rows.
+#[derive(Clone, Default)]
+enum SessionChange {
+    #[default]
+    None,
+    End([u8; 32]),
+    Start {
+        previous: Option<[u8; 32]>,
+        digest: [u8; 32],
+        deadlines: Deadlines,
+    },
+    EndAll,
+}
+
 #[derive(Clone)]
 pub(super) struct Book {
     pub cookie_key: Option<cookie::Key>,
     pub keys: Vec<Key>,
-    pub sessions: SessionStore,
+    sessions: SessionStore,
+    change: SessionChange,
     // Invalidates all outstanding ceremonies on recovery or revocation.
     pub generation: u64,
     revision: i64,
@@ -51,6 +67,7 @@ impl Book {
             cookie_key: None,
             keys: vec![],
             sessions: SessionStore::new(limits),
+            change: SessionChange::None,
             generation: 0,
             revision: 0,
         }
@@ -60,7 +77,33 @@ impl Book {
         cookie::verified(headers, self.cookie_key.as_ref())
     }
 
+    pub fn session(&self, headers: &HeaderMap, now: Now) -> Option<[u8; 32]> {
+        let presented = self.presented(headers);
+        let token = presented.token()?;
+        self.sessions.active(token, now)?;
+        Some(token.digest())
+    }
+
+    pub fn issue(&mut self, headers: &HeaderMap, now: Now) -> Result<Created> {
+        let presented = self.presented(headers);
+        let previous = presented.token();
+        if let Some(token) = previous {
+            self.sessions.remove(token);
+        }
+        let created = self
+            .sessions
+            .create(now)
+            .map_err(|_| ProblemCode::InternalError)?;
+        self.change = SessionChange::Start {
+            previous: previous.map(SessionToken::digest),
+            digest: created.token.digest(),
+            deadlines: created.deadlines,
+        };
+        Ok(created)
+    }
+
     pub fn invalidate(&mut self) {
+        self.change = SessionChange::EndAll;
         self.sessions.clear();
         self.generation = self.generation.wrapping_add(1);
     }
@@ -117,8 +160,9 @@ impl Ledger {
     }
 
     async fn publish(&self, guard: &mut Option<Book>, mut next: Book, now: Now) -> Result<()> {
+        let change = std::mem::take(&mut next.change);
         if let Some(db) = &self.db {
-            next.revision = timeout(READ_DEADLINE, save(db, &next, now, guard))
+            next.revision = timeout(READ_DEADLINE, save(db, &mut next, change, now, guard))
                 .await
                 .map_err(|_| UNAVAILABLE)??;
         }
@@ -167,6 +211,7 @@ impl Ledger {
             // against the committed store for this revision.
             return Ok(false);
         }
+        next.change = SessionChange::End(token.digest());
         self.publish(&mut guard, next, clock.now()).await?;
         Ok(true)
     }
@@ -226,11 +271,25 @@ async fn load(db: &DatabaseOptions, clock: &dyn Clock) -> Result<Book> {
     if keys.len() > MAX_KEYS {
         return Err(BROKEN);
     }
+    let sessions = load_sessions(&mut tx, clock.now()).await?;
+    tx.commit().await.map_err(|_| UNAVAILABLE)?;
+    // A cold load always severs any in-flight requests of an earlier cache.
+    let mut bytes = [0; 8];
+    getrandom::fill(&mut bytes).map_err(|_| ProblemCode::InternalError)?;
+    Ok(Book {
+        cookie_key: Some(cookie::Key::from_bytes(&owner.cookie_key).ok_or(BROKEN)?),
+        keys,
+        sessions,
+        change: SessionChange::None,
+        generation: u64::from_ne_bytes(bytes),
+        revision: owner.revision,
+    })
+}
+
+async fn load_sessions(conn: &mut PgConnection, now: Now) -> Result<SessionStore> {
     let rows = sqlx::query!(r#"SELECT digest, expires_at AS "expires_at: jiff_sqlx::Timestamp",
         idle_until AS "idle_until: jiff_sqlx::Timestamp" FROM owner_session ORDER BY expires_at LIMIT 9"#)
-        .fetch_all(&mut *tx).await.map_err(|_| UNAVAILABLE)?;
-    tx.commit().await.map_err(|_| UNAVAILABLE)?;
-    let now = clock.now();
+        .fetch_all(conn).await.map_err(|_| UNAVAILABLE)?;
     let mut sessions = SessionStore::new(SessionLimits::OWNER);
     for row in rows {
         let until = row.idle_until.to_jiff();
@@ -242,16 +301,7 @@ async fn load(db: &DatabaseOptions, clock: &dyn Clock) -> Result<Book> {
             return Err(BROKEN);
         }
     }
-    // A cold load always severs any in-flight requests of an earlier cache.
-    let mut bytes = [0; 8];
-    getrandom::fill(&mut bytes).map_err(|_| ProblemCode::InternalError)?;
-    Ok(Book {
-        cookie_key: Some(cookie::Key::from_bytes(&owner.cookie_key).ok_or(BROKEN)?),
-        keys,
-        sessions,
-        generation: u64::from_ne_bytes(bytes),
-        revision: owner.revision,
-    })
+    Ok(sessions)
 }
 
 fn restore_deadlines(now: Now, absolute: Timestamp, idle: Timestamp) -> Result<Deadlines> {
@@ -267,7 +317,8 @@ fn restore_deadlines(now: Now, absolute: Timestamp, idle: Timestamp) -> Result<D
 
 async fn save(
     db: &DatabaseOptions,
-    next: &Book,
+    next: &mut Book,
+    change: SessionChange,
     now: Now,
     cache: &mut Option<Book>,
 ) -> Result<i64> {
@@ -280,28 +331,85 @@ async fn save(
         *cache = None;
         return Err(UNAVAILABLE);
     };
-    // At most eight digests. Replace them atomically with the key changes.
-    sqlx::query!("DELETE FROM owner_session")
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| UNAVAILABLE)?;
-    for (digest, deadlines) in next.sessions.entries() {
-        if deadlines.idle <= now.mono {
-            continue;
+    // The owner revision serializes membership changes. Idle renewals
+    // are independent, so leave every surviving row exactly as stored.
+    match change {
+        SessionChange::None => {}
+        SessionChange::End(digest) => {
+            sqlx::query!(
+                "DELETE FROM owner_session WHERE digest = $1",
+                digest.as_slice()
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| UNAVAILABLE)?;
         }
-        sqlx::query!(
-            "INSERT INTO owner_session (digest, expires_at, idle_until) VALUES ($1, $2, $3)",
-            digest.as_slice(),
-            now.wall_at(deadlines.absolute).to_sqlx() as _,
-            now.wall_at(deadlines.idle).to_sqlx() as _
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| UNAVAILABLE)?;
+        SessionChange::EndAll => {
+            sqlx::query!("DELETE FROM owner_session")
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        SessionChange::Start {
+            previous,
+            digest,
+            deadlines,
+        } => {
+            insert_session(
+                &mut tx,
+                previous.as_ref().map(<[u8; 32]>::as_slice),
+                &digest,
+                deadlines,
+                now,
+            )
+            .await?;
+            // Let the database decide which rows were live at capacity.
+            next.sessions = load_sessions(&mut tx, now).await?;
+        }
     }
     *cache = None;
     tx.commit().await.map_err(|_| UNAVAILABLE)?;
     Ok(revision)
+}
+
+async fn insert_session(
+    conn: &mut PgConnection,
+    previous: Option<&[u8]>,
+    digest: &[u8; 32],
+    deadlines: Deadlines,
+    now: Now,
+) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM owner_session WHERE digest = $1 OR idle_until <= $2",
+        previous,
+        now.wall.to_sqlx() as _
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|_| UNAVAILABLE)?;
+    // Reserve one slot for the new login. Read the actual stored rows:
+    // another process can have extended a locally expired session.
+    let keep =
+        i64::try_from(SessionLimits::OWNER.max_sessions.saturating_sub(1)).map_err(|_| BROKEN)?;
+    sqlx::query!(
+        "DELETE FROM owner_session WHERE digest IN (
+        SELECT digest FROM owner_session ORDER BY expires_at DESC, digest DESC OFFSET $1
+    )",
+        keep
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|_| UNAVAILABLE)?;
+    sqlx::query!(
+        "INSERT INTO owner_session (digest, expires_at, idle_until) VALUES ($1, $2, $3)",
+        digest.as_slice(),
+        now.wall_at(deadlines.absolute).to_sqlx() as _,
+        now.wall_at(deadlines.idle).to_sqlx() as _
+    )
+    .execute(conn)
+    .await
+    .map_err(|_| UNAVAILABLE)?;
+    Ok(())
 }
 
 // Keep the read and optional extension in a single database statement.

@@ -77,6 +77,10 @@ Check each session against a live database row before granting access,
 even on a cache hit. This costs a connection per authenticated request.
 A database error denies access. Serialize changes
 under the async lock and check the owner revision in the transaction.
+An individual sign-out deletes only the matching digest. A login replaces
+its previous session, removes expired sessions, and evicts the oldest
+remaining login only at capacity. Only an explicit global revocation
+clears the set. Never write other session deadlines from the local cache.
 Discard the cache across an uncertain commit. Never share this in-memory
 authorization model across replicas.
 

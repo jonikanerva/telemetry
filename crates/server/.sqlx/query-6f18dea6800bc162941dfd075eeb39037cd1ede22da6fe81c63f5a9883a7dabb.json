@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM owner_session WHERE digest IN (\n        SELECT digest FROM owner_session ORDER BY expires_at DESC, digest DESC OFFSET $1\n    )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f18dea6800bc162941dfd075eeb39037cd1ede22da6fe81c63f5a9883a7dabb"
+}

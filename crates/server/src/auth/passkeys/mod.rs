@@ -304,10 +304,7 @@ enum Outcome {
 }
 
 fn session(book: &Book, headers: &HeaderMap, now: Now) -> Result<[u8; 32]> {
-    let presented = book.presented(headers);
-    let token = presented.token().ok_or(DENIED)?;
-    book.sessions.active(token, now).ok_or(DENIED)?;
-    Ok(token.digest())
+    book.session(headers, now).ok_or(DENIED)
 }
 
 fn encode(value: &impl Serialize) -> Result<String> {

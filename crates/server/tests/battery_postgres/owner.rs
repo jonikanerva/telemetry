@@ -118,6 +118,8 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
     hash_password(&mut PASSWORD.as_bytes(), &mut hash).unwrap();
     let hash = String::from_utf8(hash).unwrap();
     verify_login_after_preload(&db, hash.trim(), &mut owner, &name).await;
+    verify_independent_deadlines(&db, hash.trim(), &mut owner).await;
+    verify_session_limit(&db, hash.trim(), &mut owner).await;
     let first = web(&db, Some(hash.trim())).await;
     let sign_in = call(&first, "POST", "/api/v1/session", "").await;
     assert_eq!(sign_in.status(), StatusCode::OK);
@@ -317,6 +319,138 @@ async fn verify_login_after_preload(
     }
     assert_eq!(
         call(&restarted, "DELETE", "/api/v1/session", other)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+}
+
+async fn login_cookie(app: &Router, presented: &str) -> String {
+    let reply = call(app, "POST", "/api/v1/session", presented).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    reply.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+async fn stored_times(
+    owner: &mut PgConnection,
+    digest: &[u8],
+) -> (jiff::Timestamp, jiff::Timestamp) {
+    let (absolute, idle): (jiff_sqlx::Timestamp, jiff_sqlx::Timestamp) =
+        sqlx::query_as("SELECT expires_at, idle_until FROM owner_session WHERE digest = $1")
+            .bind(digest)
+            .fetch_one(owner)
+            .await
+            .unwrap();
+    (absolute.to_jiff(), idle.to_jiff())
+}
+
+async fn verify_independent_deadlines(db: &DatabaseOptions, hash: &str, owner: &mut PgConnection) {
+    let initial = web(db, Some(hash)).await;
+    let a = login_cookie(&initial, "").await;
+    let digest: Vec<u8> = sqlx::query_scalar("SELECT digest FROM owner_session")
+        .fetch_one(&mut *owner)
+        .await
+        .unwrap();
+    let b = login_cookie(&initial, "").await;
+    drop(initial);
+    sqlx::query(
+        "UPDATE owner_session SET idle_until=idle_until - interval '20 days' WHERE digest=$1",
+    )
+    .bind(&digest)
+    .execute(&mut *owner)
+    .await
+    .unwrap();
+    let before = stored_times(owner, &digest).await;
+    let serving = web(db, Some(hash)).await;
+    let replacement = web(db, Some(hash)).await;
+    assert_eq!(
+        call(&serving, "GET", "/api/v1/session", &a).await.status(),
+        StatusCode::OK
+    );
+    let renewed = stored_times(owner, &digest).await;
+    assert_eq!(renewed.0, before.0);
+    assert!(renewed.1.duration_since(before.1).as_secs() >= 19 * 86_400);
+    assert_eq!(
+        call(&replacement, "DELETE", "/api/v1/session", &b)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(stored_times(owner, &digest).await, renewed);
+    // New login and cookie rotation must leave every surviving row alone too.
+    let third = login_cookie(&replacement, "").await;
+    let rotated = login_cookie(&replacement, &third).await;
+    assert_eq!(stored_times(owner, &digest).await, renewed);
+    let fresh = web(db, Some(hash)).await;
+    for ended in [&b, &third] {
+        assert_eq!(
+            call(&fresh, "GET", "/api/v1/session", ended).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        call(&fresh, "GET", "/api/v1/session", &a).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&fresh, "DELETE", "/api/v1/security/sessions", &rotated)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+}
+
+async fn verify_session_limit(db: &DatabaseOptions, hash: &str, owner: &mut PgConnection) {
+    // At capacity an expired row goes first. A replacement login must
+    // reuse its own slot. Only the next distinct device evicts a live row.
+    execute(
+        owner,
+        "INSERT INTO owner_session(digest,expires_at,idle_until)
+        SELECT decode(lpad(to_hex(i),64,'0'),'hex'),
+            now() + i * interval '1 day',
+            now() + CASE WHEN i = 2 THEN interval '-1 day' ELSE interval '1 hour' END
+        FROM generate_series(1,8) AS i",
+    )
+    .await;
+    let app = web(db, Some(hash)).await;
+    let first = login_cookie(&app, "").await;
+    let rotated = login_cookie(&app, &first).await;
+    let survivors = |bytes: &[Vec<u8>]| {
+        (1..=8_u8)
+            .filter(|i| {
+                bytes
+                    .iter()
+                    .any(|digest| digest[..31].iter().all(|b| *b == 0) && digest.last() == Some(i))
+            })
+            .collect::<Vec<_>>()
+    };
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar("SELECT digest FROM owner_session")
+        .fetch_all(&mut *owner)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(survivors(&rows), vec![1, 3, 4, 5, 6, 7, 8]);
+    let second = login_cookie(&app, "").await;
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar("SELECT digest FROM owner_session")
+        .fetch_all(&mut *owner)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(survivors(&rows), vec![3, 4, 5, 6, 7, 8]);
+    assert_eq!(
+        call(&app, "GET", "/api/v1/session", &rotated)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "DELETE", "/api/v1/security/sessions", &second)
             .await
             .status(),
         StatusCode::NO_CONTENT

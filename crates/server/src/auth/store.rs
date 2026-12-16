@@ -205,12 +205,6 @@ impl SessionStore {
         (now.mono < deadlines.idle).then_some(deadlines)
     }
 
-    pub(super) fn entries(&self) -> impl Iterator<Item = (&[u8; 32], Deadlines)> {
-        self.entries
-            .iter()
-            .map(|entry| (&entry.digest, entry.deadlines))
-    }
-
     pub(super) fn restore(&mut self, digest: [u8; 32], deadlines: Deadlines) -> bool {
         if self.len() >= self.limits.max_sessions || deadlines.idle > deadlines.absolute {
             return false;

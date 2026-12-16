@@ -507,13 +507,7 @@ struct Issued {
 }
 
 fn issue(book: &mut Book, headers: &HeaderMap, now: Now) -> ledger::Result<Issued> {
-    if let Some(token) = book.presented(headers).token() {
-        book.sessions.remove(token);
-    }
-    let created = book
-        .sessions
-        .create(now)
-        .map_err(|_| ProblemCode::InternalError)?;
+    let created = book.issue(headers, now)?;
     let seconds = created.deadlines.max_age_seconds(now.mono);
     let header = match &book.cookie_key {
         Some(key) => key.set(&created.token, seconds),
