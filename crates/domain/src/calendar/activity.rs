@@ -269,21 +269,65 @@ impl Evidence {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct Energy {
-    /// At most one consecutive pair can enter each day from an earlier day.
-    /// Keep it separate so a short selection never borrows a long interval.
-    pub overnight: Option<(Timestamp, Usage)>,
-    pub within: Usage,
-    pub measured: bool,
+    /// Measured sums only. No contributions is distinct from a measured zero.
+    pub contributions: Vec<Contribution>,
     pub incomplete: bool,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Usage {
-    pub driving: f64,
-    pub parked: f64,
-    pub remainder: f64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assignment {
+    Driving(Timestamp),
+    Parked(Timestamp),
+    Unassigned,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Contribution {
+    pub from: Timestamp,
+    pub assignment: Assignment,
+    pub kwh: f64,
+}
+
+impl Energy {
+    // At most one pair crosses into a day. Keep it separate so a short
+    // selection can drop it without losing later use from the same stay.
+    fn add(&mut self, midnight: Timestamp, from: Timestamp, assignment: Assignment, kwh: f64) {
+        if let Some(last) = self.contributions.last_mut()
+            && last.assignment == assignment
+            && last.from >= midnight
+        {
+            last.kwh += kwh;
+        } else {
+            self.contributions.push(Contribution {
+                from,
+                assignment,
+                kwh,
+            });
+        }
+    }
+}
+
+fn assign(event: Option<&Entry>, from: Timestamp) -> Assignment {
+    let Some(event) = event.filter(|e| !e.data_loss) else {
+        return Assignment::Unassigned;
+    };
+    match event.kind {
+        Kind::Drive
+            if matches!(event.end, SessionEnd::Ended(_))
+                && from >= lookback_start(event.start)
+                && event.values.energy_change_kwh.is_some()
+                && event
+                    .values
+                    .distance_km
+                    .is_some_and(|km| km >= MIN_DISTANCE_KM) =>
+        {
+            Assignment::Driving(event.start)
+        }
+        Kind::Parked if from >= event.start => Assignment::Parked(event.start),
+        _ => Assignment::Unassigned,
+    }
 }
 
 /// Allocate a consecutive reading pair exactly once, to the day of its
@@ -351,32 +395,7 @@ pub fn energy(
                 continue;
             }
         }
-        let usage = if from < days[index].from {
-            &mut day.overnight.insert((from, Usage::default())).1
-        } else {
-            day.measured = true;
-            &mut day.within
-        };
-        let Some(event) = event else {
-            usage.remainder += delta;
-            continue;
-        };
-        match event.kind {
-            Kind::Drive
-                if !event.data_loss
-                    && matches!(event.end, SessionEnd::Ended(_))
-                    && from >= lookback_start(event.start)
-                    && event.values.energy_change_kwh.is_some()
-                    && event
-                        .values
-                        .distance_km
-                        .is_some_and(|km| km >= MIN_DISTANCE_KM) =>
-            {
-                usage.driving += delta;
-            }
-            Kind::Parked if !event.data_loss && from >= event.start => usage.parked += delta,
-            _ => usage.remainder += delta,
-        }
+        day.add(days[index].from, from, assign(event, from), delta);
     }
     totals
 }
@@ -546,8 +565,10 @@ mod tests {
         };
         let result = energy(&period.days, &items, &report, &Evidence::default(), &[]);
         assert!(result[0].incomplete);
-        assert!(result[0].within.remainder.abs() < 0.0001);
-        assert!((result[0].within.parked - 1.0).abs() < 0.0001);
+        let parts = &result[0].contributions;
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].assignment, Assignment::Parked(at(60)));
+        assert!((parts[0].kwh - 1.0).abs() < 0.0001);
     }
 
     #[test]
@@ -579,13 +600,37 @@ mod tests {
             ..Evidence::default()
         };
         let result = energy(&period.days, &journal, &report, &evidence, &[gap(at(83))]);
-        let d = result[0];
-        assert!(d.incomplete && d.measured);
-        let (from, previous) = d.overnight.unwrap();
-        assert_eq!(from, at(-500));
-        assert!((previous.remainder - 2.0).abs() < 0.0001);
-        assert!((d.within.driving - 2.0).abs() < 0.0001);
-        assert!((d.within.parked - 1.5).abs() < 0.0001);
-        assert!((d.within.remainder - 0.5).abs() < 0.0001);
+        let d = &result[0];
+        assert!(d.incomplete);
+        let amounts = &d.contributions;
+        assert_eq!(amounts.len(), 5);
+        for (index, (start, assignment, used)) in [
+            (-500, Assignment::Unassigned, 2.0),
+            (0, Assignment::Driving(at(0)), 2.0),
+            (10, Assignment::Parked(at(10)), 1.0),
+            (60, Assignment::Parked(at(60)), 0.5),
+            (90, Assignment::Unassigned, 0.5),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let row = &amounts[index];
+            assert_eq!(row.from, at(start));
+            assert_eq!(row.assignment, assignment);
+            assert!((row.kwh - used).abs() < 0.0001);
+        }
+    }
+    #[test]
+    fn one_stay_can_contribute_after_midnight_without_importing_the_previous_day() {
+        let period = today();
+        let at = |n| period.from + SignedDuration::from_mins(n);
+        let mut totals = Energy::default();
+        let stay = Assignment::Parked(at(-70));
+        for (t, n) in [(-45, 2.0), (1, 0.0), (4, 0.25), (6, -0.25)] {
+            totals.add(period.from, at(t), stay, n);
+        }
+        assert_eq!(totals.contributions.len(), 2);
+        assert!(totals.contributions[1].kwh.abs() < 0.0001);
+        assert_eq!(totals.contributions[1].from, at(1));
     }
 }

@@ -837,3 +837,21 @@
     transition: none;
   }
 }
+
+.cost-use {
+  position: relative;
+}
+.cost-use em {
+  font-size: 12px;
+  line-height: 1;
+  top: 100%;
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  .cost-range:has(.cost-use em) {
+    padding-bottom: 18px;
+  }
+  .cost-use em {
+    font-size: 11px;
+  }
+}

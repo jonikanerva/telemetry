@@ -6,18 +6,14 @@ export type ClientOptions = {
 
 export type ActivityDay = {
     date: string;
-    driving_kwh: number;
     from: Instant;
     home: DailyCharge | null;
     incomplete: boolean;
-    /**
-     * Distinguish no same-day measurements from measured zero changes.
-     */
-    measured: boolean;
-    overnight: OvernightUse | null;
-    parked_kwh: number;
     to: Instant;
-    unassigned_kwh: number;
+    /**
+     * One source for the totals and ranked events. Zero is observed.
+     */
+    usage: Array<EnergyUse>;
 };
 
 export type ActivityItem = {
@@ -43,6 +39,16 @@ export type ActivityPage = {
      * Fitted energy per full display-level span. Absent without sufficient evidence.
      */
     usable_kwh: number | null;
+};
+
+export type Allocation = {
+    kind: 'drive';
+    start: Instant;
+} | {
+    kind: 'parked';
+    start: Instant;
+} | {
+    kind: 'unknown';
 };
 
 /**
@@ -975,6 +981,15 @@ export type EnergyEvent = {
  */
 export type EnergyUnit = 'kWh';
 
+export type EnergyUse = {
+    allocation: Allocation;
+    /**
+     * First contributing observation. Include only if it lies in range.
+     */
+    from: Instant;
+    kwh: number;
+};
+
 export type EventPortion = {
     from: Instant;
     /**
@@ -1251,13 +1266,6 @@ export type NextCharge = {
  * Why a stored value is not shown.
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
-
-export type OvernightUse = {
-    driving_kwh: number;
-    from: Instant;
-    parked_kwh: number;
-    unassigned_kwh: number;
-};
 
 export type ParkingObservation = {
     /**

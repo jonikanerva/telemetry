@@ -107,11 +107,32 @@ pub struct DailyCharge {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct OvernightUse {
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Allocation {
+    Drive { start: Instant },
+    Parked { start: Instant },
+    Unknown,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EnergyUse {
+    /// First contributing observation. Include only if it lies in range.
     pub from: Instant,
-    pub driving_kwh: f64,
-    pub parked_kwh: f64,
-    pub unassigned_kwh: f64,
+    pub allocation: Allocation,
+    pub kwh: f64,
+}
+
+fn use_part(part: activity::Contribution) -> Result<EnergyUse, MapError> {
+    let allocation = match part.assignment {
+        activity::Assignment::Driving(t) => Allocation::Drive { start: instant(t)? },
+        activity::Assignment::Parked(t) => Allocation::Parked { start: instant(t)? },
+        activity::Assignment::Unassigned => Allocation::Unknown,
+    };
+    Ok(EnergyUse {
+        from: instant(part.from)?,
+        allocation,
+        kwh: part.kwh.is_finite().then_some(part.kwh).ok_or(MapError)?,
+    })
 }
 
 #[derive(Serialize, ToSchema)]
@@ -120,15 +141,9 @@ pub struct ActivityDay {
     pub date: String,
     pub from: Instant,
     pub to: Instant,
-    /// Additional pair ending today. Include only if its start is in range.
-    #[schema(required = true)]
-    pub overnight: Option<OvernightUse>,
-    /// Distinguish no same-day measurements from measured zero changes.
-    pub measured: bool,
+    /// One source for the totals and ranked events. Zero is observed.
+    pub usage: Vec<EnergyUse>,
     pub incomplete: bool,
-    pub driving_kwh: f64,
-    pub parked_kwh: f64,
-    pub unassigned_kwh: f64,
     #[schema(required = true)]
     pub home: Option<DailyCharge>,
 }
@@ -230,10 +245,14 @@ fn clipped(i: &GridInterval, day: &Day) -> Option<GridInterval> {
 }
 
 fn home(day: &Day, rows: &Rows, prices: Option<&Historical>) -> DailyCharge {
-    let mut charge = DailyCharge::default();
+    let mut charge = DailyCharge {
+        incomplete: rows.calendar.journal.truncated,
+        ..DailyCharge::default()
+    };
     let Some(data) = &rows.charges else {
         return charge;
     };
+    charge.incomplete |= data.history.truncated;
     for s in &data.history.sessions {
         if s.place != ChargePlace::Home || s.mode != Mode::Ac || s.event.start >= day.to {
             continue;
@@ -312,47 +331,33 @@ fn view(
         .zip(energy)
         .map(|(day, e)| {
             let home = include_cost.then(|| home(day, rows, prices));
-            if ![e.within.driving, e.within.parked, e.within.remainder]
+            if home.as_ref().is_some_and(|h| {
+                ![
+                    h.grid_kwh,
+                    h.priced_kwh,
+                    h.euros,
+                    h.matched_gain_kwh,
+                    h.matched_grid_kwh,
+                ]
                 .iter()
                 .all(|n| n.is_finite())
-                || home.as_ref().is_some_and(|h| {
-                    ![
-                        h.grid_kwh,
-                        h.priced_kwh,
-                        h.euros,
-                        h.matched_gain_kwh,
-                        h.matched_grid_kwh,
-                    ]
-                    .iter()
-                    .all(|n| n.is_finite())
-                })
-            {
+            }) {
                 return Err(MapError);
             }
             Ok(ActivityDay {
                 date: day.date.to_string(),
                 from: instant(day.from)?,
                 to: instant(day.to)?,
-                overnight: e
-                    .overnight
-                    .map(|(from, u)| {
-                        Ok::<_, MapError>(OvernightUse {
-                            from: instant(from)?,
-                            driving_kwh: u.driving,
-                            parked_kwh: u.parked,
-                            unassigned_kwh: u.remainder,
-                        })
-                    })
-                    .transpose()?,
-                measured: e.measured,
+                usage: e
+                    .contributions
+                    .into_iter()
+                    .map(use_part)
+                    .collect::<Result<_, _>>()?,
                 incomplete: e.incomplete
                     || gaps_seen
                         .items
                         .iter()
                         .any(|g| g.from < day.to && g.to >= day.from),
-                driving_kwh: e.within.driving,
-                parked_kwh: e.within.parked,
-                unassigned_kwh: e.within.remainder,
                 home,
             })
         })

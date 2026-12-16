@@ -1,7 +1,7 @@
 import './parking.css';
 import './power.css';
 import { useQuery } from '@tanstack/react-query';
-import type { CalendarSeries, ChargeDetail } from 'telemetry-web-api-client';
+import type { CalendarSeries, ChargeDetail, Gaps } from 'telemetry-web-api-client';
 import { formatClock, formatDayMonth, formatFixed, formatSigned, formatDate } from '../format/format.js';
 import { Glyph } from './Glyph.js';
 import { useArchive, More } from './Archive.js';
@@ -10,7 +10,6 @@ import { Plot, type Dot } from './Plot.js';
 import { Feedback } from './Shared.js';
 import {
   calendarQuery,
-  chargeQuery,
   useExtras,
   useJournal,
   useRange,
@@ -103,11 +102,17 @@ function Mini({ s, dots }: { readonly s: Stay; readonly dots: readonly Dot[] }) 
 }
 export function Parking() {
   const archive = useArchive('/parkissa');
-  const result = useJournal(archive.end, archive.days);
-  const extra = useExtras(archive.end, archive.days, 'charges', result.data);
+  const result = useJournal(archive.end, archive.days, 'stays');
+  const stays = result.data && !result.loadingMore && !result.failed ? buildStays(result.data, true) : [];
+  const extra = useExtras(
+    archive.end,
+    archive.days,
+    'charges',
+    result.data,
+    stays.flatMap((s) => s.charges),
+  );
   const calendar = useQuery(calendarQuery({ end: archive.end, days: '30' }));
   const open = useOpen();
-  const stays = result.data ? buildStays(result.data, archive.end === archive.today) : [];
   return (
     <section className="parking-page">
       <header className="park-head">
@@ -136,7 +141,7 @@ export function Parking() {
               const site = stayName(s, charges);
               const length = duration(s.start, s.until);
               const series = calendar.data?.signals;
-              const points = liveUse(s, series?.soc_percent, s.points);
+              const points = liveUse(s, series?.soc_percent, s.points, calendar.data?.gaps);
               return (
                 <button
                   type="button"
@@ -166,7 +171,7 @@ export function Parking() {
                     </span>
                   </span>
                   <span className="stop-length">{length}</span>
-                  <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent)} />
+                  <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent, calendar.data?.gaps)} />
                   <ChargeTag stay={s} charges={charges} />
                   <span className="stop-used">
                     <strong>
@@ -299,12 +304,20 @@ export function activities(s: Stay) {
     .filter((m): m is { at: string; label: string } => m.at !== null)
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
-function Climate({ s, series }: { readonly s: Stay; readonly series: CalendarSeries | undefined }) {
+function Climate({
+  s,
+  series,
+  gaps,
+}: {
+  readonly s: Stay;
+  readonly series: CalendarSeries | undefined;
+  readonly gaps: Gaps | undefined;
+}) {
   const events = activities(s),
     until = Date.parse(s.until),
     start = Math.max(until - 1800000, Date.parse(s.start));
   const before = events.filter((e) => Date.parse(e.at) >= start && e.label !== 'Sentry');
-  const delta = seriesChange(series, start, until);
+  const delta = seriesChange(series, start, until, gaps);
   const other = events.filter((e) => !before.includes(e));
   return (
     <>
@@ -361,12 +374,12 @@ function StayInfo({ s }: { readonly s: Stay }) {
   const { rate } = useRange();
   const detailDay = day(s.until);
   const calendar = useQuery(calendarQuery({ end: detailDay, days: '30' }));
-  const charging = useQuery({ ...chargeQuery({ end: detailDay, days: '30' }), enabled: s.charges.length > 0 });
-  const charges = chargeMatches(s, charging.data?.sessions ?? []);
+  const charging = useExtras(detailDay, s.charges.length ? 30 : 0, 'charges', null, s.charges);
+  const charges = chargeMatches(s, charging.data?.charges ?? []);
   const signals = calendar.data?.signals;
-  const dots = parkingDots(s, charges, signals?.soc_percent);
-  const percent = liveUse(s, signals?.soc_percent, s.points);
-  const energy = liveUse(s, signals?.energy_remaining_kwh, s.kwh);
+  const dots = parkingDots(s, charges, signals?.soc_percent, calendar.data?.gaps);
+  const percent = liveUse(s, signals?.soc_percent, s.points, calendar.data?.gaps);
+  const energy = liveUse(s, signals?.energy_remaining_kwh, s.kwh, calendar.data?.gaps);
   const km = reach(energy, rate);
   const start = s.items[0]?.event.values.temperature_start_c?.value,
     end = s.items.at(-1)?.event.values.temperature_end_c?.value;
@@ -376,7 +389,7 @@ function StayInfo({ s }: { readonly s: Stay }) {
   const tracks = [{ title: 'Varaustaso', color: 'var(--accent)', dots }];
   return (
     <>
-      {(s.cut || calendar.data?.gaps.truncated || calendar.data?.journal.truncated || charging.data?.truncated) && (
+      {(s.cut || calendar.data?.gaps.truncated || calendar.data?.journal.truncated || charging.data?.cut) && (
         <Feedback kind="partial" />
       )}
       {calendar.isError && (
@@ -456,7 +469,7 @@ function StayInfo({ s }: { readonly s: Stay }) {
           {charges.map((c) => (
             <Charge key={c.event.start} c={c} until={s.until} />
           ))}
-          <Climate s={s} series={signals?.energy_remaining_kwh} />
+          <Climate s={s} series={signals?.energy_remaining_kwh} gaps={calendar.data?.gaps} />
           <div className="context-stop">
             <span>
               <Glyph name="therm" size={19} /> Ulkona <b>{temperatures}</b>

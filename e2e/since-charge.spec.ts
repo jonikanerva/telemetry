@@ -37,6 +37,15 @@ for (const size of sizes) {
       await expect(page.locator('.use-group.use-drive')).toContainText('16,5');
       await expect(page.locator('.use-group.use-parked')).toContainText('3,3');
       await expect(page.locator('#use-reveal')).toBeHidden();
+      await page.locator('.use-group.use-parked').click();
+      const ranking = page.locator('.use-event');
+      await expect(ranking).toHaveCount(3);
+      await expect(ranking.last()).toContainText('0,75 kWh');
+      await ranking.last().click();
+      await expect(page.locator('.stay-events')).toContainText('Pysäköinti nyt');
+      await page.goBack();
+      await expect(ranking.last()).toBeFocused();
+      await page.locator('.use-group.use-parked').click();
       await accessible(page);
       const expected = await total.locator('small').evaluate((el) => el.parentElement?.firstChild?.textContent);
       await page.getByRole('link', { name: 'Kustannukset' }).click();

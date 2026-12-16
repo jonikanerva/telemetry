@@ -201,6 +201,20 @@ export const zHealth = z.object({
  */
 export const zInstant = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/);
 
+export const zAllocation = z.union([
+    z.object({
+        kind: z.enum(['drive']),
+        start: zInstant
+    }),
+    z.object({
+        kind: z.enum(['parked']),
+        start: zInstant
+    }),
+    z.object({
+        kind: z.enum(['unknown'])
+    })
+]);
+
 export const zCalendarDay = z.object({
     date: z.iso.date(),
     from: zInstant,
@@ -403,6 +417,21 @@ export const zDriveSignals = z.object({
     speed_kmh: z.array(zDrivePoint)
 });
 
+export const zEnergyUse = z.object({
+    allocation: zAllocation,
+    from: zInstant,
+    kwh: z.number()
+});
+
+export const zActivityDay = z.object({
+    date: z.iso.date(),
+    from: zInstant,
+    home: zDailyCharge.nullable(),
+    incomplete: z.boolean(),
+    to: zInstant,
+    usage: z.array(zEnergyUse)
+});
+
 export const zEventReading = z.object({
     at: zInstant,
     value: z.number()
@@ -553,6 +582,16 @@ export const zActivityItem = z.object({
     sentry_at: zInstant.nullable()
 });
 
+export const zActivityPage = z.object({
+    days: z.array(zActivityDay),
+    earlier: z.boolean(),
+    gaps: zGaps,
+    generated_at: zInstant,
+    items: z.array(zActivityItem),
+    truncated: z.boolean(),
+    usable_kwh: z.number().nullable()
+});
+
 /**
  * The last charge session: a group of charging intervals. The next
  * interval joins the group when the pause between the two is at most 1
@@ -605,36 +644,6 @@ export const zNotShownReason = z.enum([
     'location',
     'unexpected_form'
 ]);
-
-export const zOvernightUse = z.object({
-    driving_kwh: z.number(),
-    from: zInstant,
-    parked_kwh: z.number(),
-    unassigned_kwh: z.number()
-});
-
-export const zActivityDay = z.object({
-    date: z.iso.date(),
-    driving_kwh: z.number(),
-    from: zInstant,
-    home: zDailyCharge.nullable(),
-    incomplete: z.boolean(),
-    measured: z.boolean(),
-    overnight: zOvernightUse.nullable(),
-    parked_kwh: z.number(),
-    to: zInstant,
-    unassigned_kwh: z.number()
-});
-
-export const zActivityPage = z.object({
-    days: z.array(zActivityDay),
-    earlier: z.boolean(),
-    gaps: zGaps,
-    generated_at: zInstant,
-    items: z.array(zActivityItem),
-    truncated: z.boolean(),
-    usable_kwh: z.number().nullable()
-});
 
 export const zParkingObservation = z.object({
     change_points: z.number().nullable(),

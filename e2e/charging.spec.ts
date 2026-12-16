@@ -40,6 +40,15 @@ for (const size of sizes) {
       await expect(detail.locator('.plot-label')).toHaveText(['10,9 kW', '7,3 kW']);
       await detail.getByRole('slider').press('Home');
       await expect(detail.getByRole('slider')).toHaveAttribute('aria-valuetext', /10,9 kW/);
+      const probe = detail.getByRole('slider');
+      await probe.scrollIntoViewIfNeeded();
+      const bounds = await probe.boundingBox();
+      if (!bounds) throw new Error('Missing power chart');
+      // At 23:59 the closest start is midnight, but the power does not fall until 00:00.
+      await page.mouse.move(bounds.x + (bounds.width * 14) / 30, bounds.y + bounds.height / 2);
+      await expect(probe.locator('.plot-probe')).toContainText('10,9 kW');
+      await page.mouse.move(bounds.x + (bounds.width * 16) / 30, bounds.y + bounds.height / 2);
+      await expect(probe.locator('.plot-probe')).toContainText('7,3 kW');
       const heating = page.locator('.heating-breakdown');
       await heating.locator('summary').click();
       for (const name of ['Sulatus', 'Ilmastointi', 'Akun lämmitys']) await expect(heating).toContainText(name);
@@ -105,4 +114,30 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
   await home.locator('summary').click();
   await expect(home).toContainText('Kotilatauksen hintaa ei saatu');
   await expect(home).toContainText('0,72 kWh');
+});
+
+test('opening either calendar month resolves one complete stay, on either side of an overnight charge', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'month-edges', '2026-12-05T12:00:00Z');
+  for (const [month, entry] of [
+    ['2026-09', '30.9.'],
+    ['2026-10', '30.9.'],
+    ['2026-10', '31.10.'],
+    ['2026-11', '31.10.'],
+  ] as const) {
+    await page.goto('/parkissa?kuukausi=' + month);
+    const stay = page.locator('.park-row').filter({ hasText: entry + ' 20:00' });
+    await expect(stay).toHaveCount(1);
+    await expect(stay.locator('.stop-used')).toContainText('3 %');
+    await expect(stay.locator('.stop-charged')).toContainText('Lataus');
+    await stay.click();
+    await expect(page.locator('.charge-breakdown')).toHaveCount(1);
+    await expect(page.locator('.stop-number')).toContainText('3 %');
+    await expect(page.locator('.stop-counter').first()).toContainText('2,25 kWh');
+    await expect(page.locator('.drive-heading')).toContainText('20:00 – 1.');
+    await page.goBack();
+    await expect(stay).toBeFocused();
+  }
 });

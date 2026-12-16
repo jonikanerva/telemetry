@@ -11,7 +11,6 @@ import {
   numeric,
   dates,
   duration,
-  energyUsed,
   hasPreheat,
   show,
   time,
@@ -41,21 +40,38 @@ export function usageValues(j: Journal, n: number, since: SinceChargeView | unde
   const rolling = windowSummary(j, n || 30);
   const start = n === 0 ? (since?.charge?.end ?? since?.first?.at) : null;
   const floor = start ? Date.parse(start) : Date.parse(rolling.rows[0]?.from ?? j.latest);
-  const trips = rolling.drives.filter((x) => Date.parse(x.event.start) >= floor);
+  const trips = n
+    ? rolling.drives
+    : j.items.filter(
+        (x) =>
+          x.event.kind === 'drive' &&
+          x.event.end !== null &&
+          since?.drives.some((d) => d.included && d.start === x.event.start),
+      );
   const stays = buildStays(j, true).filter((s) => Date.parse(s.until) > floor);
   const sinceDrives = since?.drives.filter((e) => e.included) ?? [];
-  const drive = n ? (rolling.measured ? rolling.moving : null) : signedChange(since?.drive_kwh ?? null);
-  const parked = n ? (rolling.measured ? rolling.idle : null) : signedChange(since?.parking_kwh ?? null);
+  const drive = n ? rolling.moving : signedChange(since?.drive_kwh ?? null);
+  const parked = n ? rolling.idle : signedChange(since?.parking_kwh ?? null);
   const unknown = n ? rolling.other : signedChange(since?.unassigned_kwh ?? null);
   const total = n ? (rolling.measured ? rolling.total : null) : signedChange(since?.net_kwh ?? null);
   const km = n ? rolling.km : (since?.covered_km ?? null);
   const partial = n
     ? rolling.partial || j.truncated
     : Boolean(
-        since?.truncated || since?.gaps.truncated || since?.gaps.items.length || since?.charge?.state === 'end_unknown',
+        since?.truncated ||
+        since?.gaps.truncated ||
+        since?.gaps.items.length ||
+        since?.charge?.state === 'end_unknown' ||
+        since?.charge?.data_loss ||
+        [...(since?.drives ?? []), ...(since?.parking ?? []), ...(since?.unassigned ?? [])].some(
+          (e) => e.data_loss || e.change_kwh === null,
+        ),
       );
   const all = { drive, parked, unknown };
   const valid =
+    !partial &&
+    drive !== null &&
+    parked !== null &&
     total !== null &&
     total > 0 &&
     Object.values(all).every((v) => v === null || v >= 0) &&
@@ -66,7 +82,28 @@ export function usageValues(j: Journal, n: number, since: SinceChargeView | unde
   };
   const after = j.items.find((i) => i.event.kind === 'charge' && i.event.start === since?.charge?.start)?.event.values
     .soc_end_percent;
-  const distance = parkingEquivalent(km, drive, parked);
+  const distance = partial ? null : parkingEquivalent(km, drive, parked);
+  // Match each rank to the same measured pieces used by the totals.
+  const assigned = rolling.byEvent;
+  function rideAmount(item: ActivityItem) {
+    if (n) return assigned.get(item.event.start) ?? null;
+    const event = sinceDrives.find((x) => x.start === item.event.start);
+    return signedChange(event?.change_kwh ?? null);
+  }
+  function stayAmount(stay: Stay) {
+    const values = n
+      ? stay.items.filter((i) => i.event.kind === 'parked').flatMap((i) => assigned.get(i.event.start) ?? [])
+      : (since?.parking ?? []).flatMap((e) =>
+          e.included &&
+          e.change_kwh !== null &&
+          Date.parse(e.start) >= Math.max(floor, Date.parse(stay.start)) &&
+          Date.parse(e.start) < Date.parse(stay.until)
+            ? [-e.change_kwh]
+            : [],
+        );
+    return values.length ? values.reduce((sum, e) => sum + e, 0) : null;
+  }
+
   return {
     trips,
     stays,
@@ -80,18 +117,12 @@ export function usageValues(j: Journal, n: number, since: SinceChargeView | unde
     after,
     distance,
     count: n ? trips.length : sinceDrives.length,
+    rideAmount,
+    stayAmount,
   };
 }
 
-function Ranked({
-  stats,
-  part,
-  since,
-}: {
-  readonly stats: ReturnType<typeof usageValues>;
-  readonly part: Part;
-  readonly since: SinceChargeView | undefined;
-}) {
+function Ranked({ stats, part }: { readonly stats: ReturnType<typeof usageValues>; readonly part: Part }) {
   const { trips, stays, floor } = stats;
   const open = useOpen();
   const drive = part === 'drive';
@@ -102,21 +133,7 @@ function Ranked({
         tapahtuman jälkeinen muutos voivat kuulua tähän.
       </p>
     );
-  function rideAmount(item: ActivityItem) {
-    if (!since) return energyUsed(item);
-    const event = since.drives.find((x) => x.included && x.start === item.event.start);
-    return signedChange(event?.change_kwh ?? null);
-  }
-  function stayAmount(s: Stay) {
-    if (!since) return Date.parse(s.start) < floor ? null : s.kwh;
-    const events = since.parking.filter(
-      (e) =>
-        e.included &&
-        Date.parse(e.start) >= Math.max(floor, Date.parse(s.start)) &&
-        Date.parse(e.start) < Date.parse(s.until),
-    );
-    return events.length ? -events.reduce((sum, e) => sum + (e.change_kwh ?? 0), 0) : null;
-  }
+  const { rideAmount, stayAmount } = stats;
   const list = (
     drive
       ? trips.map((r, index) => ({
@@ -211,6 +228,7 @@ function Distribution({
           {kwh(v.total)}
           <small>kWh</small>
         </strong>
+        {v.partial && <span className="use-partial">Mitattu osuus</span>}
         {!n && v.after && last && numeric(last) !== null && Date.parse(last.created_at) > Date.parse(v.after.at) && (
           <span className="use-soc">
             <Glyph name="battery" size={22} />
@@ -305,7 +323,7 @@ function Distribution({
         <p className="use-note">Ajosummaan sisältyy aikaa ennen lähtöä.</p>
       )}
       <div id="use-reveal" hidden={!active} className="use-reveal">
-        {active && <Ranked part={active} stats={v} since={since} />}
+        {active && <Ranked part={active} stats={v} />}
       </div>
     </>
   );
@@ -319,7 +337,7 @@ export function Usage() {
     enabled: period === 0,
     queryFn: async ({ signal }) => unwrap(await api.getSinceCharge(today, { signal })),
   });
-  const ledger = useJournal(today, period || 30);
+  const ledger = useJournal(today, period || 30, 'stays');
   const error = ledger.failed || (period === 0 && current.isError);
   const since = period === 0 ? current.data : undefined;
   return (

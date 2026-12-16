@@ -855,3 +855,13 @@
     font-size: 13px;
   }
 }
+
+.use-partial {
+  color: #ffd096;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.use-summary:has(.use-partial) {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}

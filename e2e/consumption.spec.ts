@@ -35,6 +35,11 @@ for (const size of sizes) {
         await choice.click();
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('.ef-bin').first()).toBeVisible();
+        if (name === 'Aika') {
+          await page.locator('.ef-bin').first().press('End');
+          await expect(page.locator('.ef-tip')).toContainText('Keskilämpötila −3,3 °C');
+          await page.keyboard.press('Escape');
+        }
       }
       await page.getByRole('button', { name: '30 pv' }).click();
       await expect(page).toHaveURL(/jakso=30d$/);
@@ -62,4 +67,22 @@ test('a failed source does not become an empty series', async ({ page, baseURL }
   await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
   await expect(page.getByText('Tähän vertailuun ei ole riittävästi mittauksia.')).toBeVisible();
   await expect(page.locator('.ef-bin')).toHaveCount(0);
+});
+
+test('time groups use known trip temperatures only and never substitute zero for missing observations', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/consumption?**', async (r) => {
+    const response = await r.fetch();
+    const body = (await response.json()) as { drives: { mean_outside_temp: number | null }[] };
+    for (const drive of body.drives) drive.mean_outside_temp = null;
+    await r.fulfill({ response, json: body });
+  });
+  await page.goto('/energia/ajokulutus');
+  await page.getByRole('button', { name: 'Aika', exact: true }).click();
+  await page.locator('.ef-bin').first().press('End');
+  await expect(page.locator('.ef-tip')).toContainText('Ei lämpötilatietoa');
+  await expect(page.locator('.ef-tip')).not.toContainText('0 °C');
 });

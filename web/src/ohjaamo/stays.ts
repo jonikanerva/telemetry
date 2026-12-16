@@ -5,7 +5,9 @@ import type {
   CalendarSeries,
   EventReading,
   KnownPlace,
+  Gaps,
 } from 'telemetry-web-api-client';
+import { crosses } from '../inspection/trace.js';
 import { day, energyUsed, place, show } from './data.js';
 import type { Journal } from './data.js';
 import type { Dot } from './Plot.js';
@@ -51,7 +53,7 @@ export function stayName(s: Stay, charges: readonly ChargeDetail[] = []) {
 // evidence gap closes the visible stay. A live tail has no assumed drain.
 export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
   const list: Stay[] = [];
-  const items = journal.items.slice().reverse();
+  const items = (journal.stayItems ?? journal.items).slice().reverse();
   let parts: ActivityItem[] = [];
   let lastArrival: ActivityItem | undefined;
   function finish(next: ActivityItem | undefined, live: boolean) {
@@ -64,7 +66,7 @@ export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
       : (lastEnd ?? (last?.event.state === 'end_unknown' ? last.event.portions.at(-1)?.to : undefined));
     if (!start || !until || Date.parse(start) > Date.parse(until)) return;
     if (!live && Date.parse(until) - Date.parse(start) < 15 * 60000) return;
-    if (day(start) > journal.end || day(until) < journal.from) return;
+    if (day(start) > journal.end || day(new Date(Date.parse(until) - 1).toISOString()) < journal.from) return;
     const idle = parts.filter((p) => p.event.kind === 'parked' && p.event.state === 'ended');
     const charges = parts.filter((p) => p.event.kind === 'charge').map((p) => p.event);
     const cut = parts.some((p) => p.event.data_loss || p.event.state === 'end_unknown');
@@ -117,50 +119,62 @@ export function chargeMatches(stay: Stay, charges: readonly ChargeDetail[]) {
     return match ? [match] : [];
   });
 }
-export function parkingDots(stay: Stay, charges: readonly ChargeDetail[], series?: CalendarSeries) {
+export function parkingDots(stay: Stay, charges: readonly ChargeDetail[], series?: CalendarSeries, gaps?: Gaps) {
   const map = new Map<number, Dot>();
   const start = Date.parse(stay.start),
     end = Date.parse(stay.until);
+  // A second source can add a value, but cannot undo a break in the
+  // measurement stream, even if it supplies the same timestamp.
+  function add(at: string, value: number | null, join = true) {
+    const t = Date.parse(at);
+    if (t < start || t > end) return;
+    const prev = map.get(t);
+    map.set(t, { at: t, value: prev?.value === null ? null : value, join: join && prev?.join !== false });
+  }
   for (const item of stay.items) {
     const v = item.event.values;
     for (const sample of [v.soc_start_percent, v.soc_end_percent]) {
-      if (sample && Date.parse(sample.at) >= start)
-        map.set(Date.parse(sample.at), { at: Date.parse(sample.at), value: sample.value, join: !item.event.data_loss });
+      if (sample) add(sample.at, sample.value, !item.event.data_loss);
     }
   }
   for (const c of charges) {
-    for (const p of c.soc_percent) map.set(Date.parse(p.at), { at: Date.parse(p.at), value: p.value, join: p.join });
+    for (const p of c.soc_percent) add(p.at, p.value, p.join);
   }
-  for (const p of series?.history ?? []) {
-    const at = Date.parse(p.created_at);
-    if (at >= start && at <= end) map.set(at, { at, value: p.value });
-  }
+  for (const p of series?.history ?? []) add(p.created_at, p.value);
+  const interrupted = stay.items.filter((i) => i.event.data_loss || i.event.state === 'end_unknown');
   return Array.from(map.values())
     .sort((a, b) => a.at - b.at)
     .map((dot, i, dots) => {
       const prior = dots[i - 1];
-      const charging =
-        prior !== undefined &&
-        stay.charges.some((c) => Date.parse(c.start) < dot.at && Date.parse(c.end ?? stay.until) > prior.at);
-      return { ...dot, charging };
+      if (!prior || prior.value === null || dot.value === null) return { ...dot, join: false };
+      const overlaps = (c: CalendarEvent) => Date.parse(c.start) < dot.at && Date.parse(c.end ?? stay.until) > prior.at;
+      const join =
+        dot.join !== false &&
+        !series?.truncated &&
+        !(gaps && crosses(gaps, prior.at, dot.at)) &&
+        !interrupted.some((i) => overlaps(i.event));
+      return { ...dot, join, charging: join && stay.charges.some(overlaps) };
     });
 }
 
-export function seriesChange(series: CalendarSeries | undefined, start: number, end: number) {
-  if (!series || series.truncated) return null;
-  const rows = series.history.filter(
-    (p) => Date.parse(p.created_at) >= start && Date.parse(p.created_at) <= end && p.value !== null,
-  );
+export function seriesChange(series: CalendarSeries | undefined, start: number, end: number, gaps?: Gaps) {
+  if (!series || series.truncated || (gaps && crosses(gaps, start, end))) return null;
+  const rows = series.history.filter((p) => Date.parse(p.created_at) >= start && Date.parse(p.created_at) <= end);
+  if (rows.some((r) => r.value === null)) return null;
   const a = rows[0],
     b = rows.at(-1);
   return a?.value != null && b?.value != null && a.created_at !== b.created_at ? b.value - a.value : null;
 }
-export function liveUse(stay: Stay, series: CalendarSeries | undefined, prior: number | null) {
+
+export function liveUse(stay: Stay, series: CalendarSeries | undefined, prior: number | null, gaps?: Gaps) {
   const last = stay.charges.at(-1);
   if (stay.end || last?.state === 'in_progress') return prior;
   if (stay.cut || last?.state === 'end_unknown') return null;
-  const delta = seriesChange(series, Date.parse(last?.end ?? stay.start), Date.parse(stay.until));
-  return delta === null ? prior : (prior ?? 0) - delta;
+  const previousIdle = stay.items.some((item) => item.event.kind === 'parked' && item.event.state === 'ended');
+  if (previousIdle && prior === null) return null;
+  const delta = seriesChange(series, Date.parse(last?.end ?? stay.start), Date.parse(stay.until), gaps);
+  if (delta === null) return null;
+  return prior === null ? -delta : prior - delta;
 }
 
 export function power(input: readonly Meter[]) {

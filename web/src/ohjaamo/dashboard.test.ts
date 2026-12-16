@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { ActivityDay, ActivityItem, ActivityPage, ChargeDetail } from 'telemetry-web-api-client';
+import type {
+  ActivityDay,
+  ActivityItem,
+  ActivityPage,
+  ChargeDetail,
+  CalendarSeries,
+  SinceChargeView,
+} from 'telemetry-web-api-client';
 import { stops, selectedIndex } from '../next-charge/goal.js';
 import { archiveBounds, collect, reach, day, show, periodTime, isShort, type Journal } from './data.js';
 import { costGroups, costOf, windowSummary } from './reports.js';
 import { energySearch, historySearch } from './search.js';
-import { buildStays, chargeText, power, powerDrop } from './stays.js';
+import { usageValues } from './Usage.js';
+import { probeTime } from './Plot.js';
+import { buildStays, chargeText, power, powerDrop, parkingDots, liveUse } from './stays.js';
 
 const at = (minute: number) => new Date(Date.parse('2026-11-24T04:30:00Z') + minute * 60000).toISOString();
 function item(
@@ -76,12 +85,8 @@ function dateRow(date: string): ActivityDay {
     date,
     from: date + 'T00:00:00Z',
     to: date + 'T23:59:59Z',
-    driving_kwh: 0,
-    parked_kwh: 0,
-    unassigned_kwh: 0,
-    measured: false,
+    usage: [],
     incomplete: false,
-    overnight: null,
     home: { grid_kwh: 0, euros: 0, priced_kwh: 0, incomplete: false, matched_gain_kwh: 0, matched_grid_kwh: 0 },
   };
 }
@@ -211,12 +216,125 @@ describe('rolling measurements', () => {
   });
   it('only includes overnight pairs fully within the range', () => {
     const d = dateRow('2026-11-25');
-    d.overnight = { from: '2026-11-16T21:59:00Z', driving_kwh: 0, parked_kwh: 1.25, unassigned_kwh: 0 };
-    d.measured = true;
-    d.driving_kwh = 5;
+    d.usage = [
+      { from: '2026-11-16T21:59:00Z', allocation: { kind: 'parked', start: '2026-11-16T21:59:00Z' }, kwh: 1.25 },
+      { from: d.from, allocation: { kind: 'drive', start: d.from }, kwh: 5 },
+    ];
     const journal = report([], [dateRow('2026-11-01'), d]);
     expect(windowSummary(journal, 7).total).toBe(5);
     expect(windowSummary(journal, 30).total).toBe(6.25);
     expect(windowSummary(journal, 7).per100).toBeNull();
+  });
+});
+
+function samples(values: readonly (number | null)[], times: readonly number[]): CalendarSeries {
+  return {
+    as_of: null,
+    latest: null,
+    truncated: false,
+    history: values.map((value, i) => ({ created_at: at(times[i] ?? 0), received_at: at(times[i] ?? 0), value })),
+  };
+}
+
+describe('reviewed measurement boundaries', () => {
+  it('distinguishes a missing component from a genuinely measured zero in an interrupted window', () => {
+    const date = dateRow('2026-11-24');
+    const movement = item('drive', 0, 60, 78, 72, -4);
+    date.usage = [{ allocation: { kind: 'drive', start: at(0) }, from: at(0), kwh: 4 }];
+    date.incomplete = true;
+    const journal = report([movement], [date]);
+    const summary = usageValues(journal, 7, undefined);
+    expect(summary.all.parked).toBeNull();
+    expect(summary.all.drive).toBe(4);
+    expect(summary.pct('drive')).toBeNull();
+    expect(summary.distance).toBeNull();
+    expect(summary.partial).toBe(true);
+    date.usage.push({ allocation: { kind: 'parked', start: at(60) }, from: at(60), kwh: 0 });
+    const observed = usageValues(journal, 7, undefined);
+    expect(observed.all.parked).toBe(0);
+    expect(observed.pct('drive')).toBeNull();
+    expect(observed.distance).toBeNull();
+  });
+  it('suppresses percentages and equivalents on a partial since-charge report', () => {
+    const since: SinceChargeView = {
+      charge: { start: at(-60), end: at(0), state: 'ended', added_kwh: 8, data_loss: false },
+      first: { at: at(0), value: 30 },
+      last: { at: at(600), value: 25 },
+      reading_count: 8,
+      covered_km: 20,
+      drive_kwh: -4,
+      parking_kwh: -1,
+      net_kwh: -5,
+      unassigned_kwh: null,
+      wh_per_km: 200,
+      generated_at: at(600),
+      to: at(600),
+      drives: [],
+      parking: [],
+      unassigned: [],
+      status: null,
+      truncated: true,
+      gaps: { truncated: false, items: [] },
+    };
+    const partial = usageValues(report([]), 0, since);
+    expect(partial.partial).toBe(true);
+    expect(partial.pct('drive')).toBeNull();
+    expect(partial.distance).toBeNull();
+    const complete = usageValues(report([]), 0, { ...since, truncated: false });
+    expect(complete.pct('parked')).toBe(20);
+    expect(complete.distance).toBe(5);
+    const broken = usageValues(report([]), 0, { ...since, truncated: false, gaps: { items: [], truncated: true } });
+    expect(broken.pct('parked')).toBeNull();
+    expect(broken.distance).toBeNull();
+  });
+  it('retains breaks even when a calendar sample has exactly the same timestamp as a charge sample', () => {
+    const c = charge([11, 11, 11]);
+    c.soc_percent = [
+      { at: at(0), value: 50, join: false },
+      { at: at(15), value: 54, join: false },
+    ];
+    const [s] = buildStays(report([{ ...item('charge', 0, 15, 50, 54, 3), event: c.event }]), false);
+    if (!s) throw new Error('test stay');
+    const rows = samples([50, 54], [0, 15]);
+    const dots = parkingDots(s, [c], rows);
+    expect(dots.map((dot) => dot.join)).toEqual([false, false]);
+    expect(dots[1]?.charging).toBe(false);
+    const knownGap = parkingDots(s, [], rows, {
+      truncated: false,
+      items: [{ from: at(4), to: at(6), kind: 'zmq_shortfall', count: { of: 'messages', value: 1 } }],
+    });
+    expect(knownGap[1]?.join).toBe(false);
+  });
+  it('never counts an unmeasured earlier segment or a missing live tail as zero', () => {
+    const pre = item('parked', 0, 15, 45, 44, -0.75);
+    const boost = item('charge', 15, 60, 44, 80, 27);
+    const tail = item('parked', 60, null, null, null, null);
+    for (const hasPair of [true, false]) {
+      const first = hasPair ? pre : item('parked', 0, 15, null, null, null);
+      const [s] = buildStays(report([first, boost, tail]), true);
+      if (!s) throw new Error('test stay');
+      expect(liveUse(s, samples([80], [60]), s.points)).toBeNull();
+      expect(liveUse(s, samples([45], [60]), s.kwh)).toBeNull();
+      expect(liveUse(s, samples([80, 79], [60, 90]), s.points)).toBe(hasPair ? 2 : null);
+      expect(liveUse(s, samples([45, 44], [60, 90]), s.kwh)).toBe(hasPair ? 1.75 : null);
+      expect(liveUse(s, samples([45, null, 44], [60, 70, 90]), s.kwh)).toBeNull();
+    }
+    const [justTail] = buildStays(report([boost, tail]), true);
+    if (!justTail) throw new Error('test stay');
+    expect(liveUse(justTail, samples([45, 44], [60, 90]), justTail.kwh)).toBe(1);
+  });
+  it('uses the containing power and energy interval while gaps have no cursor reading', () => {
+    const intervals = [
+      { at: 0, end: 15, value: 10.9 },
+      { at: 15, end: 30, value: 7.3 },
+      { at: 35, end: 45, value: 7.2 },
+    ];
+    const times = [0, 15, 35];
+    expect(probeTime(times, intervals, 14)).toBe(0);
+    expect(probeTime(times, intervals, 15)).toBe(15);
+    expect(probeTime(times, intervals, 30)).toBeNull();
+    expect(probeTime(times, intervals, 34)).toBeNull();
+    expect(probeTime(times, intervals, 45)).toBe(35);
+    expect(probeTime(times, [], 14)).toBe(15);
   });
 });

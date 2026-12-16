@@ -162,7 +162,7 @@ function Comparison({
   const selected = windowSummary(data, period);
   const missing = (n: number) => n > 30 && (loading || failed);
   const placeholder = failed ? '–' : '…';
-  const first = data.days.find((d) => d.measured || (d.home?.grid_kwh ?? 0) > 0);
+  const first = data.days.find((d) => d.usage.length > 0 || (d.home?.grid_kwh ?? 0) > 0);
   return (
     <>
       <section className="cost-overview" aria-label="Kulutus ja kotilatauskulut">
@@ -226,7 +226,10 @@ function Comparison({
                   {missing(n) ? (
                     placeholder
                   ) : (
-                    <Value value={s.measured ? s.total : null} precision={s.total < 100 ? 1 : 0} unit="kWh" />
+                    <>
+                      <Value value={s.measured ? s.total : null} precision={s.total < 100 ? 1 : 0} unit="kWh" />
+                      {s.partial && s.measured && <em>Osasumma</em>}
+                    </>
                   )}
                 </span>
                 <span className="cost-normal">
@@ -242,15 +245,17 @@ function Comparison({
             <strong>Kulutus</strong>
             <p>
               Ajot ja pysäköinti, myös esilämmitys.{' '}
-              {selected.km > 0 && selected.measured
-                ? formatNumber(selected.km, 0) + ' km · ' + show((selected.total * 100) / selected.km, 'kWh / 100 km')
+              {selected.batteryPer100 !== null
+                ? formatNumber(selected.km, 0) + ' km · ' + show(selected.batteryPer100, 'kWh / 100 km')
                 : ''}
             </p>
           </div>
           <div>
             <strong>Arvio / 100 km</strong>
             <p>
-              Kaikki käyttö lataushäviöineen jakson kotilatausten keskihinnalla.{' '}
+              {selected.gridPer100 === null
+                ? 'Kaikki käyttö lataushäviöineen jakson kotilatausten keskihinnalla.'
+                : show(selected.gridPer100, 'kWh / 100 km') + ' lataushäviöineen.'}{' '}
               {selected.per100 === null ? 'Arvioon tarvitaan riittävät mittaukset.' : show(selected.per100, '€', 2)}
             </p>
           </div>
@@ -275,7 +280,7 @@ function Comparison({
 
 export function Costs() {
   const today = useToday(),
-    history = useJournal(today, 365, true);
+    history = useJournal(today, 365, 'prices');
   return (
     <EnergyPage className="cost-page">
       {history.failed ? (
@@ -284,8 +289,7 @@ export function Costs() {
         <Feedback kind="loading" />
       ) : null}
       {history.data?.cut && <Feedback kind="partial" />}
-      {history.data &&
-      (history.data.items.length || history.data.days.some((d) => d.measured || d.overnight !== null)) ? (
+      {history.data && (history.data.items.length || history.data.days.some((d) => d.usage.length > 0)) ? (
         <Comparison data={history.data} loading={history.loadingMore} failed={history.failed} />
       ) : history.loadingMore ? (
         <Feedback kind="loading" />

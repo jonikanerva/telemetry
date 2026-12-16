@@ -38,6 +38,8 @@ for (const size of sizes) {
       await expect(page.locator('.cost-readout')).toContainText('14,01');
       await page.locator('[aria-controls="cost-method"]').click();
       await expect(page.locator('#cost-method')).toContainText('lataushäviöineen');
+      await expect(page.locator('#cost-method')).toContainText('22,8 kWh / 100 km');
+      await expect(page.locator('#cost-method')).toContainText('25,3 kWh / 100 km');
       await accessible(page);
       await periods.nth(2).click();
       await expect(page).toHaveURL(/jakso=90d$/);
@@ -116,4 +118,22 @@ test('an older page failure never displays the last month as an annual total', a
   await expect(columns.last()).toBeEnabled();
   await expect(columns.last()).toContainText('0,64');
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a partial usage day labels its subtotal and omits unsupported cost and loss-adjusted estimates', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'calendar');
+  await page.goto('/energia');
+  await expect(page.locator('.cost-use').first()).toContainText('Osasumma');
+  await expect(page.locator('.cost-normal').first()).toContainText('–');
+  await page.locator('[aria-controls="cost-method"]').click();
+  await expect(page.locator('#cost-method')).toContainText('Arvioon tarvitaan riittävät mittaukset.');
+  await expect(page.locator('#cost-method')).not.toContainText('kWh / 100 km');
+  await page.goto('/energia/energiankaytto?jakso=7d');
+  await expect(page.getByText('Mitattu osuus')).toBeVisible();
+  await expect(page.locator('.use-split')).toHaveCount(0);
+  await expect(page.locator('.use-group.use-parked')).not.toContainText('≈');
+  await accessible(page);
 });

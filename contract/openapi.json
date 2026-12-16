@@ -1817,22 +1817,14 @@
           "date",
           "from",
           "to",
-          "overnight",
-          "measured",
+          "usage",
           "incomplete",
-          "driving_kwh",
-          "parked_kwh",
-          "unassigned_kwh",
           "home"
         ],
         "properties": {
           "date": {
             "type": "string",
             "format": "date"
-          },
-          "driving_kwh": {
-            "type": "number",
-            "format": "double"
           },
           "from": {
             "$ref": "#/components/schemas/Instant"
@@ -1850,31 +1842,15 @@
           "incomplete": {
             "type": "boolean"
           },
-          "measured": {
-            "type": "boolean",
-            "description": "Distinguish no same-day measurements from measured zero changes."
-          },
-          "overnight": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OvernightUse",
-                "description": "Additional pair ending today. Include only if its start is in range."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "parked_kwh": {
-            "type": "number",
-            "format": "double"
-          },
           "to": {
             "$ref": "#/components/schemas/Instant"
           },
-          "unassigned_kwh": {
-            "type": "number",
-            "format": "double"
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyUse"
+            },
+            "description": "One source for the totals and ranked events. Zero is observed."
           }
         }
       },
@@ -2019,6 +1995,60 @@
             "description": "Fitted energy per full display-level span. Absent without sufficient evidence."
           }
         }
+      },
+      "Allocation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "start",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "drive"
+                ]
+              },
+              "start": {
+                "$ref": "#/components/schemas/Instant"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "start",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "parked"
+                ]
+              },
+              "start": {
+                "$ref": "#/components/schemas/Instant"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ]
       },
       "BatteryCharts": {
         "type": "object",
@@ -4395,6 +4425,27 @@
           "kWh"
         ]
       },
+      "EnergyUse": {
+        "type": "object",
+        "required": [
+          "from",
+          "allocation",
+          "kwh"
+        ],
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/Allocation"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant",
+            "description": "First contributing observation. Include only if it lies in range."
+          },
+          "kwh": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "EventPortion": {
         "type": "object",
         "required": [
@@ -4959,32 +5010,6 @@
           "location",
           "unexpected_form"
         ]
-      },
-      "OvernightUse": {
-        "type": "object",
-        "required": [
-          "from",
-          "driving_kwh",
-          "parked_kwh",
-          "unassigned_kwh"
-        ],
-        "properties": {
-          "driving_kwh": {
-            "type": "number",
-            "format": "double"
-          },
-          "from": {
-            "$ref": "#/components/schemas/Instant"
-          },
-          "parked_kwh": {
-            "type": "number",
-            "format": "double"
-          },
-          "unassigned_kwh": {
-            "type": "number",
-            "format": "double"
-          }
-        }
       },
       "ParkingObservation": {
         "type": "object",

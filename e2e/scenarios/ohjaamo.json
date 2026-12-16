@@ -660,6 +660,14 @@
     },
     {
       "vehicle_id": 1,
+      "field": 8,
+      "created_at": "2026-11-23T21:46:00Z",
+      "received_at": "2026-11-23T21:46:00Z",
+      "value_type": 5,
+      "float_value": 66.2
+    },
+    {
+      "vehicle_id": 1,
       "field": 36,
       "created_at": "2026-11-23T21:52:30Z",
       "received_at": "2026-11-23T21:52:30Z",

@@ -13,6 +13,8 @@ const dimensions = { temp: 'Lämpötila', time: 'Aika', speed: 'Keskinopeus', le
 type Dimension = keyof typeof dimensions;
 const modes: Dimension[] = ['temp', 'time', 'speed', 'length'];
 export function meanUse(rows: readonly Drive[], capacity: number | null) {
+  let temp = 0,
+    countTemp = 0;
   let km = 0,
     energy = 0,
     n = 0;
@@ -21,10 +23,20 @@ export function meanUse(rows: readonly Drive[], capacity: number | null) {
       continue;
     km += d.distance * mile;
     energy += d.energy_used;
+    if (d.mean_outside_temp !== null) {
+      temp += d.mean_outside_temp;
+      countTemp++;
+    }
     n++;
   }
   const wh = km > 0 ? (energy * 1000) / km : null;
-  return { km, wh, n, range: reach(capacity === null ? null : capacity * 0.6, wh) };
+  return {
+    km,
+    wh,
+    n,
+    outside: countTemp ? temp / countTemp : null,
+    range: reach(capacity === null ? null : capacity * 0.6, wh),
+  };
 }
 type Summary = ReturnType<typeof meanUse>;
 interface Group extends Summary {
@@ -213,6 +225,11 @@ function Line({
                   ', ' +
                   (g.n ? count(g) + ', ' + show(g.wh, 'Wh/km', 0) + ', arvio ' + show(g.range, 'km', 0) : 'ei ajoja')}
               </span>
+              {kind === 'time' && g.n > 0 && (
+                <span className="visually-hidden">
+                  {g.outside === null ? 'Ei lämpötilatietoa' : 'Keskilämpötila ' + show(g.outside, '°C')}
+                </span>
+              )}
               <span className="ef-guide" />
               {v !== null && (
                 <>
@@ -251,6 +268,11 @@ function Line({
             </div>
           )}
           <div className="ef-tip-sample">{selected.n ? count(selected) : 'Ei ajoja'}</div>
+          {kind === 'time' && selected.n > 0 && (
+            <div className="ef-tip-sample">
+              {selected.outside === null ? 'Ei lämpötilatietoa' : 'Keskilämpötila ' + show(selected.outside, '°C')}
+            </div>
+          )}
           {cursor.pinned !== null && (
             <button type="button" data-ef-dismiss="" aria-label="Sulje ryhmän tiedot" onClick={cursor.clear}>
               <Glyph name="close" size={17} />

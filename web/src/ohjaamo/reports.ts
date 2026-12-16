@@ -21,46 +21,67 @@ export const sum = (rows: readonly ActivityDay[], get: (d: ActivityDay) => numbe
 export function windowSummary(data: Journal, count: number) {
   const start = adjust(data.end, 1 - count);
   const rows = data.days.filter((d) => d.date >= start);
+  const first = Date.parse(rows[0]?.from ?? data.latest);
+  // A pair spanning midnight belongs to the day of its closing observation,
+  // but a calculation cannot import consumption from before the selection.
+  const parts = rows.flatMap((d) => d.usage).filter((part) => Date.parse(part.from) >= first);
+  const byEvent = new Map<string, number>();
+  let moving: number | null = null,
+    idle: number | null = null,
+    other: number | null = null;
+  for (const { allocation, kwh } of parts) {
+    if (allocation.kind === 'unknown') {
+      other = (other ?? 0) + kwh;
+    } else {
+      byEvent.set(allocation.start, (byEvent.get(allocation.start) ?? 0) + kwh);
+      if (allocation.kind === 'parked') idle = (idle ?? 0) + kwh;
+      else moving = (moving ?? 0) + kwh;
+    }
+  }
+  const total = parts.reduce((sum, part) => sum + part.kwh, 0);
+  const measured = parts.length > 0;
   const drives = data.items.filter(
-    (t) => isDrive(t) && day(t.event.start) >= start && !t.event.data_loss && driveWh(t) !== null,
+    (t) =>
+      isDrive(t) &&
+      day(t.event.start) >= start &&
+      !t.event.data_loss &&
+      driveWh(t) !== null &&
+      byEvent.has(t.event.start),
   );
   const km = drives.reduce((n, r) => n + (r.event.values.distance_km ?? 0), 0);
-  const first = Date.parse(rows[0]?.from ?? data.latest);
-  // A sleeping car can have a pair of readings weeks apart. Use that
-  // change once, and only if both observations fall inside the selection.
-  const incoming = (r: ActivityDay) => (r.overnight && Date.parse(r.overnight.from) >= first ? r.overnight : null);
-  const moving = sum(rows, (r) => r.driving_kwh + (incoming(r)?.driving_kwh ?? 0));
-  const idle = sum(rows, (r) => r.parked_kwh + (incoming(r)?.parked_kwh ?? 0));
-  const other = sum(rows, (r) => r.unassigned_kwh + (incoming(r)?.unassigned_kwh ?? 0));
-  const total = moving + idle + other;
-  const measured = rows.some((d) => d.measured || incoming(d) !== null);
-  const interrupted = rows.some((d) => d.incomplete);
+  const incomplete = rows.some((d) => d.incomplete) || data.truncated;
   const partial =
-    interrupted ||
+    incomplete ||
     rows.length < count ||
-    (!rows[0]?.measured &&
-      !rows[0]?.overnight &&
-      !data.earlier &&
-      !data.days.some((d) => d.date < start && d.measured));
+    (!rows[0]?.usage.length && !data.earlier && !data.days.some((d) => d.date < start && d.usage.length > 0));
   const charge = costOf(rows);
-  const per100 =
-    measured &&
-    km > 0 &&
-    charge.rate !== null &&
-    charge.efficiency !== null &&
-    total >= 0 &&
-    !interrupted &&
-    !data.truncated
-      ? ((total / charge.efficiency) * charge.rate) / km
-      : null;
-  return { rows, km, moving, idle, other, total, measured, partial, charge, per100, drives, start };
+  const batteryPer100 = measured && km > 0 && total >= 0 && !partial ? (100 * total) / km : null;
+  const gridPer100 = batteryPer100 !== null && charge.efficiency !== null ? batteryPer100 / charge.efficiency : null;
+  const per100 = gridPer100 !== null && charge.rate !== null ? (gridPer100 * charge.rate) / 100 : null;
+  return {
+    rows,
+    km,
+    moving,
+    idle,
+    other,
+    total,
+    measured,
+    partial,
+    charge,
+    batteryPer100,
+    gridPer100,
+    per100,
+    drives,
+    start,
+    byEvent,
+  };
 }
 export function costOf(rows: readonly ActivityDay[]) {
   const grid = sum(rows, (d) => d.home?.grid_kwh ?? 0);
   const priced = sum(rows, (d) => d.home?.priced_kwh ?? 0);
   const partial = rows.some((d) => d.home === null || d.home.incomplete);
   const amount =
-    (partial && priced === 0) || (!grid && !rows.some((d) => d.measured || d.overnight))
+    (partial && priced === 0) || (!grid && !rows.some((d) => d.usage.length > 0))
       ? null
       : sum(rows, (d) => d.home?.euros ?? 0);
   const rate = !partial && priced > 0 && amount !== null ? (100 * amount) / priced : null;

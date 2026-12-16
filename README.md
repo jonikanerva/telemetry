@@ -232,13 +232,19 @@ sessions. The next login returns to the bookmark.
 
 The initial archive holds 30 Helsinki dates. Extend it in 30-day steps
 or choose a calendar month. The app preserves filters and the return
-position when a detail closes. A detail uses an opaque history reference.
+position when a detail closes. For a stay at a calendar
+boundary the client retrieves adjoining stationary events before
+filtering the grouped stays. A detail uses an opaque history reference.
 The selected event exists only in memory. A reload opens the list.
 The short-drive toggle reveals trips under one kilometre and sub-minute
 moves without a distance. List filters never delete observations.
 
 `GET /api/v1/activity?end=YYYY-MM-DD&days=30&prices=false` returns the
-event facts and daily energy for a session. Set `prices=true` for the
+event facts and daily measured contributions for a session. Each
+contribution identifies a drive or parked segment, or stays unassigned.
+Totals and rankings use the same contributions. Missing readings stay
+distinct from a measured zero. Incomplete periods carry a subtotal label
+and cannot supply percentages or distance equivalents. Set `prices=true` for the
 home cost aggregates. The same 1, 7, and 30 local-day bounds apply as
 for the calendar. No location samples, maps, or full measurement series
 are in the response. History requests run sequentially, with two browser

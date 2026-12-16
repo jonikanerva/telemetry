@@ -8,10 +8,12 @@ import type {
   KnownPlace,
   VehicleSnapshot,
   CalendarQuery,
+  CalendarEvent,
 } from 'telemetry-web-api-client';
 import { api, unwrap } from 'telemetry-web-api-client';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { MILE_IN_KM as mile } from '../consumption/view-state.js';
 import { consumptionQuery } from '../consumption/consumption-query.js';
 import { formatClock, formatDayMonth, formatNumber, formatFixed, formatDuration } from '../format/format.js';
 import { todayInHelsinki } from '../overview/selection.js';
@@ -19,7 +21,6 @@ import { dashboard as t } from './labels.js';
 import { snapshotQuery } from './queries.js';
 import type { HistorySearch } from './search.js';
 
-import { MILE_IN_KM as mile } from '../consumption/view-state.js';
 export { mile };
 export const time = (at: string) => formatClock(Date.parse(at));
 export const day = (at: string) => todayInHelsinki(Date.parse(at));
@@ -172,6 +173,7 @@ export function useToday() {
 export interface Journal {
   readonly days: readonly ActivityDay[];
   readonly items: readonly ActivityItem[];
+  readonly stayItems?: readonly ActivityItem[];
   readonly latest: string;
   readonly capacity: number | null;
   readonly cut: boolean;
@@ -180,14 +182,19 @@ export interface Journal {
   readonly from: string;
   readonly end: string;
 }
-export function collect(pages: readonly ActivityPage[], from: string, end: string): Journal | null {
+export function collect(
+  pages: readonly ActivityPage[],
+  from: string,
+  end: string,
+  context: readonly ActivityPage[] = [],
+): Journal | null {
   const latest = pages[0],
     oldest = pages.at(-1);
   if (!latest || !oldest) return null;
   const unique = new Map<string, ActivityItem>();
   const days: ActivityDay[] = [];
-  for (const page of pages) {
-    for (const d of page.days) if (d.date >= from && d.date <= end) days.push(d);
+  for (const page of pages) for (const d of page.days) if (d.date >= from && d.date <= end) days.push(d);
+  for (const page of [...pages, ...context]) {
     for (const item of page.items) {
       const key = item.event.kind + ':' + item.event.start;
       const prev = unique.get(key);
@@ -206,16 +213,18 @@ export function collect(pages: readonly ActivityPage[], from: string, end: strin
     }
   }
   days.sort((a, b) => a.date.localeCompare(b.date));
-  const items = [...unique.values()]
-    .filter((i) => day(i.event.start) <= end && (!i.event.end || day(i.event.end) >= from))
-    .sort((a, b) => Date.parse(b.event.start) - Date.parse(a.event.start));
+  // Group complete stationary runs before filtering them by the requested
+  // dates. Only the original pages contribute to energy or archive totals.
+  const stayItems = [...unique.values()].sort((a, b) => Date.parse(b.event.start) - Date.parse(a.event.start));
+  const items = stayItems.filter((i) => day(i.event.start) <= end && (!i.event.end || day(i.event.end) >= from));
   return {
     days,
     items,
+    stayItems,
     latest: latest.generated_at,
     capacity: latest.usable_kwh,
     truncated: pages.some((p) => p.truncated || p.gaps.truncated),
-    cut: pages.some((p) => p.truncated || p.gaps.truncated || p.gaps.items.length > 0),
+    cut: [...pages, ...context].some((p) => p.truncated || p.gaps.truncated || p.gaps.items.length > 0),
     earlier: oldest.earlier || oldest.items.some((i) => day(i.event.start) < from),
     from,
     end,
@@ -233,7 +242,41 @@ async function older(client: QueryClient, end: string, days: number, prices: boo
   }
   return pages;
 }
-export function useJournal(end: string, days: number, prices = false) {
+// A stationary event touching a page edge can be just one piece of a
+// stay. Fetch adjoining context only there, using the event's actual edge
+// even if it extends beyond the calendar page. Never fetch future dates.
+export function stayEdges(pages: readonly ActivityPage[]) {
+  const oldest = pages.at(-1),
+    latest = pages[0];
+  const previous = oldest?.items[0]?.event,
+    next = latest?.items.at(-1)?.event;
+  const before = oldest?.days[0]?.from,
+    after = latest?.days.at(-1)?.to;
+  const dates: string[] = [];
+  if (
+    previous &&
+    before &&
+    previous.kind !== 'drive' &&
+    oldest.earlier &&
+    Date.parse(previous.start) <= Date.parse(before)
+  ) {
+    dates.push(todayInHelsinki(Date.parse(previous.start) - 1));
+  }
+  if (
+    next?.end &&
+    next.kind !== 'drive' &&
+    after &&
+    Date.parse(next.end) >= Date.parse(after) &&
+    Date.parse(after) < Date.parse(latest.generated_at)
+  ) {
+    const right = adjust(day(next.end), 29),
+      today = day(latest.generated_at);
+    dates.push(right > today ? today : right);
+  }
+  return dates;
+}
+export function useJournal(end: string, days: number, mode: 'normal' | 'prices' | 'stays' = 'normal') {
+  const prices = mode === 'prices';
   const client = useQueryClient();
   const first = useQuery(activityQuery(end, prices));
   const more = days > 30 && first.data?.earlier === true;
@@ -245,40 +288,73 @@ export function useJournal(end: string, days: number, prices = false) {
     queryFn: ({ signal }) => older(client, end, days, prices, signal),
   });
   const from = adjust(end, 1 - days);
-  const data = useMemo(
-    () => (first.data ? collect([first.data, ...(more ? (rest.data ?? []) : [])], from, end) : null),
-    [first.data, more, rest.data, from, end],
+  const pages = useMemo(
+    () => (first.data ? [first.data, ...(more ? (rest.data ?? []) : [])] : []),
+    [first.data, more, rest.data],
   );
+  const needOlder = more && rest.isPending;
+  const edges = mode === 'stays' && !needOlder ? stayEdges(pages) : [];
+  const context = useQuery({
+    queryKey: ['stay-edges', edges],
+    enabled: edges.length > 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result: ActivityPage[] = [];
+      for (const date of edges) {
+        signal.throwIfAborted();
+        result.push(await client.query(activityQuery(date)));
+      }
+      return result;
+    },
+  });
+  const data = useMemo(() => collect(pages, from, end, context.data), [pages, from, end, context.data]);
   return {
     data,
     pending: first.isPending,
-    loadingMore: more && rest.isPending,
-    failed: first.isError || (more && rest.isError),
+    loadingMore: needOlder || (edges.length > 0 && context.isPending),
+    failed: first.isError || (more && rest.isError) || (edges.length > 0 && context.isError),
     retry: () => {
-      void (first.isError ? first.refetch() : rest.refetch());
+      void (first.isError ? first.refetch() : context.isError ? context.refetch() : rest.refetch());
     },
   };
 }
-export function useExtras(end: string, days: number, kind: 'tad' | 'charges', history?: Journal | null) {
+
+export function chargePages(end: string, span: number, events: readonly CalendarEvent[]) {
+  const dates = Array.from({ length: Math.ceil(span / 30) }, (_, i) => adjust(end, -30 * i));
+  for (const e of events) {
+    const from = day(e.start),
+      to = day(e.end ?? e.start);
+    if (!dates.some((date) => from <= date && to >= adjust(date, -29))) dates.push(to);
+  }
+  return dates;
+}
+export function useExtras(
+  end: string,
+  days: number,
+  kind: 'tad' | 'charges',
+  history?: Journal | null,
+  events: readonly CalendarEvent[] = [],
+) {
   // Limit expensive auxiliary reads to pages with observations. An edited
   // archive URL must not trigger years of charge curves on a new account.
   const available = history?.days.length;
   const span = available ? Math.min(days, available) : Math.min(30, days);
   const client = useQueryClient();
+  const dates = chargePages(end, span, events);
   return useQuery({
-    queryKey: ['extras', kind, end, span],
+    queryKey: ['extras', kind, dates],
     retry: false,
     queryFn: async ({ signal }) => {
       const tad: TadDrive[] = [],
         charges: ChargeDetail[] = [];
       let latest = null as import('telemetry-web-api-client').TadView['latest'];
       let cut = false;
-      for (let ago = 0; ago < span; ago += 30) {
+      for (const date of dates) {
         signal.throwIfAborted();
-        const query = { end: adjust(end, -ago), days: '30' } as const;
+        const query = { end: date, days: '30' } as const;
         if (kind === 'tad') {
           const data = await client.query(tadQuery(query));
-          if (ago === 0) latest = data.latest;
+          if (date === end) latest = data.latest;
           cut ||= data.truncated;
           tad.push(...data.drives);
         } else {

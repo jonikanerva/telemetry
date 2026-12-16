@@ -22,6 +22,17 @@ export type Dot = {
   low?: number;
   high?: number;
 };
+// Intervals are left-closed, right-open. The last plotted endpoint still
+// belongs to its final interval. Do not snap across an unmeasured gap.
+export function probeTime(times: readonly number[], intervals: readonly Dot[], at: number) {
+  if (!intervals.length) return times[nearestIndex(times, at)] ?? null;
+  const last = intervals.at(-1);
+  const interval = intervals.find(
+    (p) => p.at <= at && p.end !== undefined && (at < p.end || (at === p.end && p === last)),
+  );
+  return interval && interval.value !== null ? interval.at : null;
+}
+
 export type Track = { title: string; color: string; dots: readonly Dot[] };
 type Props = {
   readonly title: string;
@@ -97,13 +108,17 @@ export function Plot({
   highlightGain = false,
   reference,
 }: Props) {
-  const [active, setActive] = useState<number | null>(null);
+  const [active, setActive] = useState<number | 'gap' | null>(null);
   const help = useId();
   const times = useMemo(
     () =>
       [...new Set(tracks.flatMap((t) => t.dots.filter((d) => d.value !== null).map((d) => d.at)))].sort(
         (a, b) => a - b,
       ),
+    [tracks],
+  );
+  const intervals = useMemo(
+    () => tracks.flatMap((s) => s.dots.filter((d) => d.end !== undefined)).sort((a, b) => a.at - b.at),
     [tracks],
   );
   const values = tracks.flatMap((s) => numbers(s.dots));
@@ -128,7 +143,9 @@ export function Plot({
   const tickPrecision = unit === 'kWh' ? 2 : max - min < 2 ? 2 : max - min < 8 || unit === 'kW' ? 1 : 0;
   const x = (t: number) => Math.min(w, Math.max(0, ((t - from) / (to - from)) * w));
   const y = (v: number) => Math.min(h, Math.max(0, ((max - v) / (max - min)) * h));
-  const index = nearestIndex(times, cursor ?? active ?? to);
+  const target = cursor ?? (typeof active === 'number' ? active : to);
+  const observed = probeTime(times, intervals, target);
+  const index = nearestIndex(times, observed ?? target);
   const ms = times[index] ?? from;
   const label = (v: number) => formatNumber(v, unit === 'kWh' ? 2 : unit === 'kW' ? 1 : 0) + (unit ? ' ' + unit : '');
   const clock = (at: number) => (to - from > 86400000 ? formatDayMonth(at) + ' ' : '') + formatClock(at);
@@ -152,7 +169,13 @@ export function Plot({
   }
   function point(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
-    choose(nearestIndex(times, from + ((to - from) * (e.clientX - r.left)) / r.width));
+    const at = from + ((to - from) * (e.clientX - r.left)) / r.width;
+    const chosen = probeTime(times, intervals, at);
+    if (chosen === null) {
+      setActive('gap');
+      return;
+    }
+    choose(nearestIndex(times, chosen));
   }
   const labelsX = ticks ?? [0, 0.5, 1].map((f) => ({ x: f, label: clock(from + (to - from) * f) }));
   return (
@@ -165,7 +188,11 @@ export function Plot({
         aria-valuemin={0}
         aria-valuemax={times.length - 1}
         aria-valuenow={index}
-        aria-valuetext={[clock(ms), ...caption].join(', ')}
+        aria-valuetext={
+          active === 'gap' || (observed === null && cursor !== undefined)
+            ? 'Ei mittausta'
+            : [clock(ms), ...caption].join(', ')
+        }
         aria-describedby={help}
         onPointerDown={point}
         onPointerMove={point}
@@ -178,8 +205,8 @@ export function Plot({
         onBlur={() => {
           setActive(null);
         }}
-        onFocus={() => {
-          setActive(ms);
+        onFocus={(event) => {
+          if (event.currentTarget.matches(':focus-visible')) setActive(ms);
         }}
         onKeyDown={(e) => {
           switch (e.key) {
@@ -274,7 +301,7 @@ export function Plot({
             title={g.label}
           />
         ))}
-        {active !== null && (
+        {typeof active === 'number' && (cursor === undefined || observed !== null) && (
           <div className={'plot-probe' + (position > 50 ? ' flip' : '')} style={{ left: String(position) + '%' }}>
             <span>
               <b>{clock(ms)}</b>
