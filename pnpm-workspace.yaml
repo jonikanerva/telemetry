@@ -39,6 +39,9 @@ permissions:
 # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f;
 # cross-spawn 7.1.2 fixes all three in the same major version. Remove the
 # override when a generator release depends on cross-spawn 7.1.1 or later.
+# The same generator helper pins semver 7.8.4. Drop the scoped override
+# when it selects 7.8.6 or later, the fix for GHSA-rfgr-cjwv-66j6.
 overrides:
   '@hey-api/json-schema-ref-parser@1.4.4>js-yaml': 4.3.2
   '@hey-api/shared@0.5.0>cross-spawn': 7.1.2
+  '@hey-api/shared@0.5.0>semver': 7.8.6
