@@ -233,6 +233,34 @@ fn unpaired_publications_do_not_hide_a_measured_interval() {
 }
 
 #[test]
+fn incomplete_odometer_edges_cannot_displace_a_paired_percentage() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    for (first, last) in [(1, 10), (0, 9), (-1, 10)] {
+        let values = [
+            (5, first, 100.0),
+            (5, last, 103.0),
+            (ASSISTED, 1, 10.0),
+            (ASSISTED, 4, 11.0),
+            (TOTAL, 4, 18.0),
+            (ASSISTED, 9, 12.0),
+            (TOTAL, 9, 20.0),
+        ];
+        let result = drive(&values, &gears, &Limited::default());
+        assert_eq!(
+            result.evidence,
+            Evidence::Observed {
+                from: at(4),
+                to: at(9),
+                assisted_km: MILE_IN_KM,
+                total_km: Some(2.0 * MILE_IN_KM),
+                share_percent: Some(50.0),
+            }
+        );
+        assert_eq!(result.minimum_share_percent, None);
+    }
+}
+
+#[test]
 fn a_shorter_unassisted_window_cannot_hide_observed_assistance() {
     let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
     let values = [

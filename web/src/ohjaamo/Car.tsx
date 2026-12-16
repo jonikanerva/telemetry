@@ -259,6 +259,7 @@ export function Car() {
       ) : view.vehicle.last_received_at === null ? (
         <Feedback kind="empty" />
       ) : null}
+      {extra.isError && <Feedback kind="partial">TAD-tietoja ei saatu.</Feedback>}
       <div className="cockpit">
         <Dial level={level} own={own} rated={tesla} limit={numeric(s?.ChargeLimitSoc)} />
         <Juniper />

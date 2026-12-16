@@ -186,9 +186,32 @@ fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) 
     }
 }
 
-// A shorter paired interval can improve coverage but must never hide
-// a higher share already demonstrated against the whole drive distance.
-fn prefer_interval(wide: Evidence, paired: Evidence, distance: Option<Change>) -> Evidence {
+#[derive(Clone, Copy)]
+struct DriveDistance {
+    estimate: Option<Change>,
+    both_shifts: bool,
+}
+
+impl DriveDistance {
+    // The journal can estimate a distance from samples inside a drive.
+    // Only shift-to-shift readings establish a whole-drive denominator.
+    fn minimum_share(self, observed: Evidence) -> Option<f64> {
+        let Evidence::Observed {
+            assisted_km,
+            total_km: None,
+            ..
+        } = observed
+        else {
+            return None;
+        };
+        let miles = self.estimate?.miles;
+        (self.both_shifts && assisted_km > 0.0 && miles > 0.0)
+            .then(|| (assisted_km / (miles * MILE_IN_KM) * 100.0).min(100.0))
+    }
+}
+
+// Use exactly the same eligibility rule for choosing and displaying a floor.
+fn prefer_interval(wide: Evidence, paired: Evidence, distance: DriveDistance) -> Evidence {
     let Evidence::Observed {
         share_percent: Some(share),
         ..
@@ -196,8 +219,9 @@ fn prefer_interval(wide: Evidence, paired: Evidence, distance: Option<Change>) -
     else {
         return wide;
     };
-    if let Evidence::Observed { assisted_km, .. } = wide
-        && distance.is_some_and(|d| assisted_km > d.miles * MILE_IN_KM * (share / 100.0))
+    if distance
+        .minimum_share(wide)
+        .is_some_and(|floor| floor > share)
     {
         return wide;
     }
@@ -206,8 +230,8 @@ fn prefer_interval(wide: Evidence, paired: Evidence, distance: Option<Change>) -
 
 // Independent assisted publications can fall just before or after a run
 // of paired samples. Inspect the longest directly comparable interval.
-fn measured(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) -> Evidence {
-    let all = evidence(assisted, totals, distance);
+fn measured(assisted: &[Reading], totals: &[Reading], distance: DriveDistance) -> Evidence {
+    let all = evidence(assisted, totals, distance.estimate);
     if !matches!(all, Evidence::Observed { total_km: None, .. }) {
         return all;
     }
@@ -221,7 +245,11 @@ fn measured(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) 
         start: first.at,
         end: last.at,
     };
-    let paired = evidence(inside(assisted, span), inside(totals, span), distance);
+    let paired = evidence(
+        inside(assisted, span),
+        inside(totals, span),
+        distance.estimate,
+    );
     if paired == Evidence::Inconsistent {
         return paired;
     }
@@ -288,7 +316,7 @@ impl History<'_> {
         &self,
         span: Span,
         pair: crate::journal::Readings,
-        distance: Option<Change>,
+        distance: DriveDistance,
     ) -> Evidence {
         let during = inside(self.assisted, span);
         let inner = measured(during, inside(self.totals, span), distance);
@@ -383,11 +411,16 @@ pub fn drives(
                 end: Some(span.end),
             };
             let pair = drive_pair(&samples, ValueField::Odometer, span.start, span.end);
-            let distance = pair
+            let estimate = pair
                 .start
                 .zip(pair.end)
                 .map(|(a, b)| Change::between(a.value, b.value))
                 .filter(|d| d.miles >= 0.0 && (d.miles * MILE_IN_KM).is_finite());
+            let distance = DriveDistance {
+                estimate,
+                both_shifts: pair.start.is_some_and(|s| s.at == span.start)
+                    && pair.end.is_some_and(|s| s.at == span.end),
+            };
             let evidence = if meets_loss(period, span.end, &gaps.items) {
                 Evidence::Loss
             } else if truncated {
@@ -395,30 +428,13 @@ pub fn drives(
             } else {
                 history.observe(span, pair, distance)
             };
-            let minimum_share_percent = match (evidence, distance) {
-                (
-                    Evidence::Observed {
-                        assisted_km,
-                        total_km: None,
-                        ..
-                    },
-                    Some(d),
-                ) if assisted_km > 0.0
-                    && d.miles > 0.0
-                    && pair.start.is_some_and(|s| s.at == span.start)
-                    && pair.end.is_some_and(|s| s.at == span.end) =>
-                {
-                    Some((assisted_km / (d.miles * MILE_IN_KM) * 100.0).min(100.0))
-                }
-                _ => None,
-            };
             Drive {
                 span,
-                distance_km: distance
+                distance_km: estimate
                     .filter(|_| !truncated)
                     .map(|d| d.miles * MILE_IN_KM),
                 evidence,
-                minimum_share_percent,
+                minimum_share_percent: distance.minimum_share(evidence),
             }
         })
         .collect();
