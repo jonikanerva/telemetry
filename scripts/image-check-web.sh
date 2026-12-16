@@ -47,7 +47,9 @@
 # The container publishes its port on 127.0.0.1:18081 of the host, so the
 # port must be free.
 #
-# Two modes need no Docker. scripts/image-check-web-test.sh uses them:
+# Three modes need no Docker. scripts/image-check-web-test.sh uses them:
+#   scripts/image-check-web.sh log FILE
+#     Checks a synthetic container log with WEB_TEST_DB_PASSWORD.
 #   scripts/image-check-web.sh imports < NM_OUTPUT
 #     Applies the import check of step 1 to the output of
 #     `nm -D --undefined-only`.
@@ -222,11 +224,39 @@ check_ignore_file() {
   return "$missing"
 }
 
+database_password=image-check-web-password
+
+# A failure may be the very leak this check detects. Never echo the log,
+# including on an earlier failure before we have checked it.
+fail() {
+  echo "image-check-web: FAIL: $1" >&2
+  exit 1
+}
+
+check_log_file() {
+  # Pass both literal patterns on stdin, never in a process argument.
+  if grep -F -q -f - "$1" <<EOF
+$database_password
+$auth_password
+EOF
+  then
+    fail "the log holds a dummy secret"
+  else
+    [ "$?" -eq 1 ] || fail "could not check the log for secrets"
+  fi
+  lines="$(grep -c . "$1" || true)"
+  [ "$lines" -gt 0 ] || fail "the log is empty"
+  grep . "$1" | jq -e -R 'fromjson? // error("not JSON")' > /dev/null ||
+    fail "a log line is not JSON"
+  echo "log: $lines JSON lines, no dummy secret"
+}
+
 case "${1:-}" in
+  log) auth_password=${WEB_TEST_DB_PASSWORD:?missing fixture password}; check_log_file "${2:?log needs a path}"; exit ;;
   imports) check_imports; exit ;;
   ignore-file) check_ignore_file "${2:?ignore-file needs a path}" "${3:-}"; exit ;;
   '') ;;
-  *) echo "usage: $0 [imports | ignore-file IGNORE_FILE [TABLE_FILE]]" >&2; exit 2 ;;
+  *) echo "usage: $0 [log FILE | imports | ignore-file IGNORE_FILE [TABLE_FILE]]" >&2; exit 2 ;;
 esac
 
 name=web-image-check
@@ -238,30 +268,11 @@ container_port=8080
 base="http://127.0.0.1:$host_port"
 # A fixed commit SHA of 40 lowercase hex digits; only the format matters.
 sha=0123456789abcdef0123456789abcdef01234567
-database_password=image-check-web-password
 auth_password=$(openssl rand -hex 24)
 budget_bytes=100000000
 work="$(mktemp -d)"
 
-show_log() {
-  echo "image-check-web: the log of the container:" >&2
-  docker logs "$name" >&2 2>&1 || true
-}
-
-fail() {
-  echo "image-check-web: FAIL: $1" >&2
-  show_log
-  logs_shown=1
-  exit 1
-}
-
-# An unexpected error (set -e) also shows the log of the container.
 cleanup() {
-  status=$?
-  if [ "$status" -ne 0 ] && [ -z "${logs_shown:-}" ]; then
-    echo "image-check-web: FAIL: exit status $status" >&2
-    show_log
-  fi
   for container in $all_names; do
     docker rm -f "$container" >/dev/null 2>&1 || true
   done
@@ -275,13 +286,14 @@ in_container() {
 }
 
 start_container() {
+  DATABASE_URL="postgresql://telemetry_web:$database_password@127.0.0.1:1/neondb" \
+  WEB_AUTH_DATABASE_URL="postgresql://neondb_owner:$auth_password@localhost:5432/neondb?sslrootcert=/tmp/auth-ca.crt" \
   docker run -d --name "$name" "$@" \
     --network "container:$auth_db" \
     --volume "$work/tls/ca.crt:/tmp/auth-ca.crt:ro" \
     -e PORT="$container_port" \
     -e RAILWAY_GIT_COMMIT_SHA="$sha" \
-    -e DATABASE_URL="postgresql://telemetry_web:$database_password@127.0.0.1:1/neondb" \
-    -e WEB_AUTH_DATABASE_URL \
+    -e DATABASE_URL -e WEB_AUTH_DATABASE_URL \
     -e WEB_PUBLIC_ORIGIN=https://tesla.calmdonut.com \
     "$tag" >/dev/null
 }
@@ -340,20 +352,12 @@ check_sigterm() {
 
 check_log() {
   docker logs "$name" > "$work/log" 2>&1
-  if grep -q -F -e "$database_password" -e "$auth_password" "$work/log"; then
-    fail "the log holds a dummy secret"
-  fi
-  lines="$(grep -c . "$work/log" || true)"
-  [ "$lines" -gt 0 ] || fail "the log is empty"
-  grep . "$work/log" | jq -e -R 'fromjson? // error("not JSON")' > /dev/null ||
-    fail "a log line is not JSON"
-  echo "log: $lines JSON lines, no dummy secret"
+  check_log_file "$work/log"
 }
 
 echo "image-check-web: build"
 docker build --pull -f webapp/Dockerfile -t "$tag" .
 WEB_TEST_DB_PASSWORD=$auth_password scripts/test-postgres.sh web "$auth_db" "$work/tls" "$host_port"
-export WEB_AUTH_DATABASE_URL="postgresql://neondb_owner:$auth_password@localhost:5432/neondb?sslrootcert=/tmp/auth-ca.crt"
 
 echo "image-check-web: start"
 started_at="$(date +%s)"
