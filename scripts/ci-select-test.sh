@@ -33,6 +33,7 @@ image='run_image_check=true run_vuln=false'
 check 'documents only' pull_request "$none" STACK.md README.md docs/adr/0016-proportionate-delivery.md
 check 'web source' pull_request "$image" web/src/main.tsx
 check 'server source' pull_request "$image" crates/server/src/app.rs
+check 'image login database' pull_request "$image" scripts/test-postgres.sh
 check 'image-check script' pull_request "$image" scripts/image-check-web.sh
 check 'resolver check in both images' pull_request "$image" scripts/image-check-resolver.sh
 check 'Cargo.lock' pull_request "$all" Cargo.lock

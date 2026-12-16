@@ -3,7 +3,6 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ApiRequestError, api, unwrap } from 'telemetry-web-api-client';
 import type { LoginOptions, Pair } from 'telemetry-web-api-client';
 
-import { LoginForm } from './LoginForm.js';
 import { assertPasskey, canAuthenticate, passkeyMessage } from './passkey.js';
 import './passkeys.css';
 
@@ -13,7 +12,6 @@ export function PasskeyLogin({ redirect }: Props) {
   const [generation, refresh] = useState(0);
   const [options, setOptions] = useState<LoginOptions>();
   const [message, setMessage] = useState('');
-  const [password, choosePassword] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,29 +51,6 @@ export function PasskeyLogin({ redirect }: Props) {
       </section>
     );
 
-  if (options.password_enabled && (password || !options.pair)) {
-    return (
-      <>
-        <LoginForm redirect={redirect} />
-        {options.setup_available ? (
-          <a className="back-link" href="/palautus">
-            Ota pääsyavain käyttöön
-          </a>
-        ) : null}
-        {options.pair ? (
-          <button
-            className="text-button"
-            onClick={() => {
-              choosePassword(false);
-              reload();
-            }}
-          >
-            Palaa pääsyavaimeen
-          </button>
-        ) : null}
-      </>
-    );
-  }
   return (
     <section className="access">
       <h1>Kirjaudu sisään</h1>
@@ -85,17 +60,7 @@ export function PasskeyLogin({ redirect }: Props) {
         <p>Ota ensimmäinen pääsyavain käyttöön palautuskoodilla.</p>
       )}
       <div className="access-links">
-        <a href="/palautus">Palauta pääsy</a>
-        {options.password_enabled ? (
-          <button
-            className="text-button"
-            onClick={() => {
-              choosePassword(true);
-            }}
-          >
-            Käytä salasanaa
-          </button>
-        ) : null}
+        <a href="/palautus">{options.pair ? 'Palauta pääsy' : 'Ota pääsyavain käyttöön'}</a>
       </div>
     </section>
   );

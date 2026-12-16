@@ -34,7 +34,6 @@ use std::time::Duration;
 use serde_json::Value;
 use telemetry_web_server::auth::agent::{TOKEN_HASH_VARIABLE, TokenDigest};
 use telemetry_web_server::auth::origin::{ORIGIN_VARIABLE, PublicOrigin};
-use telemetry_web_server::auth::password::HASH_VARIABLE;
 use telemetry_web_server::shutdown::SHUTDOWN_DEADLINE;
 
 const DOCKERFILE: &str = "webapp/Dockerfile";
@@ -395,10 +394,9 @@ fn the_settings_table_of_stack_md_holds_the_same_values() {
 }
 
 /// The server accepts the documented public origin at its start, the
-/// origin is the custom domain, and the hash row names the variable that
-/// the server reads.
+/// origin is the custom domain, and the agent digest is optional.
 #[test]
-fn the_public_origin_and_the_hash_variable_agree_with_the_code() {
+fn the_public_origin_and_the_agent_variable_agree_with_the_code() {
     assert!(PublicOrigin::parse(railway::PUBLIC_ORIGIN).is_ok());
     // The origin of the CSRF rule is the custom domain over HTTPS.
     assert_eq!(
@@ -406,10 +404,6 @@ fn the_public_origin_and_the_hash_variable_agree_with_the_code() {
         format!("https://{}", railway::CUSTOM_DOMAIN)
     );
     assert_eq!(ORIGIN_VARIABLE, "WEB_PUBLIC_ORIGIN");
-    assert_eq!(HASH_VARIABLE, "WEB_PASSWORD_HASH");
-    let hash = stack_row(&format!("`{HASH_VARIABLE}`"));
-    assert!(hash.contains("set by the owner"), "{hash}");
-    assert!(hash.contains("a secret"), "{hash}");
     // The agent token digest is optional: unset is valid and turns agent
     // access off.
     assert_eq!(TOKEN_HASH_VARIABLE, "WEB_AGENT_TOKEN_SHA256");

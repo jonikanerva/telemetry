@@ -20,7 +20,7 @@ import it.
 - **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
 - **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
   - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
-  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, `WEB_AUTH_DATABASE_URL`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
+  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_AUTH_DATABASE_URL`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
   - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_config.json` (ADR 0018).
   - The release path and its checks: the Railway settings of the services `telemetry` and `telemetry-web` (§15), every image input (the watch paths of §15), the CI jobs `ci`, `vuln`, and `image-check` (`.github/workflows/ci.yml`), the check tasks of `mise.toml`, `deny.toml`, `scripts/`, and the ignore files in `docs/security/`.
 - A hard line is about the consequence, not the file path.
@@ -186,7 +186,7 @@ reads the Rust version from `rust-toolchain.toml`
 | `contract` | Writes `contract/openapi.json` (`telemetry-web-server export-openapi`) and generates `packages/api-client/src/generated/` from it with Hey API. Run it after a change of an HTTP type or route, and commit both. |
 | `contract-check` | `scripts/contract-check.sh`: exports and generates in a scratch directory and compares the complete trees with `diff -r` (also added and deleted files). It never writes the working tree. |
 | `test`   | `scripts/test-postgres.sh local -- mise run test-db`: a new local test server (below), then task `test-db`. |
-| `test-db` | Hidden. `cargo nextest run --workspace --locked --no-fail-fast` without the tests that need Neon (below), the server tests with the feature `test-server`, `cargo test --doc --workspace --locked` (task `doctest`), and task `test-web`: Vitest, then the Playwright journeys in chromium with a desktop viewport against the debug test server (`telemetry-web-server serve-test`) with the real router, middleware, and built SPA, in one worker (the session store and the login throttle of the test server are global, ADR 0012). |
+| `test-db` | Hidden. `cargo nextest run --workspace --locked --no-fail-fast` without the tests that need Neon (below), the server tests with the feature `test-server`, `cargo test --doc --workspace --locked` (task `doctest`), and task `test-web`: Vitest, then the Playwright journeys in chromium with desktop and device-sized viewports against the debug test server (`telemetry-web-server serve-test`) with the real router, middleware, and built SPA, in one worker (the passkey store and request limits of the test server are global, ADR 0024). |
 | `test-neon` | The tests that need Neon (below), against the Neon branch `test` (`NEON_TEST_DATABASE_URL`). Not part of `verify`. Run it after a change of `crates/ingest/src/storage/`, `db/`, `migrations/`, or a TLS crate in `Cargo.lock`, and before an ingest release (ADR 0017). |
 | `verify` | The static checks of task `checks` (Rust and Prettier format checks, `lint`, `contract-check`, `cargo deny --locked check`, `pnpm audit --prod=false`, `cargo shear`, Gitleaks, the syntax of the config files and scripts, the script tests, no tracked `.env*`, `secrets/`, `.bin/`, or `node_modules/` path), then `build`, then `sqlx-check` and `test` on one local test server. |
 | `ci`     | The CI job `ci`: `checks`, the SQLx check, `build`, and `test-db` against the server that `scripts/test-postgres.sh ci` starts on the runner. A green `ci` job is the required CI run of the full check (§14). |
@@ -194,7 +194,7 @@ reads the Rust version from `rust-toolchain.toml`
 | `sqlx-prepare` | `scripts/sqlx-metadata.sh prepare` on a local test server: writes `crates/<crate>/.sqlx/` the same way after a change of a query or a migration. |
 | `deps`   | The dependency freshness check (below). |
 | `vuln`   | The vulnerability check (below). |
-| `image-check` | CI only. `scripts/image-check.sh` builds `ingest/Dockerfile` and checks the running container without a database, without an init, with the init of Docker (`--init`, as on Railway), and as user 10001 (must fail). `scripts/image-check-web.sh` builds `webapp/Dockerfile` and checks the web container: user 10001, `/health`, the security headers, the problem document of an unknown API path, a missing asset (404, never `index.html`), the version in `index.html`, gzip assets, SIGTERM, the image size, no secret in the log, and the libraries and glibc imports of the server (W3, W4, W5 of `docs/security/image-advisories.md`). Each script header lists its checks. `scripts/image-check-web-test.sh` (in `checks`) tests the import check with symbol-name fixtures, and fails when an entry of `docs/security/osv-scanner-web-debian.toml` rests on W5 without a row in the import table of `image-check-web.sh`. |
+| `image-check` | CI only. `scripts/image-check.sh` builds `ingest/Dockerfile` and checks the running container without a database, without an init, with the init of Docker (`--init`, as on Railway), and as user 10001 (must fail). `scripts/image-check-web.sh` builds `webapp/Dockerfile` and checks the web container with a temporary PostgreSQL login store over TLS: user 10001, `/health`, the security headers, the problem document of an unknown API path, a missing asset (404, never `index.html`), the version in `index.html`, gzip assets, SIGTERM, the image size, no secret in the log, and the libraries and glibc imports of the server (W3, W4, W5 of `docs/security/image-advisories.md`). Each script header lists its checks. `scripts/image-check-web-test.sh` (in `checks`) tests the import check with symbol-name fixtures, and fails when an entry of `docs/security/osv-scanner-web-debian.toml` rests on W5 without a row in the import table of `image-check-web.sh`. |
 
 Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the membership of `neon_superuser` (`the_roles_get_the_privileges_of_adr_0002`, `the_role_script_is_idempotent`). They run only in `test-neon` (ADR 0017). The filter of `test-db` and the filter of `test-neon` are complements.
 
@@ -258,9 +258,9 @@ Scope and gaps of `verify`:
   the feature `test-server`, which the release image does not build.
   `pnpm audit` sends the package names and versions of `pnpm-lock.yaml` to
   the audit endpoint of the npm registry; it sends no product data.
-- Supported browser: Chrome on a desktop viewport (ADR 0010). No engine
-  evidence for a phone browser (every iOS browser uses WebKit). Reassess
-  when the owner starts to use the product on a phone.
+- Automated browser checks use Chromium and a virtual authenticator.
+  The owner verified direct sign-in on Mac and iPhone and QR approval
+  for a second browser and the parked car (ADR 0024).
 - Prettier formats the TypeScript packages and their config files, not the
   Markdown documents.
 
@@ -273,12 +273,12 @@ UTC) runs only `vuln`; GitHub disables a schedule after 60
 days without activity. The token can only read the contents; there is no
 repository secret and no `pull_request_target` trigger; each third-party
 action is pinned to a full commit SHA. `image-check` pushes no image and
-has no secret and no database. A `pull_request` run tests the merge with
-the base. On a pull request, the first job `select` runs
+uses a fresh local PostgreSQL login store and no production secrets.
+A `pull_request` run tests the merge with the base. On a pull request, the first job `select` runs
 `scripts/ci-select.sh` on the changed files (the diff of the merge commit
 to the base). `ci` always runs. `image-check` runs only when an image
-input changes: a watch path of either service (§15) or
-`scripts/image-check*.sh`. `vuln` runs only when a `vuln` input (below)
+input changes (a watch path of either service in §15,
+`scripts/image-check*.sh`, or `scripts/test-postgres.sh`). `vuln` runs only when a `vuln` input (below)
 changes. A change of `ci.yml`, `mise.toml`, or `scripts/ci-select.sh`
 runs every job. A push to `main` runs every job. The selection fails safe:
 an unknown event, a failed or empty diff, a quoted path, or a failed
@@ -392,7 +392,6 @@ check names it. A row is a gate only where a check enforces it.
 | Startup to `/health` | ≤ 1 s, release image on linux/amd64 | Printed in whole seconds (container start included) by `image-check-web.sh` in CI | Not a gate: the script waits at most 30 s |
 | Battery API, cold Neon | ≤ 8 s total | Not measured: the shared test compute did not suspend during experiment E3 (ADR 0013) | Post-release check on Railway (`docs/web-release.md`, "Battery API read time") |
 | Resident memory | steady ≤ 128 MiB, peak ≤ 256 MiB | Not measured | Railway metrics after the release |
-| Concurrency | Argon2 ≤ 1 | Not applicable in S1 | Owned by S2 |
 | Lab experience | LCP ≤ 2.5 s, CLS ≤ 0.1 (Chromium, desktop viewport, 4× CPU slowdown); no field data | Not measured | Owned by S4 |
 | Web use of Neon | ≤ 10 CU-hours each month | Not measured: each request wakes the compute only for its read; the owner's agent polls a few times a day, with no rate limit (ADR 0020) | Neon usage after the first week of web use (ADR 0013, reassessment) |
 
@@ -462,7 +461,7 @@ of the web server. A feature that only the web server uses is in
 | webpki-roots, web | 1.0.12 | none | Mozilla trust roots for the outgoing client, also used by SQLx | CDLA-Permissive-2.0 |
 | rustls, web | 0.23.49 | server crate: `aws_lc_rs`, `std`, `tls12` | HTTPS client and local TLS of `serve-test` with explicit aws-lc-rs provider | Apache-2.0 OR ISC OR MIT |
 | tokio-rustls, web test server | 0.26.6 | server crate, optional (feature `test-server`): none | Tokio TLS acceptor of `serve-test` | MIT OR Apache-2.0 |
-| argon2, web | 0.6.0 | server crate: `alloc`, `password-hash` | Argon2id verification of the login and the command `hash-password` (ADR 0012); `opt-level = 3` in the dev profile | MIT OR Apache-2.0 |
+| aws-lc-rs, web dev | 1.20.0 | none added | Sign ephemeral WebAuthn assertions for router and database tests with the existing passki crypto provider | ISC AND (Apache-2.0 OR ISC) |
 | hmac, web | 0.13.0 | none | Authenticate the cookie before any database lookup (ADR 0024) | Apache-2.0 OR MIT |
 | passki, web | 0.5.1 | `aws-lc-rs` only | WebAuthn registration and assertion with required user verification (ADR 0024) | Apache-2.0 |
 | subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) and agent token digests (ADR 0020) | BSD-3-Clause |
@@ -869,7 +868,7 @@ and checks that this table holds the same values.
 | Watch paths             | `/webapp/**`, `/web/**`, `/packages/**`, `/crates/server/**`, `/crates/domain/**`, `/crates/*/Cargo.toml`, `/Cargo.toml`, `/Cargo.lock`, `/.cargo/**`, `/rust-toolchain.toml`, `/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/.npmrc`, `/tsconfig.base.json`, `/.dockerignore` | Service settings, one pattern each line | Each input of the image; another change starts no deployment. |
 | Custom start command    | None | Service settings | The image `CMD` runs `telemetry-web-server serve`. |
 | Pre-deploy command      | None | Service settings | The web service applies no migration. |
-| Healthcheck path        | `/health` | Service settings | The handler needs no database. Startup loads the bounded login store when configured. |
+| Healthcheck path        | `/health` | Service settings | The handler needs no database. Startup loads the required login store. |
 | Healthcheck timeout     | 300 s (the default) | Variable `RAILWAY_HEALTHCHECK_TIMEOUT_SEC`, or unset | The server answers within 1 s of the start. |
 | `PORT`                  | `8080` | Variable `PORT` | The port of the server and of the healthcheck; the image `EXPOSE` line names it. |
 | Draining time           | 15 s | Variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | SIGTERM to SIGKILL; the shutdown deadline is 10 s. |
@@ -881,7 +880,6 @@ and checks that this table holds the same values.
 | Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address. Owner authentication protects the data (ADR 0024). |
 | `WEB_PUBLIC_ORIGIN`     | `https://tesla.calmdonut.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
 | `WEB_AUTH_DATABASE_URL` | Secret: a URL of the role `telemetry_auth` in the login schema | Variable `WEB_AUTH_DATABASE_URL` | Passkey credentials and revocable browser sessions. Prepare the schema first. |
-| `WEB_PASSWORD_HASH`     | The Argon2id PHC string of the owner password; a secret | Variable `WEB_PASSWORD_HASH`, set by the owner | Temporary during the owner trial. Without it the login store is required and password login returns 404. |
 | `SPOT_PRICE_API_KEY` | Optional secret, raw bearer key | Web service variable only | Enables historical and published prices from spot-price (ADR 0023). Unset disables prices. |
 | `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. README gives accepted ranges. |
 | `WEB_AGENT_TOKEN_SHA256` | Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits | Variable `WEB_AGENT_TOKEN_SHA256`, set by the owner | The guard checks the agent token against it (ADR 0020); unset turns agent access off; a malformed value stops the server at the start. |
@@ -896,12 +894,9 @@ version that `/health` reports. The image `ENV` line sets `WEB_STATIC_DIR`;
 do not set it as a service variable: a service variable replaces the image
 value. `webapp/Dockerfile` has no `ARG` line, so no secret reaches a build
 step.
-The owner makes `WEB_PASSWORD_HASH` with `telemetry-web-server
-hash-password` on the owner's computer (README, "Web password"); the hash
-never passes through an agent, a PR, or a log. The owner makes the agent
-token and `WEB_AGENT_TOKEN_SHA256` with `telemetry-web-server
-new-agent-token` the same way (README, "Agent token"); only the owner's
-agent gets the token.
+The owner generates the agent token and `WEB_AGENT_TOKEN_SHA256` locally
+with `telemetry-web-server new-agent-token` (README, "Agent token").
+Only the owner's agent gets the token.
 
 ### Lead authority (ADR 0004, ADR 0018, ADR 0019, ADR 0021)
 

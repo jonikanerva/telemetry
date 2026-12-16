@@ -1300,16 +1300,6 @@
               }
             }
           },
-          "404": {
-            "description": "Passkeys are not configured.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Request too large.",
             "content": {
@@ -1420,16 +1410,6 @@
           },
           "403": {
             "description": "The request did not come from the application origin.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Passkeys are not configured.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1556,16 +1536,6 @@
               }
             }
           },
-          "404": {
-            "description": "Passkeys are not configured.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Request too large.",
             "content": {
@@ -1668,16 +1638,6 @@
           },
           "403": {
             "description": "The request did not come from the application origin.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Passkeys are not configured.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1796,16 +1756,6 @@
               }
             }
           },
-          "404": {
-            "description": "Passkeys are not configured.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Request too large.",
             "content": {
@@ -1908,16 +1858,6 @@
           },
           "403": {
             "description": "The request did not come from the application origin.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Passkeys are not configured.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2159,16 +2099,6 @@
               }
             }
           },
-          "404": {
-            "description": "Passkeys are not configured.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "413": {
             "description": "Request too large.",
             "content": {
@@ -2262,134 +2192,6 @@
           },
           "413": {
             "description": "The request body is larger than the limit.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An unexpected error occurred.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The request took too long.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "session"
-        ],
-        "summary": "Logs in with the password and starts a new session.",
-        "description": "The response sets the session cookie. A session cookie of the request\nends first, so a login never keeps a token that the client chose.",
-        "operationId": "login",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The password is correct. The response sets the session cookie.",
-            "headers": {
-              "Set-Cookie": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "The session cookie."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Session"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body is not a valid login request, or the request carries more than one session cookie.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The password is not correct, or the request carries an agent token, which this route does not accept.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The request did not come from the application origin.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Password sign-in is disabled.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body is larger than the limit.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "The body is not JSON.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many login attempts. Retry-After tells when to try again.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5987,8 +5789,6 @@
       "LoginOptions": {
         "type": "object",
         "required": [
-          "password_enabled",
-          "setup_available",
           "pair"
         ],
         "properties": {
@@ -6001,28 +5801,6 @@
                 "type": "null"
               }
             ]
-          },
-          "password_enabled": {
-            "type": "boolean"
-          },
-          "setup_available": {
-            "type": "boolean"
-          }
-        }
-      },
-      "LoginRequest": {
-        "type": "object",
-        "description": "The body of `POST /api/v1/session`.",
-        "required": [
-          "password"
-        ],
-        "properties": {
-          "password": {
-            "type": "string",
-            "format": "password",
-            "description": "The password: 1 to 1024 bytes of UTF-8.",
-            "maxLength": 1024,
-            "minLength": 1
           }
         }
       },
@@ -6813,13 +6591,9 @@
       "Security": {
         "type": "object",
         "required": [
-          "enabled",
           "keys"
         ],
         "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
           "keys": {
             "type": "array",
             "items": {

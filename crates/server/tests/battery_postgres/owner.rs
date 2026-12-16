@@ -7,7 +7,10 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use sqlx::{Connection, PgConnection};
 use telemetry_web_server::app::{AppState, router};
-use telemetry_web_server::auth::password::hash_password;
+#[path = "../support/passkey.rs"]
+mod passkey;
+
+use passkey::{ORIGIN, login_cookie};
 use telemetry_web_server::battery::postgres::DatabaseOptions;
 use telemetry_web_server::config::Config;
 use tower::ServiceExt;
@@ -15,8 +18,6 @@ use tower::ServiceExt;
 use super::{admin, cleanup, execute, new_prefix, run_roles, url_for};
 
 const GRANTS: &str = include_str!("../../../../db/auth-roles.sql");
-const ORIGIN: &str = "https://telemetry.test";
-const PASSWORD: &str = "owner fixture password only";
 
 async fn setup(owner: &mut PgConnection, name: &str, password: &str) {
     execute(
@@ -35,19 +36,18 @@ async fn setup(owner: &mut PgConnection, name: &str, password: &str) {
     }
 }
 
-async fn web(db: &DatabaseOptions, password: Option<&str>) -> Router {
+async fn web(db: &DatabaseOptions) -> Router {
     let mut config = Config::from_vars(|name| match name {
         "PORT" => Some(OsString::from("8080")),
         "WEB_STATIC_DIR" => Some(OsString::from("../../web")),
         "WEB_PUBLIC_ORIGIN" => Some(OsString::from(ORIGIN)),
-        "WEB_PASSWORD_HASH" => password.map(OsString::from),
         "WEB_AUTH_DATABASE_URL" | "DATABASE_URL" => {
             Some(OsString::from("postgres://unused@localhost/test"))
         }
         _ => None,
     })
     .unwrap();
-    config.auth.database = Some(db.clone());
+    config.auth.database = db.clone();
     let state = AppState::from_config(&config);
     state.auth.prepare().await.unwrap();
     router(state, &config.static_files)
@@ -62,9 +62,7 @@ async fn call(app: &Router, method: &str, path: &str, token: &str) -> axum::resp
                 .header(header::ORIGIN, ORIGIN)
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(header::COOKIE, token)
-                .body(Body::from(
-                    serde_json::json!({"password":PASSWORD}).to_string(),
-                ))
+                .body(Body::from("{}"))
                 .unwrap(),
         )
         .await
@@ -114,14 +112,16 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
     let db = DatabaseOptions::with_schema(&url_for(&name, &password), &name).unwrap();
     access(&mut owner, &prefix, &name, &db).await;
 
-    let mut hash = Vec::new();
-    hash_password(&mut PASSWORD.as_bytes(), &mut hash).unwrap();
-    let hash = String::from_utf8(hash).unwrap();
-    verify_login_after_preload(&db, hash.trim(), &mut owner, &name).await;
-    verify_independent_deadlines(&db, hash.trim(), &mut owner).await;
-    verify_session_limit(&db, hash.trim(), &mut owner).await;
-    let first = web(&db, Some(hash.trim())).await;
-    let sign_in = call(&first, "POST", "/api/v1/session", "").await;
+    sqlx::query("UPDATE owner_access SET credentials=$1 WHERE singleton")
+        .bind(serde_json::json!([passkey::record()]))
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    verify_login_after_preload(&db, &mut owner, &name).await;
+    verify_independent_deadlines(&db, &mut owner).await;
+    verify_session_limit(&db, &mut owner).await;
+    let first = web(&db).await;
+    let sign_in = passkey::login(&first, "").await;
     assert_eq!(sign_in.status(), StatusCode::OK);
     let cookie = sign_in.headers()[header::SET_COOKIE]
         .to_str()
@@ -142,7 +142,8 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
             out
         },
     );
-    assert_ne!(leaked, cookie);
+    let (secret, _) = cookie.split_once('.').unwrap();
+    assert_ne!(leaked, secret);
     drop(first);
     // Exercise the first activity after at least a minute of idle time.
     execute(
@@ -154,7 +155,7 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
         .fetch_one(&mut owner)
         .await
         .unwrap();
-    let second = web(&db, Some(hash.trim())).await;
+    let second = web(&db).await;
     assert_eq!(
         call(&second, "GET", "/api/v1/session", &leaked)
             .await
@@ -172,9 +173,9 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
         .await
         .unwrap();
     assert!(after.to_jiff() > before.to_jiff());
-    verify_overlapping_process(&db, hash.trim(), &second, cookie).await;
+    verify_overlapping_process(&db, &second, cookie).await;
     drop(second);
-    let third = web(&db, None).await;
+    let third = web(&db).await;
     assert_eq!(
         call(&third, "GET", "/api/v1/session", cookie)
             .await
@@ -183,7 +184,7 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
     );
     assert_eq!(
         call(&third, "POST", "/api/v1/session", "").await.status(),
-        StatusCode::NOT_FOUND
+        StatusCode::METHOD_NOT_ALLOWED
     );
     assert_eq!(
         call(&third, "POST", "/api/v1/passkey/recover", "")
@@ -201,15 +202,10 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
     cleanup(&mut owner, &prefix).await;
 }
 
-async fn verify_overlapping_process(
-    db: &DatabaseOptions,
-    hash: &str,
-    serving: &Router,
-    cookie: &str,
-) {
+async fn verify_overlapping_process(db: &DatabaseOptions, serving: &Router, cookie: &str) {
     // Railway can start the next process before it switches traffic.
     // This process saw the live session during its startup read.
-    let overlapping = web(db, Some(hash)).await;
+    let overlapping = web(db).await;
     assert_eq!(
         call(&overlapping, "GET", "/api/v1/session", cookie)
             .await
@@ -237,17 +233,12 @@ async fn verify_overlapping_process(
     drop(overlapping);
 }
 
-async fn verify_login_after_preload(
-    db: &DatabaseOptions,
-    hash: &str,
-    owner: &mut PgConnection,
-    role: &str,
-) {
+async fn verify_login_after_preload(db: &DatabaseOptions, owner: &mut PgConnection, role: &str) {
     // Start the replacement before the old process has handled a login.
-    let serving = web(db, Some(hash)).await;
-    let replacement = web(db, Some(hash)).await;
-    let receiver = web(db, Some(hash)).await;
-    let signed_in = call(&serving, "POST", "/api/v1/session", "").await;
+    let serving = web(db).await;
+    let replacement = web(db).await;
+    let receiver = web(db).await;
+    let signed_in = passkey::login(&serving, "").await;
     assert_eq!(signed_in.status(), StatusCode::OK);
     let cookie = signed_in.headers()[header::SET_COOKIE]
         .to_str()
@@ -263,7 +254,7 @@ async fn verify_login_after_preload(
             .status(),
         StatusCode::OK
     );
-    let sibling = call(&serving, "POST", "/api/v1/session", "").await;
+    let sibling = passkey::login(&serving, "").await;
     let other = sibling.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
@@ -296,7 +287,7 @@ async fn verify_login_after_preload(
 
     let logout = call(&replacement, "DELETE", "/api/v1/session", cookie).await;
     assert_eq!(logout.status(), StatusCode::NO_CONTENT);
-    let restarted = web(db, Some(hash)).await;
+    let restarted = web(db).await;
     assert_eq!(
         call(&restarted, "GET", "/api/v1/session", other)
             .await
@@ -325,18 +316,6 @@ async fn verify_login_after_preload(
     );
 }
 
-async fn login_cookie(app: &Router, presented: &str) -> String {
-    let reply = call(app, "POST", "/api/v1/session", presented).await;
-    assert_eq!(reply.status(), StatusCode::OK);
-    reply.headers()[header::SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned()
-}
-
 async fn stored_times(
     owner: &mut PgConnection,
     digest: &[u8],
@@ -350,8 +329,8 @@ async fn stored_times(
     (absolute.to_jiff(), idle.to_jiff())
 }
 
-async fn verify_independent_deadlines(db: &DatabaseOptions, hash: &str, owner: &mut PgConnection) {
-    let initial = web(db, Some(hash)).await;
+async fn verify_independent_deadlines(db: &DatabaseOptions, owner: &mut PgConnection) {
+    let initial = web(db).await;
     let a = login_cookie(&initial, "").await;
     let digest: Vec<u8> = sqlx::query_scalar("SELECT digest FROM owner_session")
         .fetch_one(&mut *owner)
@@ -367,8 +346,8 @@ async fn verify_independent_deadlines(db: &DatabaseOptions, hash: &str, owner: &
     .await
     .unwrap();
     let before = stored_times(owner, &digest).await;
-    let serving = web(db, Some(hash)).await;
-    let replacement = web(db, Some(hash)).await;
+    let serving = web(db).await;
+    let replacement = web(db).await;
     assert_eq!(
         call(&serving, "GET", "/api/v1/session", &a).await.status(),
         StatusCode::OK
@@ -387,7 +366,7 @@ async fn verify_independent_deadlines(db: &DatabaseOptions, hash: &str, owner: &
     let third = login_cookie(&replacement, "").await;
     let rotated = login_cookie(&replacement, &third).await;
     assert_eq!(stored_times(owner, &digest).await, renewed);
-    let fresh = web(db, Some(hash)).await;
+    let fresh = web(db).await;
     for ended in [&b, &third] {
         assert_eq!(
             call(&fresh, "GET", "/api/v1/session", ended).await.status(),
@@ -406,7 +385,7 @@ async fn verify_independent_deadlines(db: &DatabaseOptions, hash: &str, owner: &
     );
 }
 
-async fn verify_session_limit(db: &DatabaseOptions, hash: &str, owner: &mut PgConnection) {
+async fn verify_session_limit(db: &DatabaseOptions, owner: &mut PgConnection) {
     // At capacity an expired row goes first. A replacement login must
     // reuse its own slot. Only the next distinct device evicts a live row.
     execute(
@@ -418,7 +397,7 @@ async fn verify_session_limit(db: &DatabaseOptions, hash: &str, owner: &mut PgCo
         FROM generate_series(1,8) AS i",
     )
     .await;
-    let app = web(db, Some(hash)).await;
+    let app = web(db).await;
     let first = login_cookie(&app, "").await;
     let rotated = login_cookie(&app, &first).await;
     let survivors = |bytes: &[Vec<u8>]| {

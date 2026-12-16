@@ -22,9 +22,8 @@ use super::super::agent::{TokenDigest, digest_of_hex};
 use super::super::clock::ShiftableClock;
 use super::super::origin::PublicOrigin;
 use super::super::store::SessionLimits;
-use super::super::throttle::ThrottleLimits;
 use super::super::{Parts, State};
-use super::{FakeVerifier, ORIGIN, PASSWORD, start};
+use super::{ORIGIN, passkey, start};
 use crate::app::{AppState, build_with_api};
 use crate::battery::source::{BatterySource, SnapshotFuture, SourceRequest};
 use crate::config::{StaticFiles, Version};
@@ -242,9 +241,7 @@ impl App {
         let auth = State::from_parts(Parts {
             origin: PublicOrigin::parse(ORIGIN).unwrap(),
             clock: Arc::new(ShiftableClock::new(start())),
-            verifier: Arc::new(FakeVerifier::default()),
             sessions: SessionLimits::OWNER,
-            throttle: ThrottleLimits::DEFAULT,
             agent,
         });
         let source = Arc::new(Counting::default());
@@ -307,15 +304,7 @@ impl App {
 
     /// The session cookie of a browser login.
     async fn login(&self) -> String {
-        let reply = self.send(login_request(&[])).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        reply
-            .set_cookie
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned()
+        passkey::login_cookie(&self.router, "").await
     }
 }
 
@@ -335,20 +324,6 @@ fn request(method: &str, uri: &str, headers: &[(&str, &str)]) -> Request<Body> {
         builder = builder.header(*name, *value);
     }
     builder.body(Body::empty()).unwrap()
-}
-
-fn login_request(headers: &[(&str, &str)]) -> Request<Body> {
-    let mut builder = Request::builder()
-        .method("POST")
-        .uri("/api/v1/session")
-        .header("origin", ORIGIN)
-        .header(CONTENT_TYPE, "application/json");
-    for (name, value) in headers {
-        builder = builder.header(*name, *value);
-    }
-    builder
-        .body(Body::from(json!({ "password": PASSWORD }).to_string()))
-        .unwrap()
 }
 
 fn bearer(token: &str) -> String {
@@ -493,12 +468,6 @@ async fn the_token_cannot_use_the_session_routes_or_start_a_session() {
         let reply = app.send(request(method, path, &auth)).await;
         assert_unauthenticated(&reply, path);
     }
-    // A login with the right password and the token: the guard judges the
-    // token only, so no session starts.
-    let reply = app
-        .send(login_request(&[("authorization", token.as_str())]))
-        .await;
-    assert_unauthenticated(&reply, "login with the token");
     assert_eq!(app.calls(), 0);
 }
 
@@ -649,9 +618,7 @@ async fn the_token_never_reaches_a_log() {
         super::super::State::from_parts(Parts {
             origin: PublicOrigin::parse(ORIGIN).unwrap(),
             clock: Arc::new(ShiftableClock::new(start())),
-            verifier: Arc::new(FakeVerifier::default()),
             sessions: SessionLimits::OWNER,
-            throttle: ThrottleLimits::DEFAULT,
             agent: Some(digest_of_hex(TOKEN)),
         })
     );

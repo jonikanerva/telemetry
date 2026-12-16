@@ -172,6 +172,9 @@ Local files that must never be committed. `.gitignore` excludes them.
 
 ## Owner passkeys
 
+The owner uses one passkey in 1Password. No second vault or password
+is required. The private key stays in the password manager.
+
 Open [Telemetry](https://tesla.calmdonut.com/) and select **Kirjaudu
 tällä laitteella**. To sign in on the parked car or another browser,
 open your bookmark there and scan its QR with your phone camera. Confirm
@@ -191,57 +194,16 @@ Success replaces **all** old keys and ends all sessions. Restarting the
 service disarms recovery. Outside Railway run the same binary command
 `telemetry-web-server reset-passkey` on the web host as its service user.
 
-**Second key.** Sign in, open [Turvallisuus](https://tesla.calmdonut.com/turvallisuus),
-and select **Lisää pääsyavain**. Authenticate with the existing key, save
-the new one in a different vault, and verify it. Use 1Password and Apple
-Passwords. Each removal requires a new assertion and ends all sessions.
-The final key cannot be deleted here. Use recovery to replace it.
+**Manage access.** Open [Turvallisuus](https://tesla.calmdonut.com/turvallisuus)
+to review passkeys and sessions. Additional keys are optional. Adding a key
+requires the existing key and confirmation with the new one. Removing a
+key requires a fresh assertion and ends all sessions. The last key cannot
+be deleted here. Use recovery to replace it.
 
-With the login store enabled, sessions survive releases. They last at most
-90 days or 30 idle days. Select **Kirjaudu ulos kaikilta laitteilta** to
-revoke every session, including the car. A browser can discard its own
-cookies sooner. See [activation and cutover](docs/web-release.md#owner-login).
-
-## Web password
-
-Keep the password during the owner's device trial only. The service
-holds only an Argon2id hash of the password in the
-Railway variable `WEB_PASSWORD_HASH`. The owner makes the hash on the
-owner's computer; the password and the hash never pass through an agent,
-a PR, an issue, or a log.
-
-1. Make a long random password in the password manager. Use 20 or more
-   characters. The command accepts 16 to 1024 bytes.
-2. Copy the password to the clipboard. In the repository on macOS, run
-   these commands. They make the hash and set the variable without a
-   deployment. Neither the password nor the hash appears on the screen,
-   in the shell history, or in the process list. `&&` stops the second
-   step when `hash-password` fails; its error goes to standard error:
-
-   ```sh
-   HASH="$(pbpaste | cargo run --quiet --locked -p telemetry-web-server -- hash-password)" \
-     && printf '%s' "$HASH" \
-     | railway variable set -s telemetry-web -e production --skip-deploys --stdin WEB_PASSWORD_HASH
-   unset HASH
-   ```
-
-   On another system, replace `pbpaste` with `(IFS= read -rs PW &&
-   printf '%s' "$PW")`: `read -s` reads without an echo, and `printf` is a
-   shell builtin.
-3. Clear the clipboard.
-4. The new value applies at the next deployment. Revoke existing
-   sessions from **Turvallisuus** when changing a password.
-
-`hash-password` removes one line end at the end of the input. Every other
-character, also a space, is part of the password. Its output is one line
-that starts with `$argon2id$v=19$m=65536,t=3,p=1$`. The shell command
-substitution `$(...)` removes its line end, and `printf '%s'` adds none.
-
-The server rejects a configured hash outside the
-accepted parameters (`crates/server/src/auth/password.rs`). The error
-names the variable and the reason, never the value.
-
-A server with neither the login store nor a valid password refuses to start.
+Sessions survive releases. They last at most 90 days or 30 idle days.
+A browser can discard its own cookies sooner. Select **Kirjaudu ulos
+kaikilta laitteilta** to revoke every session, including the car.
+See [login store setup](docs/web-release.md#owner-login).
 
 ## Ohjaamo
 
@@ -478,8 +440,7 @@ model inputs, and the parked browser privately before relying on estimates.
 
 ## Agent token
 
-The owner's agent reads the API with a token instead of the password
-(ADR 0020). The token opens only `GET` on three routes:
+The owner's agent reads the API with a separate token (ADR 0020). The token opens only `GET` on three routes:
 `/api/v1/snapshot`, `/api/v1/battery`, and `/api/v1/consumption`. It
 cannot log in, change data, or open another route. The service holds
 only the SHA-256 digest of the token in the optional Railway variable
@@ -673,8 +634,10 @@ the client again, and commit both:
 mise run contract
 ```
 
-The web server reads `PORT`, `WEB_STATIC_DIR` (the image sets it), and the
-optional `RAILWAY_GIT_COMMIT_SHA` (the version). The test server serves
+The web server requires `WEB_PUBLIC_ORIGIN`, `WEB_AUTH_DATABASE_URL`,
+`PORT`, and `WEB_STATIC_DIR` (the image sets it). In production it also
+requires `DATABASE_URL` for telemetry. The optional
+`RAILWAY_GIT_COMMIT_SHA` gives the version. The test server serves
 HTTPS and also reads `WEB_TEST_TLS_CERT` and `WEB_TEST_TLS_KEY`: the PEM
 files of its certificate and key. `e2e/tls-cert.sh` makes a self-signed
 certificate for `localhost` that is valid for 2 days, in the ignored
@@ -685,10 +648,15 @@ cargo build --locked -p telemetry-web-server --features test-server
 pnpm run build:web
 sh e2e/tls-cert.sh e2e/.tls
 PORT=4173 WEB_STATIC_DIR=web/dist WEB_TEST_TLS_CERT=e2e/.tls/cert.pem \
+  WEB_PUBLIC_ORIGIN=https://localhost:4173 WEB_AUTH_DATABASE_URL=postgresql://unused@localhost/test \
   WEB_TEST_TLS_KEY=e2e/.tls/key.pem target/debug/telemetry-web-server serve-test
 ```
 
 Then open <https://localhost:4173> and accept the self-signed certificate.
+`serve-test` uses an in-memory login store and ignores the parsed database
+address. Only this test server implements `POST /test-only/auth/recovery`
+to issue a local enrollment code. The browser journeys use a virtual
+authenticator and the same passkey operations as production.
 
 The GitHub Actions workflow `.github/workflows/ci.yml` also runs
 `mise run ci` on linux/amd64 for each pull request that is not a draft and

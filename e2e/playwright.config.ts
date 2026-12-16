@@ -27,12 +27,6 @@
 // share the throttle bucket and the bound of 8 sessions, and a test could
 // fail because of another test.
 //
-// The server checks the password against WEB_PASSWORD_HASH. The command
-// makes the hash at each start with the `hash-password` command of the
-// same binary, from the test-only password of auth-support.ts. So the
-// repository holds no hash, and the journeys also check that the output of
-// `hash-password` works for a login.
-//
 // The server checks the agent token against WEB_AGENT_TOKEN_SHA256 (ADR
 // 0020). This file computes the digest of the test-only token of
 // auth-support.ts, so the repository holds no digest.
@@ -43,7 +37,7 @@ import process from 'node:process';
 
 import { defineConfig, devices } from '@playwright/test';
 
-import { AGENT_TOKEN, TEST_PASSWORD } from './auth-support.js';
+import { AGENT_TOKEN } from './auth-support.js';
 import { SERVER_VERSION } from './support.js';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..');
@@ -74,16 +68,7 @@ export default defineConfig({
   webServer: {
     // Playwright runs the command in a shell. `exec` makes the server the
     // process that Playwright stops.
-    // `printf '%s'` sends the password without a line end; the command
-    // accepts both forms. A failure of `hash-password` leaves the variable
-    // without a valid hash, and the server then stops at its start check.
-    command: [
-      `sh e2e/tls-cert.sh '${tlsDir}'`,
-      `WEB_PASSWORD_HASH="$(printf '%s' "$E2E_TEST_PASSWORD" | '${serverBinary}' hash-password)"`,
-      'export WEB_PASSWORD_HASH',
-      'unset E2E_TEST_PASSWORD',
-      `exec '${serverBinary}' serve-test`,
-    ].join(' && '),
+    command: `sh e2e/tls-cert.sh '${tlsDir}' && exec '${serverBinary}' serve-test`,
     cwd: repositoryRoot,
     env: {
       PORT: String(port),
@@ -92,7 +77,8 @@ export default defineConfig({
       WEB_TEST_TLS_CERT: path.join(tlsDir, 'cert.pem'),
       WEB_TEST_TLS_KEY: path.join(tlsDir, 'key.pem'),
       WEB_PUBLIC_ORIGIN: new URL(baseURL).origin,
-      E2E_TEST_PASSWORD: TEST_PASSWORD,
+      // serve-test always uses its memory store, even with a configured URL.
+      WEB_AUTH_DATABASE_URL: 'postgresql://unused@localhost/test',
       WEB_AGENT_TOKEN_SHA256: createHash('sha256').update(Buffer.from(AGENT_TOKEN, 'hex')).digest('hex'),
       // The scenario files of the battery journeys (battery.spec.ts).
       WEB_TEST_SCENARIO_DIR: path.join(repositoryRoot, 'e2e', 'scenarios'),

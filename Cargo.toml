@@ -39,7 +39,7 @@ utoipa-axum = { version = "0.3.0", default-features = false }
 passki = { version = "=0.5.1", default-features = false, features = ["aws-lc-rs"] }
 # Password hash of the web login (ADR 0003). The server crate selects the
 # features.
-argon2 = { version = "0.6.0", default-features = false }
+aws-lc-rs = { version = "=1.20.0", default-features = false }
 subtle = { version = "2.6.1", default-features = false }
 # Digest of the agent token of the web server (ADR 0020). sqlx-postgres
 # already builds the same crate for SCRAM.
@@ -74,13 +74,3 @@ print_stderr = "deny"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 let_underscore_must_use = "deny"
-
-# Argon2 without optimisation needs about 2 s for one login at the
-# parameters of `hash-password`, which makes the debug test server of the
-# browser tests too slow. The setting changes only the speed of the debug
-# and test builds; the release build is already optimised.
-[profile.dev.package.argon2]
-opt-level = 3
-
-[profile.dev.package.blake2]
-opt-level = 3

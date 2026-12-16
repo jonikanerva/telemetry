@@ -65,13 +65,9 @@ Rules:
    `railway variable set --skip-deploys <NAME>=<value>`. Do not set
    `WEB_STATIC_DIR`: the image sets it, and a service variable replaces
    the image value.
-   - The server requires `WEB_PUBLIC_ORIGIN` and at least one of
-     `WEB_AUTH_DATABASE_URL` or the transitional `WEB_PASSWORD_HASH`.
-     It refuses an invalid setting or an unavailable configured login store.
-   - The owner sets `WEB_PASSWORD_HASH` (README, "Web password"). The
-     lead does not ask for the value and does not read it back. To check
-     that the variable exists, list only the names:
-     `railway variable list --json | jq -r 'keys[]'`.
+   - The server requires `WEB_PUBLIC_ORIGIN` and `WEB_AUTH_DATABASE_URL`.
+     It refuses an invalid setting or an unavailable login store. Check
+     variable names only. A deployment needs no owner password or hash.
    - `WEB_AGENT_TOKEN_SHA256` is optional (ADR 0020). The owner sets it
      (README, "Agent token"); the lead does not ask for the token or the
      digest. Without it, agent access is off and every request with an
@@ -162,17 +158,14 @@ This leaves the old web release and the raw schema compatible throughout.
    unset OWNER_DATABASE_URL TELEMETRY_AUTH_PASSWORD
    ```
 
-3. Keep the owner password hash. Release the web image. Confirm health,
-   unauthenticated denials, and the absence of a code issuer on HTTP.
-   The owner runs [first enrollment](../README.md#owner-passkeys) privately,
-   tests direct sign-in with each vault, and scans a QR from the parked
-   car at `/lataus`. Check the comparison number, bookmark, reload, and
-   sign-out everywhere. Check a recovery on the first vault before
-   enrolling the second, since a completed recovery invalidates old keys.
-4. Only after owner confirmation, sign out everywhere and remove
-   `WEB_PASSWORD_HASH`. Deploy in passkey-only mode and verify that
-   the password endpoint refuses a POST and that both credentials still
-   work. Then retire the migration-only password implementation and tests.
+3. Release the web image. Confirm health, unauthenticated denials, and
+   the absence of a code issuer on HTTP. On first installation the owner
+   runs [first enrollment](../README.md#owner-passkeys) privately. One
+   1Password key suffices for direct sign-in and phone approval of a QR
+   from the parked car. Confirm the comparison number and bookmark.
+4. Keep credentials and sessions across routine releases. Operator
+   recovery replaces every key and revokes all sessions, so never use
+   recovery as a release check. Verify recovery with the isolated tests.
    Never store a passkey, recovery code, browser token, or service secret
    in release evidence.
 
@@ -207,6 +200,7 @@ with its reason.
 | User of the process    | `railway ssh -- grep -e ^Uid -e ^Gid /proc/1/status /proc/[0-9]*/status`                    | The server process has `Uid` and `Gid` 10001.                                                                |
 | No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, an agent token, a price, or a price service key. Record only the count of such lines. |
 | API without a session  | `curl -s -i https://tesla.calmdonut.com/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| Password login retired | Same-origin JSON `POST /api/v1/session` with `{}` | `405 method_not_allowed` and no session cookie. A configured owner can use a local passkey or QR approval. |
 | Battery API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
 | Snapshot API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" https://tesla.calmdonut.com/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
@@ -234,7 +228,7 @@ Privacy rules of the measurement:
   and the times.
 
 Who and when: the owner runs the measurement, because only the owner
-can log in with the owner password. The lead prepares the commands and
+can log in with the passkey. The lead prepares the commands and
 records the result.
 
 Make each request in one of two ways:
@@ -280,11 +274,9 @@ When a check fails:
 Use a rollback in the Railway deployment view. Railway restores the image
 and the custom variables of the selected deployment
 (<https://docs.railway.com/deployments/deployment-actions>). The web
-process runs no migration. Keep the isolated login schema intact. During
-the owner trial a prior password-only image can run with its original
-configuration. After cutover, use a passkey-capable release without a
-password variable. A code rollback must never silently re-enable a
-retired credential. If login data was lost or restored from a backup,
+process runs no migration. Keep the isolated login schema
+intact. Choose a passkey-capable deployment with no password variable.
+A rollback must never re-enable a retired credential. If login data was lost or restored from a backup,
 use operator recovery before resuming use. After a rollback, compare the variables and the settings with
 STACK.md section 15 and repeat steps 4 to 6 of section 1 before the next
 merge.

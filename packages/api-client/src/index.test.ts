@@ -244,20 +244,29 @@ describe('getHealth with an empty success body', () => {
   });
 });
 
-describe('login', () => {
-  it('posts the password as JSON and returns the session', async () => {
-    const { client, requests } = clientWith(() => Promise.resolve(json(200, SESSION)));
-    expect(await client.login('correct horse')).toEqual({ ok: true, data: SESSION });
+describe('starting a passkey login', () => {
+  it('posts the request as JSON without an account identifier', async () => {
+    const { client, requests } = clientWith(() =>
+      Promise.resolve(
+        json(200, {
+          step: 'authenticate',
+          ticket: 'a'.repeat(64),
+          options: '{}',
+          number: null,
+        }),
+      ),
+    );
+    expect((await client.startPasskey({})).ok).toBe(true);
     const request = requests[0];
-    expect(request?.url).toBe(`${BASE_URL}/api/v1/session`);
+    expect(request?.url).toBe(`${BASE_URL}/api/v1/passkey/start`);
     expect(request?.method).toBe('POST');
     expect(request?.headers.get('Content-Type')).toBe('application/json');
-    expect(await request?.json()).toEqual({ password: 'correct horse' });
+    expect(await request?.json()).toEqual({});
   });
 
   it('returns invalid_credentials, which is not a session loss', async () => {
     const { client } = clientWith(() => Promise.resolve(problem(401, 'invalid_credentials')));
-    const result = await client.login('wrong');
+    const result = await client.startPasskey({});
     expect(result).toMatchObject({ ok: false, error: { kind: 'problem', problem: { code: 'invalid_credentials' } } });
     if (!result.ok) {
       expect(isUnauthenticated(result.error)).toBe(false);
@@ -266,7 +275,7 @@ describe('login', () => {
 
   it('returns login_throttled with retry_after_seconds', async () => {
     const { client } = clientWith(() => Promise.resolve(problem(429, 'login_throttled', { retry_after_seconds: 42 })));
-    expect(await client.login('x')).toMatchObject({
+    expect(await client.startPasskey({})).toMatchObject({
       ok: false,
       error: { kind: 'problem', problem: { code: 'login_throttled', status: 429, retry_after_seconds: 42 } },
     });
@@ -276,12 +285,12 @@ describe('login', () => {
     const { client } = clientWith(() =>
       Promise.resolve(new Response('', { status: 200, headers: { 'Content-Length': '0' } })),
     );
-    expect(await client.login('x')).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
+    expect(await client.startPasskey({})).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
   });
 
   it('returns network when no response arrives', async () => {
     const { client } = clientWith(() => Promise.reject(new TypeError('fetch failed')));
-    expect(await client.login('x')).toEqual({ ok: false, error: { kind: 'network' } });
+    expect(await client.startPasskey({})).toEqual({ ok: false, error: { kind: 'network' } });
   });
 });
 
@@ -754,18 +763,14 @@ describe('owner login contract', () => {
       Promise.resolve(
         json(200, {
           pair: { scan, number: '0023', ignored: 'x' },
-          setup_available: false,
-          password_enabled: false,
         }),
       ),
     );
     expect(await client.createPair()).toEqual({
       ok: true,
-      data: { pair: { scan, number: '0023' }, setup_available: false, password_enabled: false },
+      data: { pair: { scan, number: '0023' } },
     });
-    const malformed = clientWith(() =>
-      Promise.resolve(json(200, { pair: { scan, number: 1234 }, setup_available: false, password_enabled: false })),
-    );
+    const malformed = clientWith(() => Promise.resolve(json(200, { pair: { scan, number: 1234 } })));
     expect(await malformed.client.createPair()).toEqual({
       ok: false,
       error: { kind: 'invalid_response', status: 200 },

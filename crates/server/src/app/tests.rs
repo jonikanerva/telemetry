@@ -287,7 +287,7 @@ async fn a_declared_body_above_16_kib_is_a_413_problem() {
 
     let above = HttpRequest::builder()
         .method("POST")
-        .uri("/api/v1/session")
+        .uri("/api/v1/passkey/start")
         .header(CONTENT_LENGTH, BODY_LIMIT_BYTES + 1)
         .body(Body::from(vec![b'x'; BODY_LIMIT_BYTES + 1]))
         .unwrap();

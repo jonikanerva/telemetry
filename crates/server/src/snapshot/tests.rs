@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::body::{Body, to_bytes};
-use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
+use axum::http::header::{CONTENT_TYPE, COOKIE};
 use axum::http::{Request, StatusCode};
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -33,7 +33,6 @@ use crate::problem::{PROBLEM_CONTENT_TYPE, ProblemCode};
 use crate::test_support::TempDir;
 
 pub(crate) const NOW: &str = "2026-12-06T12:00:00Z";
-const ORIGIN: &str = "https://telemetry.test";
 
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
@@ -284,8 +283,6 @@ pub(crate) async fn router_with(
     source: Arc<Fixed>,
     auth: crate::auth::State,
 ) -> (axum::Router, String) {
-    use crate::auth::tests::PASSWORD;
-
     let dir = TempDir::new();
     dir.write("index.html", b"<meta content=\"__TELEMETRY_VERSION__\">");
     let files = StaticFiles::load(dir.path()).unwrap();
@@ -299,22 +296,7 @@ pub(crate) async fn router_with(
         calendar,
     );
     let router = app::router(state, &files);
-    let login = Request::builder()
-        .method("POST")
-        .uri("/api/v1/session")
-        .header("origin", ORIGIN)
-        .header(CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({ "password": PASSWORD }).to_string()))
-        .unwrap();
-    let response = router.clone().oneshot(login).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let cookie = response.headers()[SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-        .to_owned();
+    let cookie = crate::auth::tests::passkey::login_cookie(&router, "").await;
     (router, cookie)
 }
 

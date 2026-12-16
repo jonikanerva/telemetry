@@ -7,8 +7,8 @@ and restart behaviour in ADR 0012. ADR 0020 still isolates the agent.
 ## Decision
 
 One owner has up to eight labelled credentials for `tesla.calmdonut.com`.
-Use the exact HTTPS origin from `WEB_PUBLIC_ORIGIN`. The owner registers
-independent keys with 1Password and Apple Passwords. Passki verifies
+Use the exact HTTPS origin from `WEB_PUBLIC_ORIGIN`. One passkey in
+1Password is sufficient. Additional keys are optional. Passki verifies
 registration and assertion with mandatory user verification. Require
 discoverable credentials. Public login never lists credential IDs.
 Check the returned owner handle, credential, signature, and counter.
@@ -91,8 +91,15 @@ A restart may shorten the idle window by less than a minute. Logging out
 revokes the session immediately. A restore of old auth data can restore
 revoked access. Prefer fresh operator recovery after loss or compromise.
 
-During the owner's device trial the existing password works only while
-`WEB_PASSWORD_HASH` is configured. Keep it until both vaults, recovery,
-and the parked car have passed the owner checks. Clear all sessions at
-cutover. The agent token stays unchanged. See [web release](../web-release.md)
-for activation, rollback, and the final cutover.
+## Password retirement
+
+The owner confirmed direct 1Password login on Mac and iPhone and phone
+approval of a second browser and the parked car on 16 December 2026.
+The owner chose one vault. Operator recovery covers loss of that key.
+
+First enrollment through recovery revoked every earlier session. The
+release check found no successful password login between enrollment and
+disabling the password. Keep the sessions issued with passkeys. The
+session cookie and the login schema are unchanged. The service requires
+the login store and has no password route. Roll back only to a release
+with password access disabled. See [web release](../web-release.md).

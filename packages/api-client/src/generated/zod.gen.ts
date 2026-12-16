@@ -644,13 +644,6 @@ export const zLastDrive = z.object({
     state: zDriveState
 });
 
-/**
- * The body of `POST /api/v1/session`.
- */
-export const zLoginRequest = z.object({
-    password: z.string().min(1).max(1024)
-});
-
 export const zManage = z.union([
     z.object({
         action: z.enum(['add']),
@@ -678,9 +671,7 @@ export const zPair = z.object({
 });
 
 export const zLoginOptions = z.object({
-    pair: zPair.nullable(),
-    password_enabled: z.boolean(),
-    setup_available: z.boolean()
+    pair: zPair.nullable()
 });
 
 export const zParkingObservation = z.object({
@@ -900,7 +891,6 @@ export const zRoutePreviews = z.object({
 });
 
 export const zSecurity = z.object({
-    enabled: z.boolean(),
     keys: z.array(zKeyInfo)
 });
 
@@ -1537,13 +1527,6 @@ export const zLogoutResponse = z.void();
  * The request has a valid session.
  */
 export const zGetSessionResponse = zSession;
-
-export const zLoginBody = zLoginRequest;
-
-/**
- * The password is correct. The response sets the session cookie.
- */
-export const zLoginResponse = zSession;
 
 export const zGetSinceChargeQuery = z.object({
     end: z.iso.date()

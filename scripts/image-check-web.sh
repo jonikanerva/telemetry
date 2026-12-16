@@ -6,11 +6,9 @@
 #
 # The container gets the variables of a Railway start: PORT, a commit SHA
 # in RAILWAY_GIT_COMMIT_SHA, WEB_PUBLIC_ORIGIN, a DATABASE_URL with a dummy
-# password, and a WEB_PASSWORD_HASH that the `hash-password` command of
-# the image makes from a test-only password (the server checks the hash
-# at its start, ADR 0012). The log must show neither the dummy password
-# nor the hash. No database answers. The checks:
-#
+# password, and an isolated TLS PostgreSQL login store. The vehicle
+# database stays unreachable. The log must show neither test password.
+# The checks:
 #  1. The server is PID 1 and runs as user and group 10001 (real,
 #     effective, saved, and file system), with no permitted and no
 #     effective capabilities. The script prints the supplementary groups,
@@ -22,7 +20,7 @@
 #     docs/security/image-advisories.md, "Web image").
 #  2. /health answers 200 with the JSON status ok, the version of
 #     RAILWAY_GIT_COMMIT_SHA, and Cache-Control no-store, without a
-#     database.
+#     vehicle database.
 #  3. Each security header of the server has its value on /, on /health,
 #     on an unknown /api/ path, and on an asset.
 #  4. An unknown /api/v1/ path answers 404 with application/problem+json,
@@ -49,7 +47,9 @@
 # The container publishes its port on 127.0.0.1:18081 of the host, so the
 # port must be free.
 #
-# Two modes need no Docker. scripts/image-check-web-test.sh uses them:
+# Three modes need no Docker. scripts/image-check-web-test.sh uses them:
+#   scripts/image-check-web.sh log FILE
+#     Checks a synthetic container log with WEB_TEST_DB_PASSWORD.
 #   scripts/image-check-web.sh imports < NM_OUTPUT
 #     Applies the import check of step 1 to the output of
 #     `nm -D --undefined-only`.
@@ -224,47 +224,55 @@ check_ignore_file() {
   return "$missing"
 }
 
+database_password=image-check-web-password
+
+# A failure may be the very leak this check detects. Never echo the log,
+# including on an earlier failure before we have checked it.
+fail() {
+  echo "image-check-web: FAIL: $1" >&2
+  exit 1
+}
+
+check_log_file() {
+  # Pass both literal patterns on stdin, never in a process argument.
+  if grep -F -q -f - "$1" <<EOF
+$database_password
+$auth_password
+EOF
+  then
+    fail "the log holds a dummy secret"
+  else
+    [ "$?" -eq 1 ] || fail "could not check the log for secrets"
+  fi
+  lines="$(grep -c . "$1" || true)"
+  [ "$lines" -gt 0 ] || fail "the log is empty"
+  grep . "$1" | jq -e -R 'fromjson? // error("not JSON")' > /dev/null ||
+    fail "a log line is not JSON"
+  echo "log: $lines JSON lines, no dummy secret"
+}
+
 case "${1:-}" in
+  log) auth_password=${WEB_TEST_DB_PASSWORD:?missing fixture password}; check_log_file "${2:?log needs a path}"; exit ;;
   imports) check_imports; exit ;;
   ignore-file) check_ignore_file "${2:?ignore-file needs a path}" "${3:-}"; exit ;;
   '') ;;
-  *) echo "usage: $0 [imports | ignore-file IGNORE_FILE [TABLE_FILE]]" >&2; exit 2 ;;
+  *) echo "usage: $0 [log FILE | imports | ignore-file IGNORE_FILE [TABLE_FILE]]" >&2; exit 2 ;;
 esac
 
 name=web-image-check
-all_names="web-image-check web-image-check-init"
+auth_db="web-image-check-postgres-$$"
+all_names="web-image-check web-image-check-init $auth_db"
 tag=telemetry-web:check
 host_port=18081
 container_port=8080
 base="http://127.0.0.1:$host_port"
 # A fixed commit SHA of 40 lowercase hex digits; only the format matters.
 sha=0123456789abcdef0123456789abcdef01234567
-database_password=image-check-web-password
-# A test-only password, never a real one. The hash comes after the build.
-test_password='image-check-web test-only password'
-password_hash=
+auth_password=$(openssl rand -hex 24)
 budget_bytes=100000000
 work="$(mktemp -d)"
 
-show_log() {
-  echo "image-check-web: the log of the container:" >&2
-  docker logs "$name" >&2 2>&1 || true
-}
-
-fail() {
-  echo "image-check-web: FAIL: $1" >&2
-  show_log
-  logs_shown=1
-  exit 1
-}
-
-# An unexpected error (set -e) also shows the log of the container.
 cleanup() {
-  status=$?
-  if [ "$status" -ne 0 ] && [ -z "${logs_shown:-}" ]; then
-    echo "image-check-web: FAIL: exit status $status" >&2
-    show_log
-  fi
   for container in $all_names; do
     docker rm -f "$container" >/dev/null 2>&1 || true
   done
@@ -278,12 +286,14 @@ in_container() {
 }
 
 start_container() {
+  DATABASE_URL="postgresql://telemetry_web:$database_password@127.0.0.1:1/neondb" \
+  WEB_AUTH_DATABASE_URL="postgresql://neondb_owner:$auth_password@localhost:5432/neondb?sslrootcert=/tmp/auth-ca.crt" \
   docker run -d --name "$name" "$@" \
-    -p "127.0.0.1:$host_port:$container_port" \
+    --network "container:$auth_db" \
+    --volume "$work/tls/ca.crt:/tmp/auth-ca.crt:ro" \
     -e PORT="$container_port" \
     -e RAILWAY_GIT_COMMIT_SHA="$sha" \
-    -e DATABASE_URL="postgresql://telemetry_web:$database_password@127.0.0.1:1/neondb" \
-    -e WEB_PASSWORD_HASH="$password_hash" \
+    -e DATABASE_URL -e WEB_AUTH_DATABASE_URL \
     -e WEB_PUBLIC_ORIGIN=https://tesla.calmdonut.com \
     "$tag" >/dev/null
 }
@@ -342,26 +352,12 @@ check_sigterm() {
 
 check_log() {
   docker logs "$name" > "$work/log" 2>&1
-  if grep -q -F -e "$database_password" -e "$password_hash" "$work/log"; then
-    fail "the log holds a dummy secret"
-  fi
-  lines="$(grep -c . "$work/log" || true)"
-  [ "$lines" -gt 0 ] || fail "the log is empty"
-  grep . "$work/log" | jq -e -R 'fromjson? // error("not JSON")' > /dev/null ||
-    fail "a log line is not JSON"
-  echo "log: $lines JSON lines, no dummy secret"
+  check_log_file "$work/log"
 }
 
 echo "image-check-web: build"
 docker build --pull -f webapp/Dockerfile -t "$tag" .
-# The hash of the test-only password, made by the server binary of the
-# image (README, "Web password").
-password_hash="$(printf '%s' "$test_password" |
-  docker run --rm -i --entrypoint /usr/local/bin/telemetry-web-server "$tag" hash-password)"
-case "$password_hash" in
-  '$argon2id$v=19$m=65536,t=3,p=1$'*) ;;
-  *) fail "hash-password of the image gave no Argon2id hash" ;;
-esac
+WEB_TEST_DB_PASSWORD=$auth_password scripts/test-postgres.sh web "$auth_db" "$work/tls" "$host_port"
 
 echo "image-check-web: start"
 started_at="$(date +%s)"
@@ -438,6 +434,16 @@ echo "image-check-web: 4. the session API without a cookie"
 expect_header Content-Type application/problem+json /api/v1/session
 jq -e '.code == "unauthenticated" and .status == 401' "$work/body" > /dev/null ||
   fail "/api/v1/session body: $(head -c 200 "$work/body")"
+
+[ "$(request /api/v1/session -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 405 ] ||
+  fail "the retired password method did not return 405"
+[ "$(request /api/v1/pair -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 200 ] ||
+  fail "the server cannot read the empty login store"
+jq -e '. == {"pair":null}' "$work/body" >/dev/null || fail "expected recovery only before enrollment"
+case "$(request /test-only/auth/recovery -X POST)" in
+  404|405) ;;
+  *) fail "unexpected response from test recovery path" ;;
+esac
 
 echo "image-check-web: 5. missing asset"
 [ "$(request /assets/nope.js)" = 404 ] || fail "/assets/nope.js does not answer 404"

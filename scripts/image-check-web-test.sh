@@ -1,7 +1,8 @@
 #!/bin/sh
-# Tests the import check of scripts/image-check-web.sh (W4 and W5 of
-# docs/security/image-advisories.md, "Web image") without Docker:
+# Tests the log and import checks of scripts/image-check-web.sh without Docker.
 #
+# - The "log" mode must reject either fixture password without exposing
+#   it in the command arguments or the diagnostic.
 # - The "imports" mode with symbol-name fixtures in the format of
 #   `nm -D --undefined-only`: each fixture is the name of a glibc function,
 #   not code. A faulty name fails the check, and a permitted name passes.
@@ -28,6 +29,37 @@ fail() {
   echo "image-check-web-test: FAIL: $*" >&2
   failures=$((failures + 1))
 }
+
+# Inspect grep's arguments on clean and rejected logs without recording them.
+mkdir "$work/bin"
+cat > "$work/bin/grep" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *"$WEB_TEST_DB_PASSWORD"*|*image-check-web-password*) : > "$ARG_LEAK" ;;
+esac
+exec "$REAL_GREP" "$@"
+EOF
+chmod +x "$work/bin/grep"
+marker=fixture-auth-marker
+real_grep=$(command -v grep)
+check_log() {
+  REAL_GREP="$real_grep" ARG_LEAK="$work/arg-leak" WEB_TEST_DB_PASSWORD=$marker \
+    PATH="$work/bin:$PATH" sh "$script" log "$work/log" > "$work/out" 2>&1
+}
+echo '{"message":"listening"}' > "$work/log"
+check_log || fail "a clean log was rejected"
+for value in "$marker" image-check-web-password; do
+  printf '{"message":"prefix-%s-suffix"}\n' "$value" > "$work/log"
+  if check_log; then
+    fail "a log holding a fixture password passed"
+  elif ! grep -q 'the log holds a dummy secret' "$work/out"; then
+    fail "a log holding a fixture password failed for another reason"
+  fi
+  case "$(cat "$work/out")" in
+    *"$value"*) fail "the failure printed the fixture password" ;;
+  esac
+done
+[ ! -e "$work/arg-leak" ] || fail "a fixture password reached grep's arguments"
 
 # rejects SYMBOL: the import check fails on a list with SYMBOL among
 # permitted imports, and names SYMBOL.

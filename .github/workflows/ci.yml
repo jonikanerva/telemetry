@@ -121,8 +121,8 @@ jobs:
   image-check:
     # Builds ingest/Dockerfile and webapp/Dockerfile with the Docker engine
     # of the hosted runner and checks the running containers (STACK.md §3,
-    # task image-check). The job pushes nothing and uses no secret and no
-    # database.
+    # task image-check). The web check starts an isolated test login
+    # database. The job pushes nothing and uses no production secrets.
     name: mise run image-check (linux/amd64)
     needs: select
     if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.select.outputs.run_image_check != 'false' }}

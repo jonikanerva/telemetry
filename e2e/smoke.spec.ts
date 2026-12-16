@@ -5,13 +5,13 @@
 
 import type { Page } from '@playwright/test';
 
-import { calendarScenario, loginByApi, resetAuth } from './auth-support.js';
+import { calendarScenario, openSession, resetAuth } from './auth-support.js';
 import { SERVER_VERSION, cspViolations, expect, recordCspViolations, recordForeignRequests, test } from './support.js';
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   await resetAuth(request);
   await calendarScenario(page, baseURL ?? '');
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
 });
 
 test.describe('shell', () => {

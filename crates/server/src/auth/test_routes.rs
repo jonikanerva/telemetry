@@ -3,16 +3,14 @@
 //! The browser tests share one test server, so each test starts from a
 //! known state:
 //!
-//! - `POST /test-only/auth/reset`: ends every session, fills the throttle
-//!   bucket, and sets the clock offset back to zero. 204.
+//! - `POST /test-only/auth/reset`: clear sessions, credentials, pending
+//!   requests, and the clock offset. 204.
+//! - `POST /test-only/auth/recovery`: issue a one-use test code.
 //! - `POST /test-only/auth/advance?seconds=N`: moves the clock of the
 //!   session rules forward by `N` seconds (1 to 31536000), for the expiry
 //!   journeys. 204, or 400 for another value.
 //! - `GET /test-only/auth/stats`: the counts since the last reset, as JSON
-//!   `{"refused_origin": n, "verifications": n}`: requests that the origin
-//!   rule refused, and password verifications that started. The CSRF
-//!   journey checks with them that a request of another site starts no
-//!   verification.
+//!   `{"refused_origin": n}`: requests refused by the origin rule.
 //!
 //! The release image never enables the feature, so these routes never
 //! exist in production. `crate::test_routes` mounts them outside the API
@@ -48,7 +46,6 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Default)]
 pub struct Stats {
     refused_origin: AtomicU64,
-    verifications: AtomicU64,
 }
 
 impl Stats {
@@ -56,27 +53,20 @@ impl Stats {
         self.refused_origin.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn count_verification(&self) {
-        self.verifications.fetch_add(1, Ordering::Relaxed);
-    }
-
     fn reset(&self) {
         self.refused_origin.store(0, Ordering::Relaxed);
-        self.verifications.store(0, Ordering::Relaxed);
     }
 }
 
 #[derive(Debug, Serialize)]
 struct StatsBody {
     refused_origin: u64,
-    verifications: u64,
 }
 
 async fn stats(Extract(auth): Extract<State>) -> Json<StatsBody> {
     let stats = &auth.0.test_stats;
     Json(StatsBody {
         refused_origin: stats.refused_origin.load(Ordering::Relaxed),
-        verifications: stats.verifications.load(Ordering::Relaxed),
     })
 }
 
@@ -85,11 +75,8 @@ async fn reset(Extract(auth): Extract<State>) -> Response {
         clock.reset();
     }
     auth.0.ledger.reset().await;
-    if let Some(service) = &auth.0.passkeys {
-        service.reset(auth.now());
-    }
+    auth.0.passkeys.reset(auth.now());
     auth.0.test_stats.reset();
-    auth.0.throttle.reset(auth.now().mono);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -117,10 +104,9 @@ async fn advance(
 // Test-only substitute for the operator's Unix socket. The public recovery
 // and WebAuthn handlers are identical in both builds.
 async fn recovery(Extract(auth): Extract<State>) -> Response {
-    let (Some(service), Ok(code)) = (&auth.0.passkeys, super::token::SessionToken::generate())
-    else {
+    let Ok(code) = super::token::SessionToken::generate() else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    service.arm(code.digest(), auth.now());
+    auth.0.passkeys.arm(code.digest(), auth.now());
     Json(code.to_hex()).into_response()
 }

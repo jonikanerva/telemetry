@@ -26,7 +26,7 @@ ALL='/.github/workflows/ci.yml /mise.toml /scripts/ci-select.sh'
 # one line each) and the scripts of the job image-check.
 INGEST_WATCH='/ingest/** /crates/ingest/** /crates/*/Cargo.toml /db/** /migrations/** /.cargo/** /Cargo.toml /Cargo.lock /rust-toolchain.toml /.dockerignore'
 WEB_WATCH='/webapp/** /web/** /packages/** /crates/server/** /crates/domain/** /crates/*/Cargo.toml /Cargo.toml /Cargo.lock /.cargo/** /rust-toolchain.toml /package.json /pnpm-lock.yaml /pnpm-workspace.yaml /.npmrc /tsconfig.base.json /.dockerignore'
-IMAGE_SCRIPTS='/scripts/image-check.sh /scripts/image-check-web.sh /scripts/image-check-resolver.sh'
+IMAGE_SCRIPTS='/scripts/image-check.sh /scripts/image-check-web.sh /scripts/image-check-resolver.sh /scripts/test-postgres.sh'
 # Inputs of vuln (STACK.md §3, "Result rules"): the manifests, the
 # lockfiles that osv-scanner reads, the scanner configuration, the
 # Dockerfiles, and the deployment facts of the ignore files.
