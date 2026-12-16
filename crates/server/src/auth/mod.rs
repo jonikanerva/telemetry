@@ -1,56 +1,15 @@
-//! Login, session, and logout under `/api/v1` (ADR 0003, ADR 0012).
-//!
-//! Routes:
-//!
-//! | Route | Response |
-//! | ----- | -------- |
-//! | `GET /api/v1/session` | 200 [`Session`] for a valid session, else 401 `unauthenticated` |
-//! | `POST /api/v1/session` `{"password": "..."}` | 200 [`Session`] and a new session cookie, 401 `invalid_credentials`, 429 `login_throttled`, 400, 413, 415 |
-//! | `DELETE /api/v1/session` | 204 and a cookie that removes the session cookie, also without a session |
-//!
-//! The guard ([`protect`]) runs before every handler of a documented API
-//! route (design §3):
-//!
-//! 1. A request with an `Authorization` header is an agent request
-//!    ([`agent`], ADR 0020). Only the agent rules judge it: a valid agent
-//!    token on a `GET` route of [`agent::AGENT_ROUTES`] passes, every
-//!    other agent request gets 401 `unauthenticated`. The guard reads no
-//!    cookie and no session for it, so the token cannot open the session
-//!    routes or start a session.
-//! 2. A request with a method other than `GET` and `HEAD` must pass the
-//!    origin rule ([`origin`]), else 403 `forbidden_origin`.
-//! 3. Every API route except the routes of [`PUBLIC_ROUTES`] needs a valid
-//!    session, else 401 `unauthenticated`. The rule is "deny unless
-//!    listed": a new route of a later slice is protected without a change
-//!    here. No handler behind the guard runs for a request without a
-//!    session, so such a request never reaches the database.
-//!
-//! An unknown path under `/api` is not a documented route; it stays the
-//! 404 problem `not_found` of `crate::app`.
-//!
-//! Parts:
-//!
-//! - [`token`]: the session token and its constant-time compare.
-//! - [`cookie`]: the cookie name, its attributes, and the header parser.
-//! - [`store`]: the sessions in memory, with the lifetimes and the bound.
-//! - [`throttle`]: the global login throttle and the verification slot.
-//! - [`password`]: the Argon2id hash, its startup check, the verifier,
-//!   and the command `hash-password`.
-//! - [`origin`]: the public origin and the CSRF rule.
-//! - [`agent`]: the agent token, its digest, its route allowlist, and the
-//!   command `new-agent-token`.
-//! - [`clock`]: the monotonic and wall clocks of the rules.
-//!
-//! Log events (field `reason` only, from a closed set of static words; no
-//! password, hash, cookie, or token): `agent_request`, `login_succeeded`, `login_failed`,
-//! `login_throttled`, `login_rejected`, `login_failed_internal`,
-//! `session_evicted`, `logout`, and `request_refused`.
+//! Web authentication. Only the listed ceremonies and session resource
+//! run before authentication. Agent tokens cannot enter any of them.
+//! ADR 0024 describes the transition from password to passkey sessions.
 
 pub mod agent;
 pub mod clock;
 pub mod cookie;
+mod ledger;
 pub mod origin;
+mod passkeys;
 pub mod password;
+pub mod recovery;
 pub mod responses;
 pub mod store;
 #[cfg(feature = "test-server")]
@@ -60,7 +19,7 @@ pub mod token;
 
 use std::fmt;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use axum::Json;
 use axum::body::{Body, HttpBody as _};
@@ -77,18 +36,32 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use self::clock::{Clock, Now, SystemClock};
+use self::ledger::{Book, Ledger};
 use self::origin::PublicOrigin;
 use self::password::{Argon2Verifier, StoredHash, Verification, Verifier};
-use self::store::{Deadlines, Removal, SessionLimits, SessionStore};
+use self::store::{Created, Deadlines, Removal, SessionLimits};
 use self::throttle::{LoginThrottle, ThrottleLimits};
 use crate::app::AppState;
+use crate::battery::postgres::DatabaseOptions;
 use crate::config::{ConfigError, Vars};
 use crate::problem::{Problem, ProblemCode};
 use crate::wire::Instant;
 
-/// The routes that need no session: the health check and the session
-/// resource itself. The session handlers check the session themselves.
-pub const PUBLIC_ROUTES: [&str; 2] = ["/health", "/api/v1/session"];
+/// Only these endpoints can run without a session. Each public finish
+/// operation checks the server-side purpose and its one-use proof.
+pub const PUBLIC_ROUTES: [&str; 8] = [
+    "/health",
+    "/api/v1/session",
+    "/api/v1/pair",
+    "/api/v1/pair/poll",
+    "/api/v1/passkey/start",
+    "/api/v1/passkey/finish",
+    "/api/v1/passkey/register",
+    "/api/v1/passkey/recover",
+];
+
+/// Connection of the isolated login role. Never used for vehicle data.
+pub const AUTH_DATABASE_URL: &str = "WEB_AUTH_DATABASE_URL";
 
 /// The largest login body in bytes.
 pub const LOGIN_BODY_LIMIT: usize = 4 * 1024;
@@ -97,7 +70,9 @@ pub const LOGIN_BODY_LIMIT: usize = 4 * 1024;
 #[derive(Debug, Clone)]
 pub struct Config {
     /// The Argon2id hash of the password, from `WEB_PASSWORD_HASH`.
-    pub password_hash: StoredHash,
+    pub password_hash: Option<StoredHash>,
+    /// Separate, least-privilege connection for the login records.
+    pub database: Option<DatabaseOptions>,
     /// The public origin, from `WEB_PUBLIC_ORIGIN`.
     pub origin: PublicOrigin,
     /// The digest of the agent token, from the optional
@@ -114,11 +89,29 @@ impl Config {
     ///
     /// Returns [`ConfigError`] for a missing or invalid variable.
     pub fn from_vars(vars: &Vars<'_>) -> Result<Self, ConfigError> {
-        let password_hash = StoredHash::from_variable(vars.get(password::HASH_VARIABLE))?;
+        let database = vars
+            .get(AUTH_DATABASE_URL)
+            .map(|value| {
+                value
+                    .to_str()
+                    .and_then(|url| DatabaseOptions::with_schema(url, ledger::SCHEMA))
+                    .ok_or(ConfigError::Invalid {
+                        name: AUTH_DATABASE_URL,
+                        reason: "expected a PostgreSQL URL",
+                    })
+            })
+            .transpose()?;
+        let hash = vars.get(password::HASH_VARIABLE);
+        let password_hash = if database.is_some() && hash.is_none() {
+            None
+        } else {
+            Some(StoredHash::from_variable(hash)?)
+        };
         let origin = PublicOrigin::from_variable(vars.get(origin::ORIGIN_VARIABLE))?;
         let agent_token = agent::TokenDigest::from_variable(vars.get(agent::TOKEN_HASH_VARIABLE))?;
         Ok(Self {
             password_hash,
+            database,
             origin,
             agent_token,
         })
@@ -133,9 +126,10 @@ pub struct State(Arc<Inner>);
 struct Inner {
     origin: PublicOrigin,
     clock: Arc<dyn Clock>,
-    store: Mutex<SessionStore>,
+    ledger: Ledger,
+    passkeys: Option<passkeys::Service>,
     throttle: LoginThrottle,
-    verifier: Arc<dyn Verifier>,
+    verifier: Option<Arc<dyn Verifier>>,
     agent: Option<agent::TokenDigest>,
     #[cfg(feature = "test-server")]
     test_clock: Option<Arc<clock::ShiftableClock>>,
@@ -175,26 +169,49 @@ impl State {
     /// the limits of the owner decision.
     #[must_use]
     pub fn new(config: &Config) -> Self {
-        Self::from_parts(Parts {
-            origin: config.origin.clone(),
-            clock: Arc::new(SystemClock),
-            verifier: Arc::new(Argon2Verifier::new(config.password_hash.clone())),
-            sessions: SessionLimits::OWNER,
-            throttle: ThrottleLimits::DEFAULT,
-            agent: config.agent_token.clone(),
-        })
+        Self::configured(config, Arc::new(SystemClock), false)
     }
 
-    /// A state from its parts.
+    fn configured(config: &Config, clock: Arc<dyn Clock>, testing: bool) -> Self {
+        let now = clock.now();
+        let enabled = config.database.is_some() || testing;
+        Self(Arc::new(Inner {
+            origin: config.origin.clone(),
+            // Never attach the test-only recovery endpoint to a real login store.
+            ledger: Ledger::new(
+                if testing {
+                    None
+                } else {
+                    config.database.clone()
+                },
+                SessionLimits::OWNER,
+            ),
+            passkeys: enabled.then(|| passkeys::Service::new(&config.origin, now)),
+            clock,
+            throttle: LoginThrottle::new(ThrottleLimits::DEFAULT, now.mono),
+            verifier: config
+                .password_hash
+                .clone()
+                .map(|hash| Arc::new(Argon2Verifier::new(hash)) as Arc<dyn Verifier>),
+            agent: config.agent_token.clone(),
+            #[cfg(feature = "test-server")]
+            test_clock: None,
+            #[cfg(feature = "test-server")]
+            test_stats: test_routes::Stats::default(),
+        }))
+    }
+
+    /// The test adapters use the same paths with in-memory storage.
     #[must_use]
     pub fn from_parts(parts: Parts) -> Self {
         let now = parts.clock.now();
         Self(Arc::new(Inner {
+            passkeys: Some(passkeys::Service::new(&parts.origin, now)),
             origin: parts.origin,
-            store: Mutex::new(SessionStore::new(parts.sessions)),
+            ledger: Ledger::new(None, parts.sessions),
             throttle: LoginThrottle::new(parts.throttle, now.mono),
             clock: parts.clock,
-            verifier: parts.verifier,
+            verifier: Some(parts.verifier),
             agent: parts.agent,
             #[cfg(feature = "test-server")]
             test_clock: None,
@@ -203,26 +220,27 @@ impl State {
         }))
     }
 
+    /// Load the bounded session and credential set before serving traffic.
+    ///
+    /// # Errors
+    /// Fails closed if a configured store is unavailable or invalid.
+    pub async fn prepare(&self) -> Result<(), ProblemCode> {
+        self.0.ledger.read(self.0.clock.as_ref(), |_| ()).await
+    }
+
     fn now(&self) -> Now {
         self.0.clock.now()
     }
 
-    fn store(&self) -> std::sync::MutexGuard<'_, SessionStore> {
-        // A panic while the lock is held cannot leave the store in a state
-        // that breaks a rule: each method changes it in one step.
-        self.0.store.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Uses the session of the one well-formed session cookie of the
-    /// request. Returns its deadlines and the time of the check. The guard
-    /// has already refused a request with more than one session cookie.
-    fn session_of(&self, headers: &HeaderMap) -> (Option<Deadlines>, Now) {
+    async fn session_of(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<(Deadlines, Now)>, ProblemCode> {
         let presented = cookie::presented(headers);
-        let now = self.now();
-        let deadlines = presented
-            .token()
-            .and_then(|token| self.store().touch(token, now));
-        (deadlines, now)
+        let Some(token) = presented.token() else {
+            return Ok(None);
+        };
+        self.0.ledger.touch(self.0.clock.as_ref(), token).await
     }
 }
 
@@ -239,18 +257,11 @@ impl FromRef<AppState> for State {
 #[must_use]
 pub fn test_state(config: &Config) -> State {
     let test_clock = Arc::new(clock::ShiftableClock::new(jiff::Timestamp::now()));
-    let shared: Arc<dyn Clock> = Arc::clone(&test_clock) as Arc<dyn Clock>;
-    let now = shared.now();
-    State(Arc::new(Inner {
-        origin: config.origin.clone(),
-        store: Mutex::new(SessionStore::new(SessionLimits::OWNER)),
-        throttle: LoginThrottle::new(ThrottleLimits::DEFAULT, now.mono),
-        clock: shared,
-        verifier: Arc::new(Argon2Verifier::new(config.password_hash.clone())),
-        agent: config.agent_token.clone(),
-        test_clock: Some(test_clock),
-        test_stats: test_routes::Stats::default(),
-    }))
+    let mut state = State::configured(config, test_clock.clone(), true);
+    if let Some(inner) = Arc::get_mut(&mut state.0) {
+        inner.test_clock = Some(test_clock);
+    }
+    state
 }
 
 /// The state of the unit tests of the router (`crate::app`).
@@ -262,9 +273,9 @@ pub(crate) fn unit_test_state() -> State {
 /// The response body of a valid session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Session {
-    /// The absolute end of the session: 30 days after the login.
+    /// The absolute end of the session: 90 days after the login.
     pub expires_at: Instant,
-    /// The end of the session without another request: 7 days after the
+    /// The end of the session without another request: 30 days after the
     /// last request, never later than `expires_at`.
     pub idle_expires_at: Instant,
 }
@@ -302,7 +313,9 @@ impl fmt::Debug for Password {
 /// The routes of the session API.
 #[must_use]
 pub fn router() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_session, login, logout))
+    OpenApiRouter::new()
+        .routes(routes!(get_session, login, logout))
+        .merge(passkeys::router())
 }
 
 /// Puts the guard in front of every route of `api` (design §3): the agent
@@ -367,11 +380,11 @@ async fn guard(Extract(auth): Extract<State>, request: Request, next: Next) -> R
     if PUBLIC_ROUTES.contains(&route.as_str()) {
         return next.run(request).await;
     }
-    let (session, _now) = auth.session_of(request.headers());
-    if session.is_none() {
-        return unauthenticated();
+    match auth.session_of(request.headers()).await {
+        Ok(Some(_)) => next.run(request).await,
+        Ok(None) => unauthenticated(),
+        Err(code) => Problem::new(code).into_response(),
     }
-    next.run(request).await
 }
 
 /// The 401 problem `unauthenticated`.
@@ -401,9 +414,10 @@ fn unauthenticated() -> Response {
     ),
 )]
 async fn get_session(Extract(auth): Extract<State>, headers: HeaderMap) -> Response {
-    match auth.session_of(&headers) {
-        (Some(deadlines), now) => Json(Session::from_deadlines(deadlines, now)).into_response(),
-        (None, _) => unauthenticated(),
+    match auth.session_of(&headers).await {
+        Ok(Some((deadlines, now))) => Json(Session::from_deadlines(deadlines, now)).into_response(),
+        Ok(None) => unauthenticated(),
+        Err(code) => Problem::new(code).into_response(),
     }
 }
 
@@ -421,6 +435,7 @@ async fn get_session(Extract(auth): Extract<State>, headers: HeaderMap) -> Respo
         (status = 200, description = "The password is correct. The response sets the session cookie.", body = Session,
             headers(("Set-Cookie" = String, description = "The session cookie."))),
         (status = 400, description = "The body is not a valid login request, or the request carries more than one session cookie.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Password sign-in is disabled.", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "The password is not correct, or the request carries an agent token, which this route does not accept.", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "The request did not come from the application origin.", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "The request body is larger than the limit.", body = Problem, content_type = "application/problem+json"),
@@ -431,6 +446,9 @@ async fn get_session(Extract(auth): Extract<State>, headers: HeaderMap) -> Respo
     ),
 )]
 async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
+    let Some(verifier) = auth.0.verifier.clone() else {
+        return Problem::new(ProblemCode::NotFound).into_response();
+    };
     let (parts, body) = request.into_parts();
     let headers = parts.headers;
     let password = match read_login(&headers, body).await {
@@ -454,7 +472,6 @@ async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
     };
     #[cfg(feature = "test-server")]
     auth.0.test_stats.count_verification();
-    let verifier = Arc::clone(&auth.0.verifier);
     // The task owns the permit until the verification ends, also when the
     // client leaves and this future is dropped (web profile §9).
     let verification = tokio::task::spawn_blocking(move || {
@@ -463,7 +480,19 @@ async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
     })
     .await;
     match verification {
-        Ok(Verification::Match) => start_session(&auth, &headers),
+        Ok(Verification::Match) => {
+            let result = auth
+                .0
+                .ledger
+                .change(auth.0.clock.as_ref(), |book, now| {
+                    issue(book, &headers, now)
+                })
+                .await;
+            match result {
+                Ok((created, now)) => signed_in(&created, now),
+                Err(code) => Problem::new(code).into_response(),
+            }
+        }
         Ok(Verification::Mismatch) => {
             info!(reason = "invalid_credentials", "login_failed");
             Problem::new(ProblemCode::InvalidCredentials).into_response()
@@ -475,22 +504,17 @@ async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
     }
 }
 
-fn start_session(auth: &State, headers: &HeaderMap) -> Response {
-    let presented = cookie::presented(headers);
-    let now = auth.now();
-    let created = {
-        let mut store = auth.store();
-        // Fixation: the session that the request presents ends; the new
-        // session gets a new token.
-        if let Some(token) = presented.token() {
-            store.remove(token);
-        }
-        store.create(now)
-    };
-    let Ok(created) = created else {
-        warn!(reason = "random", "login_failed_internal");
-        return Problem::new(ProblemCode::InternalError).into_response();
-    };
+fn issue(book: &mut Book, headers: &HeaderMap, now: Now) -> ledger::Result<(Created, Now)> {
+    if let Some(token) = cookie::presented(headers).token() {
+        book.sessions.remove(token);
+    }
+    book.sessions
+        .create(now)
+        .map(|created| (created, now))
+        .map_err(|_| ProblemCode::InternalError)
+}
+
+fn signed_in(created: &Created, now: Now) -> Response {
     for removal in &created.removed {
         if *removal == Removal::Evicted {
             info!(reason = "limit", "session_evicted");
@@ -598,9 +622,26 @@ async fn logout(Extract(auth): Extract<State>, headers: HeaderMap) -> Response {
     let presented = cookie::presented(&headers);
     // The guard has refused a request with more than one session cookie,
     // so the request presents at most one token, and it ends here.
-    let ended = presented
-        .token()
-        .is_some_and(|token| auth.store().remove(token));
+    let ended = if let Some(token) = presented.token() {
+        let result = auth
+            .0
+            .ledger
+            .change(auth.0.clock.as_ref(), |book, _| {
+                if book.sessions.remove(token) {
+                    Ok(())
+                } else {
+                    Err(ProblemCode::Unauthenticated)
+                }
+            })
+            .await;
+        match result {
+            Ok(()) => true,
+            Err(ProblemCode::Unauthenticated) => false,
+            Err(code) => return Problem::new(code).into_response(),
+        }
+    } else {
+        false
+    };
     info!(
         reason = if ended { "session" } else { "no_session" },
         "logout"

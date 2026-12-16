@@ -147,8 +147,11 @@ Tesla overage.
 | Tesla OAuth access token         | Sends the telemetry config to Tesla   | Owner's computer only, `.env`         | About 8 hours                                 |
 | Database credentials of `telemetry_ingest` and `telemetry_migrator` | Let the ingest service write records and apply migrations | Railway service variables | Kept while the product is in use; rotate after a suspected leak |
 | Operational records (`raw.ingest_event`): starts, stops, gate changes, child exits, drops, shortfalls | Make gaps and restarts visible | Neon Postgres | No expiry |
-| Argon2id hash of the web password | Checks the owner's password at login | Railway service variables of the web service; the owner creates the hash on the owner's computer | Until the owner changes the password |
-| Login sessions of the web application | Keep the owner signed in after a login | Session cookie in the owner's browser; where the server keeps session data is a technical choice of the first web PR | Session expiry or logout |
+| Owner passkeys | Let the owner use a passkey on this device or approve a QR request on a phone | Private keys in the owner's password managers. Public credentials and labels in Neon | Until removal or owner recovery |
+| Login sessions | Keep the owner signed in across web releases | Secure browser cookie. Only session digests and deadlines in Neon | Up to 90 days, 30 days idle, or earlier revocation |
+| Login and recovery requests | Bind a new login to the requesting browser and allow operator recovery | Volatile web process memory, short-lived QR claim cookie, and operator code digest | Two minutes for login, 15 minutes for recovery. A restart clears pending requests |
+| Authentication database credential | Limit access to the private login store | Web service variables | Until rotation |
+| Temporary web password hash | Preserve access during device verification | Web service variable, managed by the owner | Remove after both passkeys, recovery, and the car have been verified |
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
 | Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN, but they hold the drive times and the charge times | Not controlled by the product (xAI) |
@@ -172,15 +175,12 @@ Tesla overage.
   model provider of that agent (Coding agents). For Grok and Cursor, the
   provider is xAI with Cursor and SpaceX. This flow can hold location,
   VIN, and signal values.
-- Access control (ADR 0003): one
-  password protects the web application. The owner uses a long random
-  password from a password manager. There is no second factor. The
-  application stores no password, only a hash. A login gives a session
-  with an expiry, and the owner can log out. The server slows down
-  repeated login attempts. The login page is reachable from the internet.
-  Cloudflare Access is not used, because it needs a payment method on
-  the Cloudflare account, also for the free plan. It can go in front of
-  the application later without an application change.
+- Access control (ADR 0024): one owner signs in with a passkey. The
+  same page offers approval from a phone via QR and direct sign-in.
+  The owner can manage keys and sign out everywhere. A server operator
+  can issue a short-lived recovery code for the first key or after loss
+  of all keys. No public registration, email recovery, or vehicle action.
+  Keep password access only through the owner's real-device trial.
 - Agent access (ADR 0020): the owner's agent reads three read-only API
   routes (the vehicle snapshot, battery, and consumption) with a token.
   The token cannot log in, change data, or open another route. The
@@ -229,5 +229,3 @@ Delegated technical choices, recorded as ADRs when significant:
 - The interface of the `spot-price` service, and whether it keeps a price
   history. Not checked yet. The lead checks both when the charging view is
   built, and reports to the owner if the history is missing.
-- Where the server keeps the session data of the web application
-  (ADR 0003).

@@ -7,6 +7,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 
 use telemetry_web_server::app::{self, AppState};
+use telemetry_web_server::auth::recovery;
 use telemetry_web_server::cli::{self, Command};
 use telemetry_web_server::config::Config;
 use telemetry_web_server::server::{self, LIMITS, ServeOutcome};
@@ -43,6 +44,14 @@ fn main() -> ExitCode {
         #[cfg(feature = "test-server")]
         Ok(Command::ServeTest) => serve(Mode::Test),
         Ok(Command::HashPassword) => hash_password(),
+        Ok(Command::ResetPasskey) => {
+            if recovery::issue(&mut std::io::stdout().lock()).is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                error!(reason = "operator_channel", "recovery_unavailable");
+                ExitCode::FAILURE
+            }
+        }
         Ok(Command::NewAgentToken) => new_agent_token(),
         Ok(Command::ExportOpenapi(path)) => match openapi::export(&path) {
             Ok(()) => ExitCode::SUCCESS,
@@ -151,15 +160,25 @@ async fn run(
     mode: Mode,
     #[cfg(feature = "test-server")] tls: Option<TestTls>,
 ) -> ExitCode {
-    let (address, router): (IpAddr, _) = match mode {
-        Mode::Production => (
-            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-            app::router(AppState::from_config(&config), &config.static_files),
-        ),
+    let (address, router, operator) = match mode {
+        Mode::Production => {
+            let state = AppState::from_config(&config);
+            if state.auth.prepare().await.is_err() {
+                error!(reason = "auth_storage", "startup_failed");
+                return ExitCode::FAILURE;
+            }
+            let operator = config.auth.database.is_some().then(|| state.auth.clone());
+            (
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                app::router(state, &config.static_files),
+                operator,
+            )
+        }
         #[cfg(feature = "test-server")]
         Mode::Test => (
             IpAddr::V4(Ipv4Addr::LOCALHOST),
             app::test_server_router(AppState::for_test_server(&config), &config.static_files),
+            None,
         ),
     };
     let listener = match TcpListener::bind((address, config.port)).await {
@@ -169,11 +188,24 @@ async fn run(
             return ExitCode::FAILURE;
         }
     };
+    let Ok(channel) = operator.map(recovery::Channel::bind).transpose() else {
+        error!(reason = "operator_channel", "startup_failed");
+        return ExitCode::FAILURE;
+    };
     info!(port = config.port, "listening");
 
     let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();
     let shutdown = async move {
-        let cause = shutdown::signal_received().await;
+        let cause = match channel {
+            None => shutdown::signal_received().await,
+            Some(channel) => tokio::select! {
+                signal = shutdown::signal_received() => signal,
+                _ = channel.run() => {
+                    error!(reason = "operator_channel", "recovery_unavailable");
+                    return;
+                }
+            },
+        };
         cause_tx.send(cause).ok();
     };
     #[cfg(feature = "test-server")]

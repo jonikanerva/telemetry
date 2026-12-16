@@ -2,6 +2,11 @@
 
 import * as z from 'zod';
 
+export const zAnswer = z.object({
+    credential: z.string().min(2),
+    ticket: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
 export const zCalendarDays = z.enum([
     '1',
     '7',
@@ -92,6 +97,10 @@ export const zChargeSessionState = z.enum([
     'end_unknown'
 ]);
 
+export const zClaim = z.object({
+    scan: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
 export const zComparisonQuery = z.object({
     days: zCalendarDays,
     end: z.iso.date(),
@@ -140,6 +149,8 @@ export const zDistanceUnit = z.enum(['mi']);
  * Whether a drive has ended.
  */
 export const zDriveState = z.enum(['ended', 'in_progress']);
+
+export const zEmpty = z.record(z.string(), z.never());
 
 /**
  * Kilowatt-hours.
@@ -564,6 +575,11 @@ export const zChargeDetail = z.object({
     soc_percent: z.array(zChargePoint)
 });
 
+export const zKeyInfo = z.object({
+    id: z.string(),
+    name: z.string()
+});
+
 export const zKnownPlace = z.enum([
     'home',
     'work',
@@ -635,6 +651,17 @@ export const zLoginRequest = z.object({
     password: z.string().min(1).max(1024)
 });
 
+export const zManage = z.union([
+    z.object({
+        action: z.enum(['add']),
+        name: z.string()
+    }),
+    z.object({
+        action: z.enum(['remove']),
+        id: z.string()
+    })
+]);
+
 /**
  * Why a stored value is not shown.
  */
@@ -644,6 +671,17 @@ export const zNotShownReason = z.enum([
     'location',
     'unexpected_form'
 ]);
+
+export const zPair = z.object({
+    number: z.string().regex(/^[0-9]{4}$/),
+    scan: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
+export const zLoginOptions = z.object({
+    pair: zPair.nullable(),
+    password_enabled: z.boolean(),
+    setup_available: z.boolean()
+});
 
 export const zParkingObservation = z.object({
     change_points: z.number().nullable(),
@@ -823,6 +861,11 @@ export const zConsumptionRange = z.object({
     to: zInstant
 });
 
+export const zRecovery = z.object({
+    code: z.string().regex(/^[a-f0-9]{64}$/),
+    name: z.string().min(1).max(40)
+});
+
 export const zRelativePoint = z.object({
     x: z.number().gte(0).lte(1),
     y: z.number().gte(0).lte(1)
@@ -854,6 +897,11 @@ export const zRouteShape = z.object({
 
 export const zRoutePreviews = z.object({
     shapes: z.array(zRouteShape)
+});
+
+export const zSecurity = z.object({
+    enabled: z.boolean(),
+    keys: z.array(zKeyInfo)
 });
 
 /**
@@ -1018,6 +1066,46 @@ export const zSnapshotSignals = z.object({
  * Kilometres for each hour.
  */
 export const zSpeedUnit = z.enum(['km/h']);
+
+export const zStart = z.object({
+    scan: z.string().regex(/^[a-f0-9]{64}$/).nullish()
+});
+
+export const zStep = z.enum([
+    'authenticate',
+    'register',
+    'confirm'
+]);
+
+export const zChallenge = z.object({
+    number: z.string().nullable(),
+    options: z.string().min(2),
+    step: zStep,
+    ticket: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
+export const zPasskeyResult = z.union([
+    z.object({
+        outcome: z.enum(['waiting'])
+    }),
+    z.object({
+        outcome: z.enum(['signed_in']),
+        session: zSession
+    }),
+    z.object({
+        outcome: z.enum(['approved'])
+    }),
+    z.object({
+        challenge: zChallenge,
+        outcome: z.enum(['create'])
+    }),
+    z.object({
+        outcome: z.enum(['added'])
+    }),
+    z.object({
+        outcome: z.enum(['revoked'])
+    })
+]);
 
 export const zTadCounters = z.object({
     assisted_km: z.number().gte(0),
@@ -1380,6 +1468,65 @@ export const zGetDriveRouteResponse = zDriveRoute;
  * Observations, assumptions, coverage and independent target estimates.
  */
 export const zGetNextChargeResponse = zNextCharge;
+
+export const zCreatePairBody = zEmpty;
+
+/**
+ * Login choices. A QR response sets a private two-minute claim cookie.
+ */
+export const zCreatePairResponse = zLoginOptions;
+
+export const zPollPairBody = zClaim;
+
+/**
+ * The next step. Only signed_in starts a session.
+ */
+export const zPollPairResponse = zPasskeyResult;
+
+export const zFinishPasskeyBody = zAnswer;
+
+/**
+ * The next step. Only signed_in starts a session.
+ */
+export const zFinishPasskeyResponse = zPasskeyResult;
+
+export const zRecoverPasskeyBody = zRecovery;
+
+/**
+ * Operation completed.
+ */
+export const zRecoverPasskeyResponse = zChallenge;
+
+export const zRegisterPasskeyBody = zAnswer;
+
+/**
+ * Operation completed.
+ */
+export const zRegisterPasskeyResponse = zChallenge;
+
+export const zStartPasskeyBody = zStart;
+
+/**
+ * Operation completed.
+ */
+export const zStartPasskeyResponse = zChallenge;
+
+/**
+ * Operation completed.
+ */
+export const zGetSecurityResponse = zSecurity;
+
+/**
+ * All browser sessions ended.
+ */
+export const zLogoutEverywhereResponse = z.void();
+
+export const zManagePasskeyBody = zManage;
+
+/**
+ * Operation completed.
+ */
+export const zManagePasskeyResponse = zChallenge;
 
 /**
  * The session ended. The response removes the session cookie.

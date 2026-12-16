@@ -89,6 +89,9 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 
 sqlx database setup --no-dotenv --source migrations >/dev/null
+# Only this disposable compile-time database puts both sets of tables
+# on the same search path. Production has two schemas and two roles.
+sqlx migrate run --no-dotenv --ignore-missing --source db/auth-migrations >/dev/null
 # `cargo sqlx prepare` sets SQLX_OFFLINE=false
 # for its own `cargo check`. Without `--workspace`, it checks only the
 # crate of the current directory and uses `<crate>/.sqlx/`.

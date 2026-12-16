@@ -84,6 +84,24 @@ impl Presented {
 /// visible ASCII cannot hide a pair.
 #[must_use]
 pub fn presented(headers: &HeaderMap) -> Presented {
+    named(headers, COOKIE_NAME)
+}
+
+const PAIR_COOKIE: &str = "__Host-telemetry_pair";
+
+pub(super) fn pair(token: &SessionToken) -> Option<HeaderValue> {
+    HeaderValue::from_str(&format!(
+        "{PAIR_COOKIE}={}; Max-Age=120; {ATTRIBUTES}",
+        token.to_hex()
+    ))
+    .ok()
+}
+
+pub(super) fn claim(headers: &HeaderMap) -> Option<SessionToken> {
+    named(headers, PAIR_COOKIE).token().cloned()
+}
+
+fn named(headers: &HeaderMap, expected: &str) -> Presented {
     let mut found = Presented::None;
     for header in headers.get_all(COOKIE) {
         for pair in header.as_bytes().split(|byte| *byte == b';') {
@@ -92,7 +110,7 @@ pub fn presented(headers: &HeaderMap) -> Presented {
                 continue;
             };
             let (name, value) = (&pair[..split], &pair[split + 1..]);
-            if name != COOKIE_NAME.as_bytes() {
+            if name != expected.as_bytes() {
                 continue;
             }
             if found != Presented::None {

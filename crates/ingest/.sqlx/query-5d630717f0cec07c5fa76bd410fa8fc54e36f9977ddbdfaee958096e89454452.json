@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT num_nulls(set_config('telemetry.auth_password', $1, true)) AS \"nulls!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nulls!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d630717f0cec07c5fa76bd410fa8fc54e36f9977ddbdfaee958096e89454452"
+}

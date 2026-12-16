@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n        SELECT FROM pg_namespace WHERE nspname = current_schema()\n        AND nspname = 'telemetry_auth' AND nspowner = current_user::regrole\n    ) AS \"owned!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owned!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a6f058e35a62f491106509e155b0a0dae67ddc113569152977e3f47a1e039e6f"
+}

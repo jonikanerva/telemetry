@@ -17,6 +17,8 @@ pub enum Command {
     /// the PHC string form to standard output, for `WEB_PASSWORD_HASH`.
     /// Reads no environment.
     HashPassword,
+    /// Arm one 15-minute operator recovery in this deployment.
+    ResetPasskey,
     /// Make a new agent token and write it and its SHA-256 digest to
     /// standard output, for the agent and `WEB_AGENT_TOKEN_SHA256`
     /// (ADR 0020). Reads no environment.
@@ -33,7 +35,7 @@ pub enum Command {
 /// The error text does not repeat the arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "expected one command: serve, export-openapi <path>, hash-password, new-agent-token, or serve-test (feature test-server)"
+    "expected one command: serve, export-openapi <path>, hash-password, reset-passkey, new-agent-token, or serve-test (feature test-server)"
 )]
 pub struct UsageError;
 
@@ -56,6 +58,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
     let command = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("serve") => Command::Serve,
         Some("hash-password") => Command::HashPassword,
+        Some("reset-passkey") => Command::ResetPasskey,
         Some("new-agent-token") => Command::NewAgentToken,
         #[cfg(feature = "test-server")]
         Some("serve-test") => Command::ServeTest,

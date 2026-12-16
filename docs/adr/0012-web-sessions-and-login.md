@@ -1,5 +1,7 @@
 # ADR 0012: Web sessions and login
 
+> ADR 0024 supersedes the in-memory-only session store, deadlines, and password-only route list.
+
 - Status: Accepted, 28 November 2026. Decided by the lead within the
   choice that ADR 0003 delegates to the first web PR. Approved by the
   independent reviewer in PR #48, round 3

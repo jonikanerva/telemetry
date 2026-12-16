@@ -44,6 +44,14 @@ run = [
   "if [ \"${CI:-}\" != true ]; then scripts/test-postgres.sh setup; fi",
 ]
 
+[tasks.setup-passkeys]
+description = "Prepare the isolated login schema and its limited role as the database owner"
+run = "cargo run --locked --quiet -p ingest --example setup_passkeys"
+
+[tasks.reset-passkey]
+description = "Issue a 15-minute owner recovery code via the production web service"
+run = "railway ssh --project 769d9bca-f98e-49a6-a504-d13129362170 --service telemetry-web --environment production -- /usr/local/bin/telemetry-web-server reset-passkey"
+
 [tasks.format]
 description = "Format the Rust code and the TypeScript packages with their config files"
 run = ["cargo fmt --all", "pnpm run format"]

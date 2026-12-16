@@ -15,7 +15,7 @@ stores it, and the web application that shows it.
 | Ingest service      | Deployed: the image of ADR 0001. The vehicle connects. `config/telemetry_config.json` selects 202 fields ([usage estimate](docs/telemetry-usage-estimate.md)); the vehicle streams the config that the owner sent last. No record reaches the Railway log. |
 | Rust ingest process | Live. `ingest/Dockerfile` builds the image of ADR 0001: `ingest` starts `fleet-telemetry`, receives the records over ZMQ, and writes them to PostgreSQL. On Railway an init is PID 1 and `ingest` is PID 2. A merge to `main` that changes a watch path releases it; [STACK.md](STACK.md) section 15 has the release steps and the post-release checks. |
 | Storage             | Live on the Neon branch `production` of the project `telemetry` (PostgreSQL 19, ADR 0019): schema `raw`, migrations, and writer in `crates/ingest` (ADR 0002). `ingest migrate` runs as the Railway pre-deploy command. |
-| Application and web | Live: the web server (`crates/server`), the SPA (`web/`) with the password login (ADR 0012) and the battery view (ADR 0013), the generated API client, and the image `webapp/Dockerfile` (ADR 0010). The Railway service `telemetry-web` serves the custom domain `tesla.calmdonut.com`. See [VISION.md](VISION.md) for the product direction. |
+| Application and web | Live: the web server (`crates/server`), the SPA (`web/`) with owner passkeys (ADR 0024) and the battery view (ADR 0013), the generated API client, and the image `webapp/Dockerfile` (ADR 0010). The Railway service `telemetry-web` serves the custom domain `tesla.calmdonut.com`. See [VISION.md](VISION.md) for the product direction. |
 
 ## How it works
 
@@ -170,10 +170,40 @@ Local files that must never be committed. `.gitignore` excludes them.
 | `secrets/tls.*`          | Server certificate and key                            |
 | `.bin/`                  | Locally built Tesla tools                             |
 
+## Owner passkeys
+
+Open [Telemetry](https://tesla.calmdonut.com/) and select **Kirjaudu
+tällä laitteella**. To sign in on the parked car or another browser,
+open your bookmark there and scan its QR with your phone camera. Confirm
+the site and four digits on both displays before tapping **Hyväksy
+kirjautuminen**. Never approve a QR someone sent you. The requesting
+browser returns to its bookmark. The phone gains no session from approval.
+
+**First key or loss of all keys.** With operator access to the production
+web service, run `mise run reset-passkey` in the repository. This uses
+Railway SSH and prints a one-use code to your own terminal. Keep it
+private. Open [recovery](https://tesla.calmdonut.com/palautus) within
+15 minutes, enter the code and a label, and create the key. Prove the
+new key by signing with it. Until that succeeds the old keys stay valid.
+Success replaces **all** old keys and ends all sessions. Restarting the
+service disarms recovery. Outside Railway run the same binary command
+`telemetry-web-server reset-passkey` on the web host as its service user.
+
+**Second key.** Sign in, open [Turvallisuus](https://tesla.calmdonut.com/turvallisuus),
+and select **Lisää pääsyavain**. Authenticate with the existing key, save
+the new one in a different vault, and verify it. Use 1Password and Apple
+Passwords. Each removal requires a new assertion and ends all sessions.
+The final key cannot be deleted here. Use recovery to replace it.
+
+With the login store enabled, sessions survive releases. They last at most
+90 days or 30 idle days. Select **Kirjaudu ulos kaikilta laitteilta** to
+revoke every session, including the car. A browser can discard its own
+cookies sooner. See [activation and cutover](docs/web-release.md#owner-login).
+
 ## Web password
 
-One password protects the web service `telemetry-web` (ADR 0003, ADR
-0012). The service holds only an Argon2id hash of the password in the
+Keep the password during the owner's device trial only. The service
+holds only an Argon2id hash of the password in the
 Railway variable `WEB_PASSWORD_HASH`. The owner makes the hash on the
 owner's computer; the password and the hash never pass through an agent,
 a PR, an issue, or a log.
@@ -197,20 +227,19 @@ a PR, an issue, or a log.
    printf '%s' "$PW")`: `read -s` reads without an echo, and `printf` is a
    shell builtin.
 3. Clear the clipboard.
-4. The new value applies at the next deployment of the service. A
-   deployment ends every session, so log in again afterwards.
+4. The new value applies at the next deployment. Revoke existing
+   sessions from **Turvallisuus** when changing a password.
 
 `hash-password` removes one line end at the end of the input. Every other
 character, also a space, is part of the password. Its output is one line
 that starts with `$argon2id$v=19$m=65536,t=3,p=1$`. The shell command
 substitution `$(...)` removes its line end, and `printf '%s'` adds none.
 
-The server stops at the start when the hash is missing or outside the
+The server rejects a configured hash outside the
 accepted parameters (`crates/server/src/auth/password.rs`). The error
 names the variable and the reason, never the value.
 
-To change the password, repeat the steps. To end every session without a
-password change, redeploy or restart the service.
+A server with neither the login store nor a valid password refuses to start.
 
 ## Ohjaamo
 
@@ -227,8 +256,7 @@ Opening the root goes to **Auto**. Login restores the requested route.
 
 Select the last update in the navigation rail to refresh. To sign out,
 open [`/ulos`](https://tesla.calmdonut.com/ulos) and select **Kirjaudu ulos**.
-Visiting a page never ends the session. A web deployment ends existing
-sessions. The next login returns to the bookmark.
+Visiting a page never ends the session. The next login returns to the bookmark.
 
 The initial archive holds 30 Helsinki dates. Extend it in 30-day steps
 or choose a calendar month. The app preserves filters and the return
@@ -476,7 +504,7 @@ issue, or a log.
    clipboard.
 3. The new digest applies at the next deployment of the service. Redeploy
    the service in the Railway deployment view, or wait for the next
-   release. A deployment also ends every browser session.
+   release. Agent rotation does not revoke durable browser sessions.
 
 The agent sends the token in the `Authorization` header, never in the
 URL:

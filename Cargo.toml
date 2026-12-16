@@ -35,6 +35,8 @@ tower = { version = "0.5.3", default-features = false }
 tower-http = { version = "0.7.1", default-features = false }
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = { version = "0.3.0", default-features = false }
+# Passkey ceremonies. The server keeps all challenge state off the wire.
+passki = { version = "=0.5.1", default-features = false, features = ["aws-lc-rs"] }
 # Password hash of the web login (ADR 0003). The server crate selects the
 # features.
 argon2 = { version = "0.6.0", default-features = false }

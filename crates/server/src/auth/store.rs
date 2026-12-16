@@ -1,28 +1,10 @@
-//! The session store: at most [`SessionLimits::max_sessions`] sessions in
-//! the memory of the process (ADR 0012).
-//!
-//! Rules:
-//!
-//! - A session is valid while `now < created + absolute` and
-//!   `now < last_seen + idle`. At the deadline itself the session has
-//!   ended.
-//! - Each valid use moves `last_seen` to now (the idle time slides). The
-//!   absolute deadline never moves.
-//! - A new session gets a new random token. The store never takes a token
-//!   from a request.
-//! - When the store is full, a new session replaces the session with the
-//!   oldest `created`. Ended sessions go first, at every access.
-//! - A lookup compares the token with every stored token in constant time
-//!   and does not stop at a match.
-//! - A restart of the process ends every session, because the store lives
-//!   in memory only.
-//!
-//! The store holds no lock across an await: the caller (`crate::auth`)
-//! takes a `std::sync::Mutex` for one synchronous call.
+//! Up to eight session digests. Both deadlines are monotonic while
+//! serving. At a process boundary we convert their remaining durations
+//! to/from absolute UTC instants so a restart never restarts a lifetime.
 
 use std::time::Duration;
 
-use subtle::{Choice, ConditionallySelectable};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use tokio::time::Instant;
 
 use super::clock::Now;
@@ -40,12 +22,12 @@ pub struct SessionLimits {
 }
 
 impl SessionLimits {
-    /// The limits of the owner decision: 8 sessions, 30 days absolute, and
-    /// 7 days idle.
+    /// The limits of the owner decision: 8 sessions, 90 days absolute, and
+    /// 30 days idle.
     pub const OWNER: Self = Self {
         max_sessions: 8,
-        absolute: Duration::from_hours(720),
-        idle: Duration::from_hours(168),
+        absolute: Duration::from_hours(2160),
+        idle: Duration::from_hours(720),
     };
 }
 
@@ -68,23 +50,10 @@ impl Deadlines {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone)]
 struct Entry {
-    token: SessionToken,
-    created: Instant,
-    last_seen: Instant,
-}
-
-impl Entry {
-    fn deadlines(&self, limits: &SessionLimits) -> Deadlines {
-        let absolute = self.created + limits.absolute;
-        let idle = (self.last_seen + limits.idle).min(absolute);
-        Deadlines { absolute, idle }
-    }
-
-    fn is_valid(&self, limits: &SessionLimits, now: Instant) -> bool {
-        now < self.deadlines(limits).idle
-    }
+    digest: [u8; 32],
+    deadlines: Deadlines,
 }
 
 /// Why a session left the store, for the log.
@@ -109,7 +78,7 @@ pub struct Created {
 }
 
 /// The sessions of the process.
-#[derive(Debug)]
+#[derive(Clone)]
 pub struct SessionStore {
     limits: SessionLimits,
     entries: Vec<Entry>,
@@ -162,20 +131,22 @@ impl SessionStore {
                 .entries
                 .iter()
                 .enumerate()
-                .min_by_key(|(_, entry)| entry.created)
+                .min_by_key(|(_, entry)| entry.deadlines.absolute)
                 .map(|(index, _)| index);
             if let Some(index) = oldest {
                 self.entries.swap_remove(index);
                 removed.push(Removal::Evicted);
             }
         }
-        let entry = Entry {
-            token: token.clone(),
-            created: now.mono,
-            last_seen: now.mono,
+        let absolute = now.mono + self.limits.absolute;
+        let deadlines = Deadlines {
+            absolute,
+            idle: (now.mono + self.limits.idle).min(absolute),
         };
-        let deadlines = entry.deadlines(&self.limits);
-        self.entries.push(entry);
+        self.entries.push(Entry {
+            digest: token.digest(),
+            deadlines,
+        });
         Ok(Created {
             token,
             deadlines,
@@ -191,8 +162,8 @@ impl SessionStore {
         let index = self.find(token)?;
         let limits = self.limits;
         let entry = self.entries.get_mut(index)?;
-        entry.last_seen = now.mono;
-        Some(entry.deadlines(&limits))
+        entry.deadlines.idle = (now.mono + limits.idle).min(entry.deadlines.absolute);
+        Some(entry.deadlines)
     }
 
     /// Removes the session of `token`. Returns true when it existed.
@@ -213,10 +184,11 @@ impl SessionStore {
 
     /// The index of `token`. Compares with every entry in constant time.
     fn find(&self, token: &SessionToken) -> Option<usize> {
+        let digest = token.digest();
         let mut found = Choice::from(0);
         let mut index = 0_u64;
         for (position, entry) in self.entries.iter().enumerate() {
-            let matches = entry.token.ct_eq(token);
+            let matches = entry.digest.ct_eq(&digest);
             let position = u64::try_from(position).unwrap_or(u64::MAX);
             index = u64::conditional_select(&index, &position, matches);
             found |= matches;
@@ -228,10 +200,28 @@ impl SessionStore {
         }
     }
 
+    pub(super) fn active(&self, token: &SessionToken, now: Now) -> Option<Deadlines> {
+        let deadlines = self.entries.get(self.find(token)?)?.deadlines;
+        (now.mono < deadlines.idle).then_some(deadlines)
+    }
+
+    pub(super) fn entries(&self) -> impl Iterator<Item = (&[u8; 32], Deadlines)> {
+        self.entries
+            .iter()
+            .map(|entry| (&entry.digest, entry.deadlines))
+    }
+
+    pub(super) fn restore(&mut self, digest: [u8; 32], deadlines: Deadlines) -> bool {
+        if self.len() >= self.limits.max_sessions || deadlines.idle > deadlines.absolute {
+            return false;
+        }
+        self.entries.push(Entry { digest, deadlines });
+        true
+    }
+
     fn drop_ended(&mut self, now: Instant) -> Vec<Removal> {
-        let limits = self.limits;
         let before = self.entries.len();
-        self.entries.retain(|entry| entry.is_valid(&limits, now));
+        self.entries.retain(|entry| now < entry.deadlines.idle);
         vec![Removal::Expired; before - self.entries.len()]
     }
 }
@@ -260,9 +250,9 @@ mod tests {
         let mut store = store();
         let start = now();
         let created = store.create(start).unwrap();
-        assert_eq!(created.deadlines.absolute, start.mono + 30 * DAY);
-        assert_eq!(created.deadlines.idle, start.mono + 7 * DAY);
-        assert_eq!(created.deadlines.max_age_seconds(start.mono), 30 * 86_400);
+        assert_eq!(created.deadlines.absolute, start.mono + 90 * DAY);
+        assert_eq!(created.deadlines.idle, start.mono + 30 * DAY);
+        assert_eq!(created.deadlines.max_age_seconds(start.mono), 90 * 86_400);
         assert_eq!(store.touch(&created.token, now()), Some(created.deadlines));
     }
 
@@ -270,12 +260,12 @@ mod tests {
     async fn the_idle_deadline_ends_an_unused_session() {
         let mut store = store();
         let created = store.create(now()).unwrap();
-        tokio::time::advance((7 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
+        tokio::time::advance((30 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
         assert!(store.touch(&created.token, now()).is_some());
-        // The use above moved the idle deadline by 7 days from now.
-        tokio::time::advance((7 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
+        // The use above moved the idle deadline by 30 days from now.
+        tokio::time::advance((30 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
         assert!(store.touch(&created.token, now()).is_some());
-        tokio::time::advance(7 * DAY).await;
+        tokio::time::advance(30 * DAY).await;
         assert_eq!(store.touch(&created.token, now()), None);
         assert!(store.is_empty());
     }
@@ -284,7 +274,7 @@ mod tests {
     async fn the_session_ends_at_the_idle_deadline_itself() {
         let mut store = store();
         let created = store.create(now()).unwrap();
-        tokio::time::advance(7 * DAY).await;
+        tokio::time::advance(30 * DAY).await;
         assert_eq!(store.touch(&created.token, now()), None);
     }
 
@@ -293,10 +283,10 @@ mod tests {
         let mut store = store();
         let start = now();
         let created = store.create(start).unwrap();
-        for _ in 0..29 {
+        for _ in 0..89 {
             tokio::time::advance(DAY).await;
             let deadlines = store.touch(&created.token, now()).unwrap();
-            assert_eq!(deadlines.absolute, start.mono + 30 * DAY);
+            assert_eq!(deadlines.absolute, start.mono + 90 * DAY);
             assert!(deadlines.idle <= deadlines.absolute);
         }
         tokio::time::advance(DAY.checked_sub(Duration::from_secs(1)).unwrap()).await;
@@ -351,7 +341,7 @@ mod tests {
     async fn ended_sessions_make_room_before_an_eviction() {
         let mut store = store();
         let old = store.create(now()).unwrap();
-        tokio::time::advance(8 * DAY).await;
+        tokio::time::advance(31 * DAY).await;
         let mut fresh = Vec::new();
         for _ in 0..7 {
             fresh.push(store.create(now()).unwrap());

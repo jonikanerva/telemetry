@@ -20,7 +20,7 @@ import it.
 - **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
 - **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
   - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
-  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
+  - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_PASSWORD_HASH`, `WEB_AUTH_DATABASE_URL`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
   - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_config.json` (ADR 0018).
   - The release path and its checks: the Railway settings of the services `telemetry` and `telemetry-web` (§15), every image input (the watch paths of §15), the CI jobs `ci`, `vuln`, and `image-check` (`.github/workflows/ci.yml`), the check tasks of `mise.toml`, `deny.toml`, `scripts/`, and the ignore files in `docs/security/`.
 - A hard line is about the consequence, not the file path.
@@ -154,8 +154,8 @@ installation method and feature set of each tool.
 ## 2. Frameworks
 
 The framework table and §2.1 to §2.5 (API contract, errors, outbound
-sources, frontend state, and authentication with the password login of ADR
-0003) are in `docs/stack-web-profile.md`.
+sources, frontend state, and authentication with owner passkeys under ADR
+0024) are in `docs/stack-web-profile.md`.
 
 ---
 
@@ -404,6 +404,7 @@ check names it. A row is a gate only where a check enforces it.
 - **Test databases:** a local or CI test server of `scripts/test-postgres.sh` for `verify` and CI; the Neon branch `test` only for `test-neon` (ADR 0017; ADR 0002, "Test databases"); never reset the branch from its parent. The connection sets the `search_path` (production: `raw`), so the storage SQL names no schema. At most 8 database tests run at the same time (`.config/nextest.toml`); a hung test stops after 4 minutes. `db/roles.sql` and the cleanup of test roles take one advisory lock (parallel privilege changes fail with SQLSTATE XX000).
 - **Queries:** every storage statement is a checked SQLx query macro, except `db/roles.sql` (run through `apply_roles`) and the SQLx migrator. A bind of a `jiff_sqlx::Timestamp` or of an array with NULL elements uses `as _`; a time column uses `AS "name: jiff_sqlx::Timestamp"`. The database tests execute every statement against the migrated schema. Dynamic SQL needs bound parameters, structural constraints, and integration tests.
 - **Web access (ADR 0013, ADR 0020, ADR 0022):** the web server connects as the role `telemetry_web` (`db/roles.sql`): SELECT only on the columns that the web queries read (`web_columns` of the script: no `latitude`, `longitude`, or `is_resend`; `bool_value` and `json_value` for the snapshot); no VIN, no `unprocessed_record`, no write; a new query column needs a new grant; the grants are by column, not by field, so the role can read the values of `GpsHeading`, `GpsAccuracyMeters`, `MilesToArrival`, `MinutesToArrival`, and `VehicleName`, and of every boolean and JSON field, also `HomelinkNearby` (accepted by the lead; ADR 0020 records the grant of the boolean and JSON columns; reassess before a view or an API returns one of the five named fields or `HomelinkNearby`); CONNECTION LIMIT 4, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 15 s, `default_transaction_read_only` on. Run `db/roles.sql` again after a migration that adds a table that the web reads. One connection and one `REPEATABLE READ READ ONLY` transaction for each request, no pool, at most 2 reads at a time (5 s wait, then `service_busy`), connect 15 s, the whole read 24 s. The web server never migrates; its queries are checked macros with metadata in `crates/server/.sqlx/`, and `crates/server/tests/battery_postgres.rs` compares them with the reference rules of `telemetry-web-domain` on the migrated schema as the web role. The sole position grant is EXECUTE on `drive_positions(timestamptz, timestamptz)` for a verified complete drive (ADR 0022). The consumption and snapshot APIs share the read slots and deadlines of the battery API; the summaries of the snapshot read the charge states of the 720 hours before the read, and the Gear readings from the range start or from an earlier open charge state reading before it (`charge::gear_from`), each with a row limit (ADR 0020, decision 9). `crates/server/tests/battery_e3.rs` repeats experiment E3 on request.
+- **Login storage (ADR 0024).** The separate role `telemetry_auth` may read and update the one owner row and manage up to eight session digests in schema `telemetry_auth`. It cannot write the vehicle history. `mise run setup-passkeys` runs the separate migration history in `db/auth-migrations/` and applies `db/auth-roles.sql` as the owner. Its parameterized role DDL follows the `db/roles.sql` pattern. The metadata check applies both histories to the isolated compile database. The web service never runs DDL.
 - **Entities and retention:** `VISION.md`.
 - **Constraints and atomicity:** use the database constraints that apply (NOT NULL, CHECK, foreign, unique, exclusion), and test rejection and competing writes; read-before-write alone cannot enforce concurrent uniqueness. Use transactions for atomic operations; never publish partial success. Idempotency: ADR 0002, "Idempotency".
 - **Migrations:** numbered, reviewed SQLx migrations as a separate release step, never at process start: `ingest migrate` is the Railway pre-deploy command with the role `telemetry_migrator`, and `ingest run` only checks that its embedded migrations are applied (ADR 0002). Use expand-and-contract compatibility. A migration names no role and no schema (the default privileges of `db/roles.sql` apply). A new reason of `raw.unprocessed_record` needs a migration in the same release.
@@ -462,6 +463,7 @@ of the web server. A feature that only the web server uses is in
 | rustls, web | 0.23.49 | server crate: `aws_lc_rs`, `std`, `tls12` | HTTPS client and local TLS of `serve-test` with explicit aws-lc-rs provider | Apache-2.0 OR ISC OR MIT |
 | tokio-rustls, web test server | 0.26.6 | server crate, optional (feature `test-server`): none | Tokio TLS acceptor of `serve-test` | MIT OR Apache-2.0 |
 | argon2, web | 0.6.0 | server crate: `alloc`, `password-hash` | Argon2id verification of the login and the command `hash-password` (ADR 0012); `opt-level = 3` in the dev profile | MIT OR Apache-2.0 |
+| passki, web | 0.5.1 | `aws-lc-rs` only | WebAuthn registration and assertion with required user verification (ADR 0024) | Apache-2.0 |
 | subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) and agent token digests (ADR 0020) | BSD-3-Clause |
 | sha2, web | 0.11.3 | none | SHA-256 digest of the agent token (ADR 0020); sqlx-postgres builds the same crate for SCRAM | MIT OR Apache-2.0 |
 
@@ -488,6 +490,7 @@ at the pin.
 | vite | 8.4.3 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
 | @vitejs/plugin-react | 6.3.1 | `telemetry-web-spa` (dev) | React transform | MIT |
 | maplibre-gl | 6.22.0 | `telemetry-web-spa` | Selected drive background and local map worker (ADR 0022) | BSD-3-Clause |
+| qrcode.react | 4.2.0 | `telemetry-web-spa` | Local SVG encoding of a one-use login link (ADR 0024) | ISC |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
 | @tanstack/react-router | 1.171.0 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
 | @tanstack/react-query | 5.108.7 | `telemetry-web-spa` | Server state and cache | MIT |
@@ -834,8 +837,9 @@ build step.
   server binary `telemetry-web-server` and the built SPA, as user 10001
   (ADR 0010). It holds no data.
 - The service reads the database as the role `telemetry_web` (ADR 0013,
-  §5). It runs no migration. A migration that the web needs ships in an
-  ingest release first.
+  §5). It runs no migration. A migration of the raw schema that the web needs ships in an
+  ingest release first. The operator prepares the isolated login schema
+  before activating the web store (ADR 0024).
 - The image has a `USER 10001:10001` line, unlike the ingest image: the
   server process holds its own service variables anyway, so
   `/proc/1/environ` exposes nothing more (ADR 0010).
@@ -844,7 +848,7 @@ build step.
   A change of one of these releases both services.
 - The service has no TCP proxy and no `up.railway.app` domain. Its only
   public address is the custom domain `tesla.calmdonut.com`, behind the
-  password login (ADR 0003, ADR 0012). A public URL without access
+  owner login (ADR 0024). A public URL without access
   control is a sign of drift (`VISION.md`).
 - Release steps, post-release checks, and recovery:
   [`docs/web-release.md`](docs/web-release.md). The build-log check of
@@ -864,7 +868,7 @@ and checks that this table holds the same values.
 | Watch paths             | `/webapp/**`, `/web/**`, `/packages/**`, `/crates/server/**`, `/crates/domain/**`, `/crates/*/Cargo.toml`, `/Cargo.toml`, `/Cargo.lock`, `/.cargo/**`, `/rust-toolchain.toml`, `/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/.npmrc`, `/tsconfig.base.json`, `/.dockerignore` | Service settings, one pattern each line | Each input of the image; another change starts no deployment. |
 | Custom start command    | None | Service settings | The image `CMD` runs `telemetry-web-server serve`. |
 | Pre-deploy command      | None | Service settings | The web service applies no migration. |
-| Healthcheck path        | `/health` | Service settings | 200 without a database, so a deployment does not wake Neon. |
+| Healthcheck path        | `/health` | Service settings | The handler needs no database. Startup loads the bounded login store when configured. |
 | Healthcheck timeout     | 300 s (the default) | Variable `RAILWAY_HEALTHCHECK_TIMEOUT_SEC`, or unset | The server answers within 1 s of the start. |
 | `PORT`                  | `8080` | Variable `PORT` | The port of the server and of the healthcheck; the image `EXPOSE` line names it. |
 | Draining time           | 15 s | Variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | SIGTERM to SIGKILL; the shutdown deadline is 10 s. |
@@ -873,13 +877,17 @@ and checks that this table holds the same values.
 | `NO_CACHE`              | `1` | Variable `NO_CACHE` | Each build runs the `apt-get` step without the layer cache, so the image gets the Debian security fixes of the build date. |
 | `DATABASE_URL`          | Secret: a URL of the role `telemetry_web`; never in a document | Variable `DATABASE_URL` | The battery and consumption APIs read the database (§5). The release build does not start without it. |
 | TCP proxy               | None | Service settings | No TCP port for the internet. |
-| Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address; the password login protects the data (ADR 0003, ADR 0012). |
+| Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address. Owner authentication protects the data (ADR 0024). |
 | `WEB_PUBLIC_ORIGIN`     | `https://tesla.calmdonut.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
-| `WEB_PASSWORD_HASH`     | The Argon2id PHC string of the owner password; a secret | Variable `WEB_PASSWORD_HASH`, set by the owner | The login checks the password against it (ADR 0003, ADR 0012); the server stops at the start without a valid hash. |
+| `WEB_AUTH_DATABASE_URL` | Secret: a URL of the role `telemetry_auth` in the login schema | Variable `WEB_AUTH_DATABASE_URL` | Passkey credentials and revocable browser sessions. Prepare the schema first. |
+| `WEB_PASSWORD_HASH`     | The Argon2id PHC string of the owner password; a secret | Variable `WEB_PASSWORD_HASH`, set by the owner | Temporary during the owner trial. Without it the login store is required and password login returns 404. |
 | `SPOT_PRICE_API_KEY` | Optional secret, raw bearer key | Web service variable only | Enables historical and published prices from spot-price (ADR 0023). Unset disables prices. |
 | `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. README gives accepted ranges. |
 | `WEB_AGENT_TOKEN_SHA256` | Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits | Variable `WEB_AGENT_TOKEN_SHA256`, set by the owner | The guard checks the agent token against it (ADR 0020); unset turns agent access off; a malformed value stops the server at the start. |
 
+The service variable `WEB_AUTH_DATABASE_URL` holds a secret for the isolated
+authentication role. It uses a direct verified connection. A failed load
+stops startup before the listener opens.
 The service variable `DATABASE_URL` holds a secret: a URL of the role
 `telemetry_web`, database `neondb`, on the branch `production`. The
 variable `RAILWAY_GIT_COMMIT_SHA`, which Railway sets, gives the

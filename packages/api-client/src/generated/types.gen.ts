@@ -51,6 +51,15 @@ export type Allocation = {
     kind: 'unknown';
 };
 
+export type Answer = {
+    /**
+     * JSON serialization of a `PublicKeyCredential`. The server verifies
+     * the expected ceremony, origin, RP, user verification and challenge.
+     */
+    credential: string;
+    ticket: string;
+};
+
 /**
  * The series of the range.
  */
@@ -453,6 +462,16 @@ export type CapacityTile = {
     reading: Reading;
 };
 
+export type Challenge = {
+    number: string | null;
+    /**
+     * Browser WebAuthn JSON, decoded by `PublicKeyCredential`.
+     */
+    options: string;
+    step: Step;
+    ticket: string;
+};
+
 /**
  * Why a change is unknown.
  */
@@ -593,6 +612,10 @@ export type ChargesView = {
     sessions: Array<ChargeDetail>;
     status: BatteryStatus | null;
     truncated: boolean;
+};
+
+export type Claim = {
+    scan: string;
 };
 
 export type ComparedDrive = {
@@ -964,6 +987,10 @@ export type DriveView = {
     wh_per_km: number | null;
 };
 
+export type Empty = {
+    [key: string]: never;
+};
+
 export type EnergyEvent = {
     before_departure: boolean;
     change_kwh: number | null;
@@ -1132,6 +1159,11 @@ export type HealthStatus = 'ok';
  */
 export type Instant = string;
 
+export type KeyInfo = {
+    id: string;
+    name: string;
+};
+
 export type KnownPlace = 'home' | 'work' | 'favorite';
 
 /**
@@ -1234,6 +1266,12 @@ export type LastDrive = {
     state: DriveState;
 };
 
+export type LoginOptions = {
+    pair: Pair | null;
+    password_enabled: boolean;
+    setup_available: boolean;
+};
+
 /**
  * The body of `POST /api/v1/session`.
  */
@@ -1242,6 +1280,14 @@ export type LoginRequest = {
      * The password: 1 to 1024 bytes of UTF-8.
      */
     password: string;
+};
+
+export type Manage = {
+    action: 'add';
+    name: string;
+} | {
+    action: 'remove';
+    id: string;
 };
 
 export type NextCharge = {
@@ -1267,6 +1313,14 @@ export type NextCharge = {
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
 
+export type Pair = {
+    number: string;
+    /**
+     * This ID alone goes in the QR fragment.
+     */
+    scan: string;
+};
+
 export type ParkingObservation = {
     /**
      * Last minus first, in percentage points.
@@ -1282,6 +1336,22 @@ export type ParkingObservation = {
     samples: number;
     sentry_at: Instant | null;
     start: Instant;
+};
+
+export type PasskeyResult = {
+    outcome: 'waiting';
+} | {
+    outcome: 'signed_in';
+    session: Session;
+} | {
+    outcome: 'approved';
+} | {
+    challenge: Challenge;
+    outcome: 'create';
+} | {
+    outcome: 'added';
+} | {
+    outcome: 'revoked';
 };
 
 /**
@@ -1412,6 +1482,11 @@ export type Reading = {
     unit: Unit;
 };
 
+export type Recovery = {
+    code: string;
+    name: string;
+};
+
 export type RelativePoint = {
     x: number;
     y: number;
@@ -1448,6 +1523,11 @@ export type RouteShape = {
     segments: Array<Array<RelativePoint>>;
 };
 
+export type Security = {
+    enabled: boolean;
+    keys: Array<KeyInfo>;
+};
+
 /**
  * One series: the usable samples of a field in the range, in buckets.
  */
@@ -1476,11 +1556,11 @@ export type Series = {
  */
 export type Session = {
     /**
-     * The absolute end of the session: 30 days after the login.
+     * The absolute end of the session: 90 days after the login.
      */
     expires_at: Instant;
     /**
-     * The end of the session without another request: 7 days after the
+     * The end of the session without another request: 30 days after the
      * last request, never later than `expires_at`.
      */
     idle_expires_at: Instant;
@@ -1678,6 +1758,15 @@ export type SnapshotSignals = {
  * Kilometres for each hour.
  */
 export type SpeedUnit = 'km/h';
+
+export type Start = {
+    /**
+     * Omit for local login. An approval can only authorize this QR.
+     */
+    scan?: string | null;
+};
+
+export type Step = 'authenticate' | 'register' | 'confirm';
 
 export type TadCounters = {
     assisted_km: number;
@@ -2439,6 +2528,483 @@ export type GetNextChargeResponses = {
 
 export type GetNextChargeResponse = GetNextChargeResponses[keyof GetNextChargeResponses];
 
+export type CreatePairData = {
+    body: Empty;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pair';
+};
+
+export type CreatePairErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type CreatePairError = CreatePairErrors[keyof CreatePairErrors];
+
+export type CreatePairResponses = {
+    /**
+     * Login choices. A QR response sets a private two-minute claim cookie.
+     */
+    200: LoginOptions;
+};
+
+export type CreatePairResponse = CreatePairResponses[keyof CreatePairResponses];
+
+export type PollPairData = {
+    body: Claim;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pair/poll';
+};
+
+export type PollPairErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type PollPairError = PollPairErrors[keyof PollPairErrors];
+
+export type PollPairResponses = {
+    /**
+     * The next step. Only signed_in starts a session.
+     */
+    200: PasskeyResult;
+};
+
+export type PollPairResponse = PollPairResponses[keyof PollPairResponses];
+
+export type FinishPasskeyData = {
+    body: Answer;
+    path?: never;
+    query?: never;
+    url: '/api/v1/passkey/finish';
+};
+
+export type FinishPasskeyErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type FinishPasskeyError = FinishPasskeyErrors[keyof FinishPasskeyErrors];
+
+export type FinishPasskeyResponses = {
+    /**
+     * The next step. Only signed_in starts a session.
+     */
+    200: PasskeyResult;
+};
+
+export type FinishPasskeyResponse = FinishPasskeyResponses[keyof FinishPasskeyResponses];
+
+export type RecoverPasskeyData = {
+    body: Recovery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/passkey/recover';
+};
+
+export type RecoverPasskeyErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type RecoverPasskeyError = RecoverPasskeyErrors[keyof RecoverPasskeyErrors];
+
+export type RecoverPasskeyResponses = {
+    /**
+     * Operation completed.
+     */
+    200: Challenge;
+};
+
+export type RecoverPasskeyResponse = RecoverPasskeyResponses[keyof RecoverPasskeyResponses];
+
+export type RegisterPasskeyData = {
+    body: Answer;
+    path?: never;
+    query?: never;
+    url: '/api/v1/passkey/register';
+};
+
+export type RegisterPasskeyErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type RegisterPasskeyError = RegisterPasskeyErrors[keyof RegisterPasskeyErrors];
+
+export type RegisterPasskeyResponses = {
+    /**
+     * Operation completed.
+     */
+    200: Challenge;
+};
+
+export type RegisterPasskeyResponse = RegisterPasskeyResponses[keyof RegisterPasskeyResponses];
+
+export type StartPasskeyData = {
+    body: Start;
+    path?: never;
+    query?: never;
+    url: '/api/v1/passkey/start';
+};
+
+export type StartPasskeyErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type StartPasskeyError = StartPasskeyErrors[keyof StartPasskeyErrors];
+
+export type StartPasskeyResponses = {
+    /**
+     * Operation completed.
+     */
+    200: Challenge;
+};
+
+export type StartPasskeyResponse = StartPasskeyResponses[keyof StartPasskeyResponses];
+
+export type GetSecurityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/security';
+};
+
+export type GetSecurityErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type GetSecurityError = GetSecurityErrors[keyof GetSecurityErrors];
+
+export type GetSecurityResponses = {
+    /**
+     * Operation completed.
+     */
+    200: Security;
+};
+
+export type GetSecurityResponse = GetSecurityResponses[keyof GetSecurityResponses];
+
+export type LogoutEverywhereData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/security/sessions';
+};
+
+export type LogoutEverywhereErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type LogoutEverywhereError = LogoutEverywhereErrors[keyof LogoutEverywhereErrors];
+
+export type LogoutEverywhereResponses = {
+    /**
+     * All browser sessions ended.
+     */
+    204: void;
+};
+
+export type LogoutEverywhereResponse = LogoutEverywhereResponses[keyof LogoutEverywhereResponses];
+
+export type ManagePasskeyData = {
+    body: Manage;
+    path?: never;
+    query?: never;
+    url: '/api/v1/security/start';
+};
+
+export type ManagePasskeyErrors = {
+    /**
+     * The request is not valid, or it carries more than one session cookie.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Passkeys are not configured.
+     */
+    404: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Too many requests.
+     */
+    429: Problem;
+    /**
+     * Internal failure.
+     */
+    500: Problem;
+    /**
+     * Service unavailable.
+     */
+    503: Problem;
+};
+
+export type ManagePasskeyError = ManagePasskeyErrors[keyof ManagePasskeyErrors];
+
+export type ManagePasskeyResponses = {
+    /**
+     * Operation completed.
+     */
+    200: Challenge;
+};
+
+export type ManagePasskeyResponse = ManagePasskeyResponses[keyof ManagePasskeyResponses];
+
 export type LogoutData = {
     body?: never;
     path?: never;
@@ -2545,6 +3111,10 @@ export type LoginErrors = {
      * The request did not come from the application origin.
      */
     403: Problem;
+    /**
+     * Password sign-in is disabled.
+     */
+    404: Problem;
     /**
      * The request body is larger than the limit.
      */

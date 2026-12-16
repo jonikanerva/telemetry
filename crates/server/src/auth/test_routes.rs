@@ -41,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/test-only/auth/reset", post(reset))
         .route("/test-only/auth/advance", post(advance))
         .route("/test-only/auth/stats", get(stats))
+        .route("/test-only/auth/recovery", post(recovery))
 }
 
 /// The counts of the test server.
@@ -83,7 +84,10 @@ async fn reset(Extract(auth): Extract<State>) -> Response {
     if let Some(clock) = &auth.0.test_clock {
         clock.reset();
     }
-    auth.store().clear();
+    auth.0.ledger.reset().await;
+    if let Some(service) = &auth.0.passkeys {
+        service.reset(auth.now());
+    }
     auth.0.test_stats.reset();
     auth.0.throttle.reset(auth.now().mono);
     StatusCode::NO_CONTENT.into_response()
@@ -108,4 +112,15 @@ async fn advance(
         }
         _ => StatusCode::BAD_REQUEST.into_response(),
     }
+}
+
+// Test-only substitute for the operator's Unix socket. The public recovery
+// and WebAuthn handlers are identical in both builds.
+async fn recovery(Extract(auth): Extract<State>) -> Response {
+    let (Some(service), Ok(code)) = (&auth.0.passkeys, super::token::SessionToken::generate())
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    service.arm(code.digest(), auth.now());
+    Json(code.to_hex()).into_response()
 }

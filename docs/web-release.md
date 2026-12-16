@@ -21,8 +21,8 @@ Rules:
   Railway edge ends TLS with a Let's Encrypt certificate. The Cloudflare
   record `tesla` is DNS only: a proxied record lets Cloudflare read the
   battery data and the session cookie (STACK.md section 15).
-- The web service reads the database as the role `telemetry_web`
-  (ADR 0013). It runs no migration. A migration that the web
+- The web service reads vehicle data as the role `telemetry_web`
+  (ADR 0013). It runs no migration. A raw data migration that the web
   needs ships in an ingest release first (`docs/ingest-release.md`).
 - A merge to `main` that changes a watch path of the service is a web
   release. A merge that changes `Cargo.lock` or a member `Cargo.toml` is
@@ -65,9 +65,9 @@ Rules:
    `railway variable set --skip-deploys <NAME>=<value>`. Do not set
    `WEB_STATIC_DIR`: the image sets it, and a service variable replaces
    the image value.
-   - The server stops at the start without a valid `WEB_PUBLIC_ORIGIN`
-     and `WEB_PASSWORD_HASH` (ADR 0012). Both must exist before the merge
-     of a version with the login.
+   - The server requires `WEB_PUBLIC_ORIGIN` and at least one of
+     `WEB_AUTH_DATABASE_URL` or the transitional `WEB_PASSWORD_HASH`.
+     It refuses an invalid setting or an unavailable configured login store.
    - The owner sets `WEB_PASSWORD_HASH` (README, "Web password"). The
      lead does not ask for the value and does not read it back. To check
      that the variable exists, list only the names:
@@ -126,6 +126,55 @@ Order of the steps:
   (`docs/ingest-release.md`). The ingest service reads no web grant.
 - The custom domain stays attached during a release. Do not remove it
   and do not proxy its record at Cloudflare (STACK.md section 15).
+
+## Owner login
+
+Use one web instance with zero overlap. The app loads public keys and
+session digests once on startup. A new process drops unfinished requests.
+The operator runs the isolated migration before setting the new URL.
+This leaves the old web release and the raw schema compatible throughout.
+
+1. With the reviewed version, use the direct owner connection to the
+   selected Neon branch. Confirm the project, branch, and role before
+   proceeding. On first installation only, generate a random application
+   password as below. On later migrations omit it to preserve the login.
+   Run this in a private shell without tracing or command echo of values.
+
+   ```sh
+   export OWNER_DATABASE_URL="$(neon connection-string production \
+     --project-id weathered-feather-52305657 --role-name neondb_owner \
+     --database-name neondb --ssl verify-full)"
+   export TELEMETRY_AUTH_PASSWORD="$(openssl rand -hex 32)"
+   nice -n 19 mise run setup-passkeys
+   ```
+
+2. Check that the isolated role cannot use `raw`, that the telemetry
+   roles cannot use `telemetry_auth`, and that the authentication role
+   can read and update the owner row and manage its sessions. It must
+   lack DDL and migration access. Keep the existing web `DATABASE_URL`.
+   Use the same direct endpoint for the new role. On first install,
+   after a successful setup, pipe the new URL directly into Railway.
+
+   ```sh
+   printf 'postgresql://telemetry_auth:%s@%s' "$TELEMETRY_AUTH_PASSWORD" "${OWNER_DATABASE_URL##*@}" | \
+     railway variable set --project 769d9bca-f98e-49a6-a504-d13129362170 \
+       --service telemetry-web --environment production --skip-deploys --stdin WEB_AUTH_DATABASE_URL
+   unset OWNER_DATABASE_URL TELEMETRY_AUTH_PASSWORD
+   ```
+
+3. Keep the owner password hash. Release the web image. Confirm health,
+   unauthenticated denials, and the absence of a code issuer on HTTP.
+   The owner runs [first enrollment](../README.md#owner-passkeys) privately,
+   tests direct sign-in with each vault, and scans a QR from the parked
+   car at `/lataus`. Check the comparison number, bookmark, reload, and
+   sign-out everywhere. Check a recovery on the first vault before
+   enrolling the second, since a completed recovery invalidates old keys.
+4. Only after owner confirmation, sign out everywhere and remove
+   `WEB_PASSWORD_HASH`. Deploy in passkey-only mode and verify that
+   the password endpoint refuses a POST and that both credentials still
+   work. Then retire the migration-only password implementation and tests.
+   Never store a passkey, recovery code, browser token, or service secret
+   in release evidence.
 
 ## 2. The merge
 
@@ -231,8 +280,12 @@ When a check fails:
 Use a rollback in the Railway deployment view. Railway restores the image
 and the custom variables of the selected deployment
 (<https://docs.railway.com/deployments/deployment-actions>). The web
-service holds no data and runs no migration, so a rollback has no schema
-step. After a rollback, compare the variables and the settings with
+process runs no migration. Keep the isolated login schema intact. During
+the owner trial a prior password-only image can run with its original
+configuration. After cutover, use a passkey-capable release without a
+password variable. A code rollback must never silently re-enable a
+retired credential. If login data was lost or restored from a backup,
+use operator recovery before resuming use. After a rollback, compare the variables and the settings with
 STACK.md section 15 and repeat steps 4 to 6 of section 1 before the next
 merge.
 

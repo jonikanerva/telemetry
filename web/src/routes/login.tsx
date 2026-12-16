@@ -5,7 +5,7 @@
 import { createRoute, redirect } from '@tanstack/react-router';
 import type { Session } from 'telemetry-web-api-client';
 
-import { LoginForm } from '../auth/LoginForm.js';
+import { lazy, Suspense } from 'react';
 import { HOME_PATH, parseLoginSearch } from '../auth/safe-redirect.js';
 import { SESSION_QUERY_KEY } from '../auth/session.js';
 import { rootRoute } from './root.js';
@@ -23,7 +23,13 @@ export const loginRoute = createRoute({
   component: LoginPage,
 });
 
+const Login = lazy(async () => ({ default: (await import('../auth/PasskeyLogin.js')).PasskeyLogin }));
+
 function LoginPage() {
   const search = loginRoute.useSearch();
-  return <LoginForm redirect={search.redirect ?? HOME_PATH} />;
+  return (
+    <Suspense fallback={<p role="status">Avataan kirjautumista…</p>}>
+      <Login redirect={search.redirect ?? HOME_PATH} />
+    </Suspense>
+  );
 }

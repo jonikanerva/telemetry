@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT revision, credentials FROM owner_access WHERE singleton FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "owner_access",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "credentials",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "owner_access",
+            "name": "credentials"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "26d1062e3f491bbc6f18072d106c0cf11a1f34a4a5a8317441ff57f8225c35b5"
+}

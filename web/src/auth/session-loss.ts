@@ -1,10 +1,10 @@
 // The global session-loss handler. Any query or mutation that fails with
 // the problem code `unauthenticated` means that the server no longer
-// accepts the session (expiry, logout in another tab, server restart).
+// accepts the session (expiry, logout in another tab, key recovery).
 // The handler removes all cached data and opens the login page with the
 // current page as the target after the login.
 //
-// `invalid_credentials` (a wrong password) is not a session loss and
+// `invalid_credentials` (a rejected login proof) is not a session loss and
 // does nothing here. The session query is skipped: the protected route
 // handles its 401 itself (auth/protect.ts).
 import type { QueryClient } from '@tanstack/react-query';

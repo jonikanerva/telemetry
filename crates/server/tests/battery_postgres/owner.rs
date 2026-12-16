@@ -1,0 +1,204 @@
+//! Run the real API and privilege script with a fresh login namespace.
+//! Both instances below use the same database, never the same memory.
+use std::ffi::OsString;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use sqlx::{Connection, PgConnection};
+use telemetry_web_server::app::{AppState, router};
+use telemetry_web_server::auth::password::hash_password;
+use telemetry_web_server::battery::postgres::DatabaseOptions;
+use telemetry_web_server::config::Config;
+use tower::ServiceExt;
+
+use super::{admin, cleanup, execute, new_prefix, run_roles, url_for};
+
+const GRANTS: &str = include_str!("../../../../db/auth-roles.sql");
+const ORIGIN: &str = "https://telemetry.test";
+const PASSWORD: &str = "owner fixture password only";
+
+async fn setup(owner: &mut PgConnection, name: &str, password: &str) {
+    execute(
+        owner,
+        &format!("CREATE SCHEMA {name}; SET search_path = {name}"),
+    )
+    .await;
+    let migrations = sqlx::migrate!("../../db/auth-migrations");
+    migrations.run(&mut *owner).await.unwrap();
+    for _ in 0..2 {
+        let mut tx = owner.begin().await.unwrap();
+        sqlx::query("SELECT set_config('telemetry.auth_role',$1,true),set_config('telemetry.auth_password',$2,true)")
+            .bind(name).bind(password).execute(&mut *tx).await.unwrap();
+        sqlx::raw_sql(GRANTS).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+async fn web(db: &DatabaseOptions, password: Option<&str>) -> Router {
+    let mut config = Config::from_vars(|name| match name {
+        "PORT" => Some(OsString::from("8080")),
+        "WEB_STATIC_DIR" => Some(OsString::from("../../web")),
+        "WEB_PUBLIC_ORIGIN" => Some(OsString::from(ORIGIN)),
+        "WEB_PASSWORD_HASH" => password.map(OsString::from),
+        "WEB_AUTH_DATABASE_URL" | "DATABASE_URL" => {
+            Some(OsString::from("postgres://unused@localhost/test"))
+        }
+        _ => None,
+    })
+    .unwrap();
+    config.auth.database = Some(db.clone());
+    let state = AppState::from_config(&config);
+    state.auth.prepare().await.unwrap();
+    router(state, &config.static_files)
+}
+
+async fn call(app: &Router, method: &str, path: &str, token: &str) -> axum::response::Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .method(method)
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, token)
+                .body(Body::from(
+                    serde_json::json!({"password":PASSWORD}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn access(owner: &mut PgConnection, raw: &str, name: &str, db: &DatabaseOptions) {
+    let mut login = PgConnection::connect_with(db.options()).await.unwrap();
+    let raw_visible: bool = sqlx::query_scalar("SELECT has_schema_privilege($1, 'USAGE')")
+        .bind(raw)
+        .fetch_one(&mut login)
+        .await
+        .unwrap();
+    assert!(!raw_visible);
+    for suffix in ["web", "ingest"] {
+        let granted: bool = sqlx::query_scalar("SELECT has_schema_privilege($1, $2, 'USAGE')")
+            .bind(format!("{raw}_{suffix}"))
+            .bind(name)
+            .fetch_one(&mut *owner)
+            .await
+            .unwrap();
+        assert!(!granted);
+    }
+    for query in [
+        "DELETE FROM owner_access",
+        "UPDATE owner_access SET singleton=false",
+        "SELECT * FROM _sqlx_migrations",
+        "CREATE TABLE elevated(id int)",
+    ] {
+        let error = sqlx::raw_sql(query).execute(&mut login).await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("42501")
+        );
+    }
+    login.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn separate_login_role_persists_only_digests_and_honours_revocation_after_a_restart() {
+    let prefix = new_prefix();
+    let name = format!("{prefix}_auth");
+    let password = new_prefix().replace('_', "").repeat(3);
+    let mut owner = admin().await;
+    run_roles(&mut owner, &prefix).await;
+    setup(&mut owner, &name, &password).await;
+    let db = DatabaseOptions::with_schema(&url_for(&name, &password), &name).unwrap();
+    access(&mut owner, &prefix, &name, &db).await;
+
+    let mut hash = Vec::new();
+    hash_password(&mut PASSWORD.as_bytes(), &mut hash).unwrap();
+    let hash = String::from_utf8(hash).unwrap();
+    let first = web(&db, Some(hash.trim())).await;
+    let sign_in = call(&first, "POST", "/api/v1/session", "").await;
+    assert_eq!(sign_in.status(), StatusCode::OK);
+    let cookie = sign_in.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let digest: Vec<u8> = sqlx::query_scalar("SELECT digest FROM owner_session")
+        .fetch_one(&mut owner)
+        .await
+        .unwrap();
+    assert_eq!(digest.len(), 32);
+    let leaked = digest.iter().fold(
+        String::from("__Host-telemetry_session="),
+        |mut out, byte| {
+            use std::fmt::Write as _;
+            write!(out, "{byte:02x}").unwrap();
+            out
+        },
+    );
+    assert_ne!(leaked, cookie);
+    drop(first);
+    // Exercise the first activity after at least a minute of idle time.
+    execute(
+        &mut owner,
+        "UPDATE owner_session SET idle_until=idle_until - interval '1 day'",
+    )
+    .await;
+    let before: jiff_sqlx::Timestamp = sqlx::query_scalar("SELECT idle_until FROM owner_session")
+        .fetch_one(&mut owner)
+        .await
+        .unwrap();
+    let second = web(&db, Some(hash.trim())).await;
+    assert_eq!(
+        call(&second, "GET", "/api/v1/session", &leaked)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&second, "GET", "/api/v1/session", cookie)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let after: jiff_sqlx::Timestamp = sqlx::query_scalar("SELECT idle_until FROM owner_session")
+        .fetch_one(&mut owner)
+        .await
+        .unwrap();
+    assert!(after.to_jiff() > before.to_jiff());
+    assert_eq!(
+        call(&second, "DELETE", "/api/v1/security/sessions", cookie)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    drop(second);
+    let third = web(&db, None).await;
+    assert_eq!(
+        call(&third, "GET", "/api/v1/session", cookie)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&third, "POST", "/api/v1/session", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&third, "POST", "/api/v1/passkey/recover", "")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    drop(third);
+
+    execute(&mut owner, "SET search_path = public").await;
+    execute(&mut owner,&format!("BEGIN; SELECT pg_advisory_xact_lock(hashtext('telemetry.roles'));
+        DROP SCHEMA {name} CASCADE;
+        DO $$ BEGIN EXECUTE format('REVOKE ALL ON DATABASE %I FROM {name}',current_database()); END $$;
+        DROP ROLE {name}; COMMIT")).await;
+    cleanup(&mut owner, &prefix).await;
+}

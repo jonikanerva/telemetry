@@ -20,7 +20,7 @@ import {
 } from './auth-support.js';
 import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, recordForeignRequests, test } from './support.js';
 
-const SEVEN_DAYS = 7 * 86_400;
+const THIRTY_DAYS = 30 * 86_400;
 
 test.beforeEach(async ({ request, page, baseURL }) => {
   await resetAuth(request);
@@ -259,8 +259,8 @@ test('an expired session leads to the login page and back to the page', async ({
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 
-  // Seven days without a request end the session (idle limit).
-  await advanceClock(page.request, SEVEN_DAYS);
+  // Thirty days without a request end the session (idle limit).
+  await advanceClock(page.request, THIRTY_DAYS);
   await page.reload();
   await expect(page).toHaveURL(/\/login\?redirect=%2Fauto$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toHaveCount(0);
