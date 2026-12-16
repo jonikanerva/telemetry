@@ -8,7 +8,12 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
     let early = entry("2026-11-27T21:30:00Z", "2026-11-27T22:00:00Z", 25.0);
     let night = entry("2026-11-27T22:00:00Z", "2026-11-27T23:00:00Z", 6.5);
     let later = entry("2026-11-27T23:00:00Z", "2026-11-28T00:00:00Z", 11.5);
-    let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:00:00Z", 27.0);
+    let last_rate = if scenario == Some("charge-stale") {
+        32.475
+    } else {
+        27.0
+    };
+    let end = entry("2026-11-28T00:00:00Z", "2026-11-28T01:00:00Z", last_rate);
     let value = match (scenario, query) {
         (Some("charge-outage"), _) => return Err(Failure::Unavailable),
         (
@@ -28,7 +33,11 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
             let (to, average, prices) = match minutes {
                 40 | 56 => ("2026-11-28T01:00:00+02:00", 6.5, vec![night]),
                 81 | 97 => ("2026-11-28T02:00:00+02:00", 9.0, vec![night, later]),
-                122 | 163 | 179 => ("2026-11-28T03:00:00+02:00", 15.0, vec![night, later, end]),
+                122 | 163 | 179 => (
+                    "2026-11-28T03:00:00+02:00",
+                    (6.5 + 11.5 + last_rate) / 3.0,
+                    vec![night, later, end],
+                ),
                 _ => return Err(Failure::Insufficient),
             };
             json!({"startLocal":"2026-11-28T00:00:00+02:00", "endLocal":to, "averageTotalCentsKwh":average, "prices":prices})

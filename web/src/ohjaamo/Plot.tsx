@@ -2,6 +2,7 @@ import './plot.css';
 import { useId, useMemo, useState, type PointerEvent } from 'react';
 import { formatClock, formatDayMonth, formatNumber } from '../format/format.js';
 import { Feedback } from './Shared.js';
+import { Glyph, type SymbolName } from './Glyph.js';
 function nearestIndex(times: readonly number[], ms: number) {
   let left = 0,
     right = times.length - 1;
@@ -45,7 +46,7 @@ type Props = {
   readonly select?: (ms: number) => void;
   readonly bars?: boolean;
   readonly ticks?: readonly { x: number; label: string }[];
-  readonly guides?: readonly { at: number; label: string }[];
+  readonly guides?: readonly { at: number; label: string; icon: SymbolName }[];
   readonly labels?: readonly { at: number; value: number; label: string }[];
   readonly highlightGain?: boolean;
   readonly reference?: number;
@@ -55,6 +56,59 @@ const w = 1000,
 function numbers(points: readonly Dot[]) {
   return points.flatMap((p) => (p.value === null ? [] : [p.low ?? p.value, p.high ?? p.value]));
 }
+
+// Close each measured interval separately so a gap in the line also
+// interrupts the fill. Both the parking thumbnails and full plots use it.
+export function ChargeArea({
+  dots,
+  x,
+  y,
+  height,
+}: {
+  readonly dots: readonly Dot[];
+  readonly x: (at: number) => number;
+  readonly y: (value: number) => number;
+  readonly height: number;
+}) {
+  const id = useId();
+  let area = '',
+    charging = '';
+  for (const [i, dot] of dots.entries()) {
+    const prev = dots[i - 1];
+    if (dot.join === false || dot.value === null || prev?.value == null) continue;
+    const a = String(x(prev.at)),
+      b = String(x(dot.at));
+    area +=
+      'M' +
+      a +
+      ' ' +
+      String(height) +
+      'V' +
+      String(y(prev.value)) +
+      'L' +
+      b +
+      ' ' +
+      String(y(dot.value)) +
+      'V' +
+      String(height) +
+      'Z';
+    if (dot.charging) charging += 'M' + a + ' 0H' + b + 'V' + String(height) + 'H' + a + 'Z';
+  }
+  if (!area) return null;
+  return (
+    <g className="charge-area">
+      <defs>
+        <linearGradient id={id} x1={0} x2={0} y1={0} y2={height} gradientUnits="userSpaceOnUse">
+          <stop stopColor="#6ce2d2" stopOpacity=".24" />
+          <stop offset="1" stopColor="#4ab7cb" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={'url(#' + id + ')'} />
+      {charging && <path d={charging} fill="#ffbf6412" />}
+    </g>
+  );
+}
+
 function trace(track: Track, x: (v: number) => number, y: (v: number) => number, highlight: boolean) {
   let line = '',
     up = '',
@@ -87,7 +141,7 @@ function trace(track: Track, x: (v: number) => number, y: (v: number) => number,
       strokeLinejoin="round"
     >
       {bands && <path d={bands} strokeWidth="5" opacity=".65" vectorEffect="non-scaling-stroke" />}
-      <path d={line} vectorEffect="non-scaling-stroke" />
+      <path className="series-line" d={line} vectorEffect="non-scaling-stroke" />
       {up && <path d={up} stroke="var(--amber)" strokeWidth="3" vectorEffect="non-scaling-stroke" />}
     </g>
   );
@@ -177,7 +231,14 @@ export function Plot({
     }
     choose(nearestIndex(times, chosen));
   }
-  const labelsX = ticks ?? [0, 0.5, 1].map((f) => ({ x: f, label: clock(from + (to - from) * f) }));
+  const labelsX =
+    ticks ??
+    (highlightGain && to - from < 86400000 ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]).map((f) => ({
+      x: f,
+      label: clock(from + (to - from) * f),
+    }));
+  const rows = range && highlightGain ? [0, 0.2, 0.4, 0.6, 0.8, 1] : [0, 0.5, 1];
+  const level = highlightGain ? tracks[0]?.dots.at(-1) : null;
   return (
     <div className="plot-shell">
       <div
@@ -231,13 +292,14 @@ export function Plot({
         }}
       >
         <svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
-          {[0, 90, 180].map((row) => (
+          {highlightGain && tracks[0] && <ChargeArea dots={tracks[0].dots} x={x} y={y} height={h} />}
+          {rows.map((row) => (
             <line
               key={row}
               x1={0}
               x2={w}
-              y1={row}
-              y2={row}
+              y1={row * h}
+              y2={row * h}
               stroke="#b3d2e838"
               strokeDasharray="4 5"
               vectorEffect="non-scaling-stroke"
@@ -269,15 +331,22 @@ export function Plot({
               )
             : tracks.map((t) => trace(t, x, y, highlightGain))}
         </svg>
-        {[max, (max + min) / 2, min].map((n, i) => (
-          <span className="plot-y" key={n} style={{ top: String(50 * i) + '%' }}>
-            {formatNumber(n, tickPrecision)}
+        {level?.value != null && level.low === undefined && (
+          <i
+            className="plot-end"
+            aria-hidden="true"
+            style={{ left: String(x(level.at) / 10) + '%', top: String((100 * y(level.value)) / h) + '%' }}
+          />
+        )}
+        {rows.map((r) => (
+          <span className="plot-y" key={r} style={{ top: String(100 * r) + '%' }}>
+            {formatNumber(max - r * (max - min), tickPrecision)}
             {unit === '%' ? ' %' : ''}
           </span>
         ))}
         {labelsX.map((t) => (
           <span
-            className="plot-x"
+            className={t.x === 0.25 || t.x === 0.75 ? 'plot-x quarter' : 'plot-x'}
             key={t.x}
             style={{ left: String(t.x * 100) + '%', transform: 'translateX(' + String(-100 * t.x) + '%)' }}
           >
@@ -299,7 +368,9 @@ export function Plot({
             className="plot-guide"
             style={{ left: String(x(g.at) / 10) + '%' }}
             title={g.label}
-          />
+          >
+            <Glyph name={g.icon} size={16} />
+          </span>
         ))}
         {typeof active === 'number' && (cursor === undefined || observed !== null) && (
           <div className={'plot-probe' + (position > 50 ? ' flip' : '')} style={{ left: String(position) + '%' }}>

@@ -9,10 +9,11 @@ test('the main view keeps warnings attributable to a wheel and does not invent s
   const external = recordForeignRequests(page, baseURL ?? '');
   await page.goto('/auto');
   const panel = page.locator('.b-pressure');
+  await expect(panel).toContainText('Rengaspaineet · PSI');
   await expect(panel).toContainText('Painevaroitus · Oikea eturengas');
   await expect(panel.locator('b')).toHaveText([
-    /Vasen eturengas.*2,8/,
-    /Oikea eturengas.*2,8/,
+    /Vasen eturengas.*41/,
+    /Oikea eturengas.*40/,
     /Vasen takarengas.*–/,
     /Oikea takarengas.*–/,
   ]);

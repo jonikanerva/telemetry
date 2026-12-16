@@ -4,9 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { CalendarSeries, ChargeDetail, Gaps } from 'telemetry-web-api-client';
 import { formatClock, formatDayMonth, formatFixed, formatSigned, formatDate } from '../format/format.js';
 import { Glyph } from './Glyph.js';
-import { useArchive, More } from './Archive.js';
+import { useArchive, usePinned, More } from './Archive.js';
 import { DetailHeader, LostSelection, useDetail, useOpen } from './detail.js';
-import { Plot, type Dot } from './Plot.js';
+import { ChargeArea, Plot, type Dot } from './Plot.js';
 import { Feedback } from './Shared.js';
 import {
   calendarQuery,
@@ -77,8 +77,10 @@ function Mini({ s, dots }: { readonly s: Stay; readonly dots: readonly Dot[] }) 
   if (values.length < 2 || span <= 0 || s.cut) return <span className="stop-mini no-route">–</span>;
   const lo = Math.min(...values),
     hi = Math.max(...values);
-  const point = (ms: number, v: number) =>
-    String(((ms - a) / span) * 180) + ',' + String(21 - ((v - (lo + hi) / 2) / Math.max(hi - lo, 4)) * 32);
+  const x = (ms: number) => ((ms - a) / span) * 180;
+  const y = (v: number) => 21 - ((v - (lo + hi) / 2) / Math.max(hi - lo, 4)) * 32;
+  const point = (ms: number, v: number) => String(x(ms)) + ',' + String(y(v));
+  const last = dots.at(-1);
   const paths = dots.flatMap((p, i) => {
     const prior = dots[i - 1];
     if (!prior || prior.value === null || p.value === null || p.join === false) return [];
@@ -95,13 +97,21 @@ function Mini({ s, dots }: { readonly s: Stay; readonly dots: readonly Dot[] }) 
   return (
     <span className="stop-mini">
       <svg viewBox="0 0 180 42" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        <ChargeArea dots={dots} x={x} y={y} height={42} />
         {paths}
       </svg>
+      {last?.value != null && (
+        <i
+          aria-hidden="true"
+          style={{ right: String(100 - x(last.at) / 1.8) + '%', top: String((100 * y(last.value)) / 42) + '%' }}
+        />
+      )}
     </span>
   );
 }
 export function Parking() {
   const archive = useArchive('/parkissa');
+  const pinned = usePinned(14);
   const result = useJournal(archive.end, archive.days, 'stays');
   const stays = result.data && !result.loadingMore && !result.failed ? buildStays(result.data, true) : [];
   const extra = useExtras(
@@ -117,7 +127,7 @@ export function Parking() {
   const open = useOpen();
   return (
     <section className="parking-page">
-      <header className="park-head">
+      <header className="park-head" data-pinned={pinned}>
         <h1>Parkissa</h1>
         {archive.controls}
       </header>
@@ -296,15 +306,18 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
   );
 }
 export function activities(s: Stay) {
-  const list = s.items.flatMap((x) => [
-    { at: x.hvac_at, label: 'Ilmastointi' },
-    { at: x.heater_at, label: 'Akun lämmitys' },
-    { at: x.defrost_at, label: 'Sulatus' },
-    { at: x.sentry_at, label: 'Sentry' },
-    { at: x.precondition_at, label: 'Esilämmitys' },
-  ]);
+  const list = s.items.flatMap(
+    (x) =>
+      [
+        { at: x.hvac_at, label: 'Ilmastointi', icon: 'air' },
+        { at: x.heater_at, label: 'Akun lämmitys', icon: 'warm' },
+        { at: x.defrost_at, label: 'Sulatus', icon: 'defrost' },
+        { at: x.sentry_at, label: 'Sentry', icon: 'watch' },
+        { at: x.precondition_at, label: 'Esilämmitys', icon: 'air' },
+      ] as const,
+  );
   return list
-    .filter((m): m is { at: string; label: string } => m.at !== null)
+    .filter((m): m is typeof m & { at: string } => m.at !== null)
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 function Climate({
@@ -319,7 +332,7 @@ function Climate({
   const events = activities(s),
     until = Date.parse(s.until),
     start = Math.max(until - 1800000, Date.parse(s.start));
-  const before = events.filter((e) => Date.parse(e.at) >= start && e.label !== 'Sentry');
+  const before = events.filter((e) => Date.parse(e.at) >= start && e.icon !== 'watch');
   const delta = seriesChange(series, start, until, gaps);
   const other = events.filter((e) => !before.includes(e));
   return (
@@ -327,7 +340,7 @@ function Climate({
       {other.map((e) => (
         <div className="simple-event" key={e.label + e.at}>
           <span className="event-logo">
-            <Glyph name={e.label === 'Sentry' ? 'watch' : 'air'} />
+            <Glyph name={e.icon} />
           </span>
           <div className="event-label">
             <b>{e.label}</b>
@@ -351,10 +364,7 @@ function Climate({
             </span>
             <span className="event-activities">
               {before.map((e) => (
-                <Glyph
-                  name={e.label === 'Sulatus' ? 'defrost' : e.label === 'Akun lämmitys' ? 'warm' : 'air'}
-                  key={e.label + e.at}
-                />
+                <Glyph name={e.icon} key={e.label + e.at} />
               ))}
             </span>
             <strong>{delta === null ? '–' : formatSigned(delta, 2) + ' kWh'}</strong>
@@ -363,6 +373,7 @@ function Climate({
           <div className="stop-activities">
             {before.map((e) => (
               <span key={e.label + e.at}>
+                <Glyph name={e.icon} size={18} />
                 {e.label} <b>{time(e.at)}</b>
               </span>
             ))}
@@ -390,6 +401,8 @@ function StayInfo({ s }: { readonly s: Stay }) {
     start === undefined ? show(end, '°C') : show(start) + (end === undefined ? ' °C' : ' → ' + show(end, '°C'));
   const last = dots.at(-1)?.value;
   const tracks = [{ title: 'Varaustaso', color: 'var(--accent)', dots }];
+  const events = activities(s);
+  const markers = [events.find((e) => e.icon === 'watch'), events.find((e) => e.icon === 'air')];
   return (
     <>
       {(s.cut || calendar.data?.gaps.truncated || calendar.data?.journal.truncated || charging.data?.cut) && (
@@ -423,7 +436,7 @@ function StayInfo({ s }: { readonly s: Stay }) {
               to={Date.parse(s.until)}
               unit="%"
               highlightGain
-              guides={activities(s).map((e) => ({ at: Date.parse(e.at), label: e.label }))}
+              guides={markers.flatMap((e) => (e ? [{ at: Date.parse(e.at), label: e.label, icon: e.icon }] : []))}
             />
           )}
         </section>

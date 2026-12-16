@@ -4,7 +4,7 @@ import type { ActivityItem } from 'telemetry-web-api-client';
 import { formatDuration, formatNumber } from '../format/format.js';
 import { dashboard as t } from './labels.js';
 import { TripRows, pctStyle } from './TripRow.js';
-import { More, useArchive } from './Archive.js';
+import { More, useArchive, usePinned } from './Archive.js';
 import { Feedback } from './Shared.js';
 import { Glyph } from './Glyph.js';
 import {
@@ -36,9 +36,10 @@ function Drives({
   readonly tools: ReactNode;
   readonly children: ReactNode;
 }) {
+  const pinned = usePinned(35);
   return (
     <section className="rides-page">
-      <header className="ride-page-top">
+      <header className="ride-page-top" data-pinned={pinned}>
         <div className="ride-heading">
           <h1>{t.drives}</h1>
           {summary}
@@ -322,7 +323,7 @@ export function Statistics() {
         </section>
         <section>
           <h3>
-            <Glyph name="warm" /> Esilämmitys talvella
+            <Glyph name="air" /> Esilämmitys talvella
           </h3>
           <Bars
             groups={[

@@ -55,6 +55,8 @@ test('the bearer token never grants the dashboard, preview, or per-drive operati
   const headers = { ...agentHeaders(AGENT_TOKEN), origin: baseURL ?? '' };
   const page = await request.get('/api/v1/activity?end=2026-11-27&days=30&prices=false', { headers });
   expect(page.status()).toBe(401);
+  const tad = await request.get('/api/v1/tad?end=2026-11-27&days=30', { headers });
+  expect(tad.status()).toBe(401);
   for (const path of ['/api/v1/drive/previews', '/api/v1/drive', '/api/v1/drive/route']) {
     const response = await request.post(path, { headers, data: {} });
     expect(response.status(), path).toBe(401);

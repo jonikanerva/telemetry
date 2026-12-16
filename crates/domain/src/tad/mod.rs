@@ -1,15 +1,17 @@
 //! Tesla Assisted Driving. The two since-reset counters are independent
-//! observations in miles. Never carry a reading into a drive or add deltas
-//! across drives, even if a drop looks like a temporary zero.
+//! observations in miles. A paired reading during a verified stationary
+//! period may anchor its adjacent drive. Never add deltas across drives.
 
 use crate::battery::{
     Gap, Limited, RawValue, SignalRow,
     value::{Extracted, extract},
 };
 use crate::calendar::{MAX_HISTORY, Period};
-use crate::consumption::{self, GearInput, MILE_IN_KM, Samples, ValueField, meets_loss, periods};
+use crate::consumption::{
+    self, Gear, GearInput, MILE_IN_KM, Samples, ValueField, meets_loss, periods,
+};
 use crate::journal::drive_pair;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 
 pub const TOTAL: i32 = 258;
 pub const ASSISTED: i32 = 259;
@@ -87,6 +89,9 @@ pub struct Drive {
     pub span: Span,
     pub distance_km: Option<f64>,
     pub evidence: Evidence,
+    /// Only when the odometer was sampled at both shifts. Does not
+    /// estimate how much assistance was used outside the measured part.
+    pub minimum_share_percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -181,15 +186,156 @@ fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) 
     }
 }
 
+// Independent assisted publications can fall just before or after a run
+// of paired samples. Prefer the longest directly comparable interval.
+fn measured(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) -> Evidence {
+    let all = evidence(assisted, totals, distance);
+    if !matches!(all, Evidence::Observed { total_km: None, .. }) {
+        return all;
+    }
+    let mut matched = assisted
+        .iter()
+        .filter(|r| totals.binary_search_by_key(&r.at, |t| t.at).is_ok());
+    let (Some(first), Some(last)) = (matched.next(), matched.next_back()) else {
+        return all;
+    };
+    let span = Span {
+        start: first.at,
+        end: last.at,
+    };
+    match evidence(inside(assisted, span), inside(totals, span), distance) {
+        Evidence::Observed {
+            share_percent: None,
+            ..
+        } => all,
+        paired => paired,
+    }
+}
+
+struct History<'a> {
+    assisted: &'a [Reading],
+    totals: &'a [Reading],
+    odometer: &'a Samples,
+    gears: &'a GearInput,
+    gaps: &'a [Gap],
+}
+
+impl History<'_> {
+    // At a connection the two counters may arrive a few seconds before
+    // the odometer. Require Park throughout the interval, no loss, and
+    // an independent stationary odometer reading within one reporting
+    // interval of the pair and one odometer step of the shift.
+    fn parked_pair(&self, row: &Reading, edge: Timestamp, miles: f64) -> bool {
+        let tolerance = SignedDuration::from_secs(30);
+        let Some(&(nearby, _)) = self
+            .odometer
+            .between(ValueField::Odometer, row.at - tolerance, row.at + tolerance)
+            .iter()
+            .filter(|(at, _)| {
+                if row.at < edge {
+                    *at < edge
+                } else {
+                    *at > edge
+                }
+            })
+            .min_by_key(|(at, _)| at.duration_since(row.at).abs())
+        else {
+            return false;
+        };
+        let start = edge.min(row.at).min(nearby);
+        let end = edge.max(row.at).max(nearby);
+        let gears = &self.gears.readings;
+        let i = gears.partition_point(|(at, _)| *at <= start);
+        // A departure is the first moving sample. An arrival is the
+        // first parked sample, and its following interval includes end.
+        let j = gears.partition_point(|(at, _)| *at < end || (*at == end && end != edge));
+        if end.duration_since(start) > SignedDuration::from_hours(24)
+            || !matches!(gears.get(..i).and_then(|r| r.last()), Some((_, Gear::Park)))
+            || gears
+                .get(i..j)
+                .is_none_or(|r| r.iter().any(|(_, g)| *g != Gear::Park))
+            || self.gaps.iter().any(|g| g.from <= end && g.to >= start)
+            || self.totals.binary_search_by_key(&row.at, |t| t.at).is_err()
+        {
+            return false;
+        }
+        self.odometer
+            .between(ValueField::Odometer, start, end)
+            .iter()
+            .all(|(_, value)| (value - miles).abs() <= 0.1)
+    }
+
+    fn observe(
+        &self,
+        span: Span,
+        pair: crate::journal::Readings,
+        distance: Option<Change>,
+    ) -> Evidence {
+        let during = inside(self.assisted, span);
+        let inner = measured(during, inside(self.totals, span), distance);
+        let (Some(first), Some(last)) = (during.first(), during.last()) else {
+            return inner;
+        };
+        if !matches!(inner, Evidence::Observed { .. } | Evidence::Missing) {
+            return inner;
+        }
+        let from = self.assisted.partition_point(|r| r.at < span.start);
+        let until = self.assisted.partition_point(|r| r.at <= span.end);
+        let mut covered = span;
+        if first.at != span.start
+            && let Some(start) = pair.start.filter(|r| r.at == span.start)
+            && let Some(prev) = self.assisted.get(..from).and_then(|r| r.last())
+            && self.parked_pair(prev, span.start, start.value)
+        {
+            covered.start = prev.at;
+        }
+        if last.at != span.end
+            && let Some(end) = pair.end.filter(|r| r.at == span.end)
+            && let Some(next) = self.assisted.get(until)
+            && self.parked_pair(next, span.end, end.value)
+        {
+            covered.end = next.at;
+        }
+        if covered.start == span.start && covered.end == span.end {
+            return inner;
+        }
+        let extended = measured(
+            inside(self.assisted, covered),
+            inside(self.totals, covered),
+            distance,
+        );
+        match (inner, extended) {
+            (
+                _,
+                Evidence::Observed {
+                    share_percent: Some(_),
+                    ..
+                },
+            ) => extended,
+            (
+                Evidence::Observed {
+                    share_percent: Some(_),
+                    ..
+                },
+                _,
+            ) => inner,
+            (_, Evidence::Observed { .. }) => extended,
+            _ => inner,
+        }
+    }
+}
+
 /// Each field has the calendar's own limit. A cut can hide a counter
 /// decrease or a gap, so no change is reported from incomplete input.
 #[must_use]
 pub fn drives(
     spans: &[Span],
+    gears: &GearInput,
     rows: &[(i32, SignalRow<'_>)],
     gaps: &Limited<Gap>,
 ) -> Limited<Drive> {
-    let truncated = gaps.truncated
+    let truncated = gears.truncated
+        || gaps.truncated
         || FIELDS
             .iter()
             .any(|f| rows.iter().filter(|(id, _)| id == f).count() > MAX_HISTORY);
@@ -215,6 +361,13 @@ pub fn drives(
         })
         .collect();
     let samples = Samples::new(&odometer);
+    let history = History {
+        assisted: &assisted,
+        totals: &total,
+        odometer: &samples,
+        gears,
+        gaps: &gaps.items,
+    };
     let items = spans
         .iter()
         .rev()
@@ -234,7 +387,24 @@ pub fn drives(
             } else if truncated {
                 Evidence::Truncated
             } else {
-                evidence(inside(&assisted, span), inside(&total, span), distance)
+                history.observe(span, pair, distance)
+            };
+            let minimum_share_percent = match (evidence, distance) {
+                (
+                    Evidence::Observed {
+                        assisted_km,
+                        total_km: None,
+                        ..
+                    },
+                    Some(d),
+                ) if assisted_km > 0.0
+                    && d.miles > 0.0
+                    && pair.start.is_some_and(|s| s.at == span.start)
+                    && pair.end.is_some_and(|s| s.at == span.end) =>
+                {
+                    Some((assisted_km / (d.miles * MILE_IN_KM) * 100.0).min(100.0))
+                }
+                _ => None,
             };
             Drive {
                 span,
@@ -242,6 +412,7 @@ pub fn drives(
                     .filter(|_| !truncated)
                     .map(|d| d.miles * MILE_IN_KM),
                 evidence,
+                minimum_share_percent,
             }
         })
         .collect();

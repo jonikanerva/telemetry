@@ -352,6 +352,7 @@ export function useExtras(
     queryFn: async ({ signal }) => {
       const tad: TadDrive[] = [],
         charges: ChargeDetail[] = [];
+      let softwareVersion: string | null = null;
       let latest = null as import('telemetry-web-api-client').TadView['latest'];
       let cut = false;
       for (const date of dates) {
@@ -359,7 +360,10 @@ export function useExtras(
         const query = { end: date, days: '30' } as const;
         if (kind === 'tad') {
           const data = await client.query(tadQuery(query));
-          if (date === end) latest = data.latest;
+          if (date === end) {
+            latest = data.latest;
+            softwareVersion = data.software_version;
+          }
           cut ||= data.truncated;
           tad.push(...data.drives);
         } else {
@@ -368,7 +372,7 @@ export function useExtras(
           charges.push(...data.sessions);
         }
       }
-      return { tad, charges, latest, cut };
+      return { tad, charges, latest, softwareVersion, cut };
     },
   });
 }

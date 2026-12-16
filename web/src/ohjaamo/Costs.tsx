@@ -75,6 +75,9 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
               !selection && m.key === 'amount' ? null : (
                 <span className={'cost-figure' + (metric === m ? ' emphasis' : '')} key={m.key}>
                   <Value value={selected[m.key]} unit={m.unit} precision={m.key === 'grid' ? 1 : 2} />
+                  {m.key === 'amount' && selected.partial && (
+                    <em>{selected.amount === null ? 'Hinta puuttuu' : 'Osasumma'}</em>
+                  )}
                 </span>
               ),
             )
@@ -122,7 +125,7 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
               'cost-bar',
               g.cut ? 'incomplete' : '',
               g.grid ? 'charged' : '',
-              g.partial ? 'unknown' : '',
+              g.grid > 0 && n === null ? 'unknown' : '',
               i === cursor.active ? 'inspected' : '',
             ].join(' ');
             return (
@@ -162,7 +165,6 @@ function Comparison({
   const selected = windowSummary(data, period);
   const missing = (n: number) => n > 30 && (loading || failed);
   const placeholder = failed ? '–' : '…';
-  const first = data.days.find((d) => d.usage.length > 0 || (d.home?.grid_kwh ?? 0) > 0);
   return (
     <>
       <section className="cost-overview" aria-label="Kulutus ja kotilatauskulut">
@@ -267,12 +269,6 @@ function Comparison({
         )
       ) : (
         <Chart key={period} period={period} summary={selected} />
-      )}
-      {first && !data.earlier && (
-        <p className="coverage-info">
-          Mittauksia {formatNumber(Number(first.date.slice(-2)), 0)}.{Number(first.date.slice(5, 7))}.
-          {first.date.slice(0, 4)} alkaen.
-        </p>
       )}
     </>
   );

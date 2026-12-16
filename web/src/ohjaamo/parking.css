@@ -291,6 +291,23 @@
 .stop-graph-head {
   justify-content: space-between;
 }
+.stop-history .plot-shell {
+  padding: 29px 59px 30px 6px;
+}
+.stop-history .plot-y {
+  right: -55px;
+}
+@media (max-width: 925px) {
+  .stop-history .plot-shell {
+    padding: 25px 48px 27px 2px;
+  }
+  .stop-history .plot-y {
+    right: -47px;
+  }
+  .stop-history .quarter {
+    display: none;
+  }
+}
 #app .stop-graph-head h2,
 #app .stay-events h2 {
   font-weight: 520;
@@ -799,9 +816,6 @@
     font-size: 14px;
     gap: 5px;
   }
-  .stop-activities .ico {
-    display: none;
-  }
   .simple-event {
     gap: 10px;
     padding: 13px 15px;
@@ -1142,7 +1156,10 @@
   }
   .stop-activities > span {
     display: flex;
-    justify-content: space-between;
+    gap: 8px;
+  }
+  .stop-activities b {
+    margin-left: auto;
   }
   .context-stop {
     padding: 15px;

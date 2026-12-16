@@ -65,6 +65,7 @@ export const fi = {
     observedTotal: 'Mittausvälin matka',
     noShare: 'Osuutta ei voi laskea, jos mittausvälin kokonaismatka puuttuu tai on nolla.',
     partial: 'Osa ajosta',
+    minimum: 'Mitattu TAD-matka suhteessa koko ajomatkaan. Todellinen osuus voi olla suurempi.',
     complete: 'Koko ajo',
     unknown: 'Ei tietoa',
     reasons: {

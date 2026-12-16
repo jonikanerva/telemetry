@@ -51,7 +51,10 @@ for (const size of sizes) {
       await expect(probe.locator('.plot-probe')).toContainText('7,3 kW');
       const heating = page.locator('.heating-breakdown');
       await heating.locator('summary').click();
-      for (const name of ['Sulatus', 'Ilmastointi', 'Akun lämmitys']) await expect(heating).toContainText(name);
+      for (const name of ['Sulatus', 'Ilmastointi', 'Akun lämmitys']) {
+        const activity = heating.locator('.stop-activities > span').filter({ hasText: name });
+        await expect(activity.locator('svg')).toBeVisible();
+      }
       await expect(heating).toContainText('Muutos koskee koko akkua');
       await page.screenshot({ fullPage: true, path: info.outputPath('parking.png') });
       await accessible(page);
@@ -104,7 +107,20 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
     await scenario(page, baseURL, name);
     await page.reload();
     await expect(recent).toContainText(label);
-    if (name === 'charge-partial') await expect(recent).toContainText('0,04');
+    if (name === 'charge-partial') {
+      await expect(recent).toContainText('0,04');
+      const bar = page.locator('.cost-bar.charged').first();
+      await expect(bar.locator('i')).toHaveCSS('background-image', /rgb\(172, 215, 255\).*rgb\(88, 144, 209\)/);
+      await bar.click();
+      await expect(page.locator('.cost-readout')).toContainText('10,00');
+      await expect(page.locator('.cost-readout')).not.toContainText('Osasumma');
+      // Only the price before midnight is available. The week spans both days.
+      await page.locator('.cost-range').nth(2).click();
+      await expect(page.locator('.cost-bar.charged')).toHaveCount(1);
+      await expect(bar).not.toHaveClass(/unknown/);
+      await bar.click();
+      await expect(page.locator('.cost-readout')).toContainText('Osasumma');
+    }
     await expect(recent.locator('.cost-euros')).not.toContainText('0,00');
     await expect(page.locator('.cost-readout')).not.toContainText('15,00');
   }

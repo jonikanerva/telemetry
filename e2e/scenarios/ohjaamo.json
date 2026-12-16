@@ -1340,11 +1340,59 @@
     },
     {
       "vehicle_id": 1,
+      "field": 278,
+      "created_at": "2026-11-27T11:55:00Z",
+      "received_at": "2026-11-27T11:55:00Z",
+      "value_type": 1,
+      "text_value": "14.2.1"
+    },
+    {
+      "vehicle_id": 1,
       "field": 65,
       "created_at": "2026-11-27T11:55:00Z",
       "received_at": "2026-11-27T11:55:00Z",
       "value_type": 13,
       "int_value": 3
+    },
+    {
+      "vehicle_id": 1,
+      "field": 258,
+      "created_at": "2026-11-24T14:55:00Z",
+      "received_at": "2026-11-24T14:55:00Z",
+      "value_type": 5,
+      "float_value": 58
+    },
+    {
+      "vehicle_id": 1,
+      "field": 259,
+      "created_at": "2026-11-24T14:55:00Z",
+      "received_at": "2026-11-24T14:55:00Z",
+      "value_type": 5,
+      "float_value": 47
+    },
+    {
+      "vehicle_id": 1,
+      "field": 5,
+      "created_at": "2026-11-24T14:55:02Z",
+      "received_at": "2026-11-24T14:55:02Z",
+      "value_type": 5,
+      "float_value": 7936.039529149765
+    },
+    {
+      "vehicle_id": 1,
+      "field": 258,
+      "created_at": "2026-11-24T15:13:00Z",
+      "received_at": "2026-11-24T15:13:00Z",
+      "value_type": 5,
+      "float_value": 66
+    },
+    {
+      "vehicle_id": 1,
+      "field": 259,
+      "created_at": "2026-11-24T15:13:00Z",
+      "received_at": "2026-11-24T15:13:00Z",
+      "value_type": 5,
+      "float_value": 55
     }
   ],
   "connectivity": [

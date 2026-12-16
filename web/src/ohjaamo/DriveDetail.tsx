@@ -10,6 +10,8 @@ import {
   type TadDrive,
 } from 'telemetry-web-api-client';
 import { Route } from '../route/Route.js';
+import { tadShare } from '../tad/view-state.js';
+import { fi } from '../i18n/fi.js';
 import { formatDate, formatDuration } from '../format/format.js';
 import { channels, crosses, type Field } from '../inspection/trace.js';
 import { Glyph } from './Glyph.js';
@@ -206,7 +208,7 @@ function Summary({
             <Glyph name="wheel" />
             TAD{ev?.partial ? ' · osasta ajoa' : ''}
           </span>
-          <b>{show(ev?.share_percent, '%', 0)}</b>
+          <b title={ev?.minimum_share_percent != null ? fi.tad.minimum : undefined}>{tadShare(tad) ?? '–'}</b>
         </div>
         {ev && (
           <div>

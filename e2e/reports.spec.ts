@@ -26,6 +26,8 @@ for (const size of sizes) {
       await periods.first().click();
       const bars = page.locator('.cost-bar');
       await expect(bars).toHaveCount(7);
+      await expect(page.getByText(/^Mittauksia .* alkaen/)).toHaveCount(0);
+      await expect(bars.nth(2).locator('i')).toHaveCSS('background-image', /rgb\(172, 215, 255\).*rgb\(88, 144, 209\)/);
       await expect(page.locator('.cost-readout')).toContainText('14,01');
       await page.getByRole('button', { name: /Ladattu kotona/ }).click();
       await expect(bars.nth(2)).toHaveAttribute('aria-label', /23\.11\..*2,72.*kWh|23\.11\..*2,73.*kWh/);

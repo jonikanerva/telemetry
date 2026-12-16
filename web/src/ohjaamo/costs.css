@@ -272,21 +272,15 @@
   position: relative;
   margin: 24px 60px 32px 0;
   height: clamp(187px, 16vw, 258px);
-  --bar-top: #86ebda;
-  --bar-base: #4cb6ac;
-  --bar-rgb: 125, 233, 214;
-  --bar-max: 46px;
-}
-.cost-axis[data-cost-unit='1'] {
-  --bar-top: #ffd28a;
-  --bar-base: #d99047;
-  --bar-rgb: 255, 196, 114;
-  margin-right: 76px;
-}
-.cost-axis[data-cost-unit='2'] {
   --bar-top: #acd7ff;
   --bar-base: #5890d1;
   --bar-rgb: 146, 202, 255;
+  --bar-max: 46px;
+}
+.cost-axis[data-cost-unit='1'] {
+  margin-right: 76px;
+}
+.cost-axis[data-cost-unit='2'] {
   margin-right: 82px;
 }
 .cost-axis[data-cost-span='7'] {
@@ -356,8 +350,8 @@
   box-shadow: inset 0 0 0 1px rgba(var(--bar-rgb), 0.7);
 }
 .cost-bar.unknown i {
-  border: 1px dashed #f7c581;
-  background: #f7c58130;
+  border: 1px dashed var(--bar-top);
+  background: rgba(var(--bar-rgb), 0.18);
   min-height: 7px;
 }
 .cost-tick {

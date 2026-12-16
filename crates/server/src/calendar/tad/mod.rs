@@ -37,6 +37,7 @@ pub struct Rows {
     pub generated_at: Timestamp,
     pub status: Option<Status>,
     pub latest: Option<Counters>,
+    pub software_version: Option<String>,
     pub drives: Limited<Drive>,
     pub gaps: Limited<Gap>,
 }
@@ -50,24 +51,55 @@ impl Rows {
             generated_at: period.now,
             status: None,
             latest: None,
+            software_version: None,
             drives: Limited::default(),
             gaps: Limited::default(),
         })
     }
 }
 
-/// Keep loss evidence for the entire selection, including both boundaries
-/// of a drive crossing midnight. The odometer alone uses a lookback.
+/// Include the adjacent parked samples even for a drive crossing midnight.
 pub(crate) fn bounds(period: &Period, spans: &[Span]) -> (Timestamp, Timestamp) {
+    let margin = SignedDuration::from_hours(24);
     let from = spans
         .first()
-        .map_or(period.from, |s| s.start.min(period.from));
+        .map_or(period.from, |s| (s.start - margin).min(period.from));
     let to = spans.last().map_or(period.to, |s| {
-        (s.end + SignedDuration::from_micros(1))
-            .max(period.to)
-            .min(period.now)
+        (s.end + margin).max(period.to).min(period.now)
     });
     (from, to)
+}
+
+// Keep the new software field on the session-only TAD route. The agent
+// snapshot retains its existing allowlist.
+pub(crate) const SOFTWARE_VERSION: i32 = 278;
+
+pub(crate) fn version(kind: i16, value: Option<&str>) -> Option<String> {
+    let text = value?.trim();
+    (kind == 1 && !text.is_empty() && text.len() <= 64 && !text.contains(char::is_control))
+        .then(|| text.to_owned())
+}
+
+async fn software_version(
+    conn: &mut PgConnection,
+    id: i16,
+    now: Timestamp,
+) -> Result<Option<String>, SourceError> {
+    let row = sqlx::query!(
+        r#"
+        SELECT value_type, CASE WHEN octet_length(text_value) <= 64 THEN text_value END AS text_value
+        FROM vehicle_signal
+        WHERE vehicle_id = $1 AND field = $2 AND created_at < $3
+        ORDER BY created_at DESC LIMIT 1
+        "#,
+        id,
+        SOFTWARE_VERSION,
+        now.to_sqlx() as _,
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(|error| statement(&error))?;
+    Ok(row.and_then(|r| version(r.value_type, r.text_value.as_deref())))
 }
 
 async fn latest(
@@ -142,6 +174,7 @@ pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, Sour
         Window::ending_at(HISTORY_RANGE, period.now).map_err(|_| SourceError::InvalidRequest)?;
     let (tiles, _) = read_tiles(&mut tx, id, window).await?;
     let latest = latest(&mut tx, id, period.now).await?;
+    let software_version = software_version(&mut tx, id, period.now).await?;
     let (from, to) = journal::context(period);
     let gears = read_gears(&mut tx, id, from, to).await?;
     let spans = tad::completed(period, &gears);
@@ -157,7 +190,7 @@ pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, Sour
             &tad::FIELDS,
             lookback_start(start),
             stop,
-            |rows| tad::drives(&spans, rows, &gaps),
+            |rows| tad::drives(&spans, &gears, rows, &gaps),
         )
         .await?
     };
@@ -167,6 +200,7 @@ pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, Sour
         generated_at: period.now,
         status: status(&window, &tiles, connectivity),
         latest,
+        software_version,
         drives,
         gaps,
     })

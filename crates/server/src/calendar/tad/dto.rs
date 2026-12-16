@@ -19,6 +19,9 @@ pub struct TadView {
     /// `generated_at`. Independent of the selected days. Null without a pair.
     #[schema(required = true)]
     pub latest: Option<TadCounters>,
+    /// Latest `SelfDrivingSoftwareVersion` reported by the car, independent of drive history.
+    #[schema(required = true, max_length = 64)]
+    pub software_version: Option<String>,
     /// Whole completed drives overlapping the selection, newest first.
     pub drives: Vec<TadDrive>,
     pub gaps: Gaps,
@@ -51,7 +54,7 @@ pub struct TadDrive {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TadEvidence {
     Observed {
-        /// First and last assisted readings within the drive, inclusive.
+        /// Observed counter interval. A verified parked pair may bracket either boundary.
         from: Instant,
         to: Instant,
         partial: bool,
@@ -63,6 +66,10 @@ pub enum TadEvidence {
         /// Null without a positive matching total.
         #[schema(required = true, minimum = 0, maximum = 100)]
         share_percent: Option<f64>,
+        /// Observed assisted distance as a minimum share of the whole
+        /// odometer distance. Only present without an exact counter ratio.
+        #[schema(required = true, minimum = 0, maximum = 100)]
+        minimum_share_percent: Option<f64>,
     },
     Missing,
     Loss,
@@ -82,10 +89,11 @@ fn drive(d: &Drive) -> Result<TadDrive, MapError> {
         } => TadEvidence::Observed {
             from: instant(from)?,
             to: instant(to)?,
-            partial: from != d.span.start || to != d.span.end,
+            partial: from > d.span.start || to < d.span.end,
             assisted_km,
             total_km,
             share_percent,
+            minimum_share_percent: d.minimum_share_percent,
         },
         Evidence::Missing => TadEvidence::Missing,
         Evidence::Loss => TadEvidence::Loss,
@@ -105,6 +113,7 @@ pub(super) fn view(rows: &Rows) -> Result<TadView, MapError> {
     Ok(TadView {
         generated_at: instant(rows.generated_at)?,
         status: rows.status.as_ref().map(map::status).transpose()?,
+        software_version: rows.software_version.clone(),
         latest: rows
             .latest
             .map(|c| -> Result<_, MapError> {

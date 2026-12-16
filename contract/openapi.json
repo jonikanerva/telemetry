@@ -6624,6 +6624,7 @@
               "assisted_km",
               "total_km",
               "share_percent",
+              "minimum_share_percent",
               "kind"
             ],
             "properties": {
@@ -6634,13 +6635,23 @@
               },
               "from": {
                 "$ref": "#/components/schemas/Instant",
-                "description": "First and last assisted readings within the drive, inclusive."
+                "description": "Observed counter interval. A verified parked pair may bracket either boundary."
               },
               "kind": {
                 "type": "string",
                 "enum": [
                   "observed"
                 ]
+              },
+              "minimum_share_percent": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "Observed assisted distance as a minimum share of the whole\nodometer distance. Only present without an exact counter ratio.",
+                "maximum": 100,
+                "minimum": 0
               },
               "partial": {
                 "type": "boolean"
@@ -6746,6 +6757,7 @@
           "generated_at",
           "status",
           "latest",
+          "software_version",
           "drives",
           "gaps",
           "truncated"
@@ -6774,6 +6786,14 @@
                 "type": "null"
               }
             ]
+          },
+          "software_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest `SelfDrivingSoftwareVersion` reported by the car, independent of drive history.",
+            "maxLength": 64
           },
           "status": {
             "oneOf": [

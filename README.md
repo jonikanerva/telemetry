@@ -12,7 +12,7 @@ stores it, and the web application that shows it.
 
 | Part                | State                                                             |
 | ------------------- | ----------------------------------------------------------------- |
-| Ingest service      | Deployed: the image of ADR 0001. The vehicle connects. `config/telemetry_config.json` selects 201 fields ([usage estimate](docs/telemetry-usage-estimate.md)); the vehicle streams the config that the owner sent last. No record reaches the Railway log. |
+| Ingest service      | Deployed: the image of ADR 0001. The vehicle connects. `config/telemetry_config.json` selects 202 fields ([usage estimate](docs/telemetry-usage-estimate.md)); the vehicle streams the config that the owner sent last. No record reaches the Railway log. |
 | Rust ingest process | Live. `ingest/Dockerfile` builds the image of ADR 0001: `ingest` starts `fleet-telemetry`, receives the records over ZMQ, and writes them to PostgreSQL. On Railway an init is PID 1 and `ingest` is PID 2. A merge to `main` that changes a watch path releases it; [STACK.md](STACK.md) section 15 has the release steps and the post-release checks. |
 | Storage             | Live on the Neon branch `production` of the project `telemetry` (PostgreSQL 19, ADR 0019): schema `raw`, migrations, and writer in `crates/ingest` (ADR 0002). `ingest migrate` runs as the Railway pre-deploy command. |
 | Application and web | Live: the web server (`crates/server`), the SPA (`web/`) with the password login (ADR 0012) and the battery view (ADR 0013), the generated API client, and the image `webapp/Dockerfile` (ADR 0010). The Railway service `telemetry-web` serves the custom domain `tesla.calmdonut.com`. See [VISION.md](VISION.md) for the product direction. |
@@ -307,15 +307,32 @@ assisted readings, independent of the selected days. It converts miles to
 kilometres and gives the assisted share. A double zero can be transient.
 The summary skips it and never assumes a reset date.
 
-The **TAD** tab shows the most recent drives. The archive uses the same
-per-drive evidence. The API covers 1, 7, or 30 Helsinki days per read. The observed change needs two assisted readings inside
-the drive. It covers only the time between them. The percentage also needs
-a positive change in the total counter at the same two timestamps.
+The **TAD** tab shows the most recent drives. The archive, Auto, and the drive
+detail use the same per-drive evidence. The API covers 1, 7, or 30
+Helsinki days per read. The percentage uses the widest interval with
+paired readings and a positive total change. A separate assisted sample
+outside that interval cannot hide a valid pair. A partial label means
+the measured interval covers only part of the trip.
+
+With at least one assisted reading in the drive, a paired reading from
+the adjoining parking period can extend the interval. Require Park
+throughout, no recorded loss, a shift odometer reading, and a separate
+odometer observation within 30 seconds of the pair. All intervening
+odometer readings must agree within one step (0.1 mile). Look up to 24
+hours on each side. Never cross another departure. Without a matching
+total, a positive observed assisted change and both shift odometer
+readings give a lower bound against the recorded drive distance.
+The UI rounds that bound down and marks it with ≥.
+
 The journal odometer estimate bounds positive changes. A decrease,
 invalid counter, double zero, inconsistent distance, recorded loss, or
 incomplete measurement or loss read prevents a claim for that drive.
 The server reads at most 20,000 observations per field plus one to detect
 a cut. Samples cannot identify the exact times when assistance was active.
+
+Auto shows whole PSI converted from the four bar readings. The
+session-only TAD route also supplies `SelfDrivingSoftwareVersion` when
+available. No map version is inferred. The agent snapshot is unchanged.
 
 ## Inspect charging
 
@@ -407,8 +424,9 @@ for future charging only. Use decimal points.
   of ten up to 100%. The default is 80%, or the current reading when
   already there or above. The browser switches estimates locally. The
   API also keeps the car's own limit when known. A missing or invalid
-  battery reading prevents an estimate. After 20 minutes, show the
-  last reading with its time and omit the price grade.
+  battery reading prevents an estimate. A sleeping car retains the
+  last battery level. Its timestamp is available on that reading.
+  A valid price always has a grade. Refresh from the navigation rail.
 - **Timing.** The next 07:00 in Helsinki is the deadline. The search
   reserves 15 additional minutes. Only actual charging time supplies
   the finish, cost, rate, price grade, and normalized driving cost.
@@ -531,7 +549,7 @@ suspends the API also for Home Assistant (ADR 0018).
    after the monthly discount of 10 USD. The limit stays far above the
    highest modelled month in both readings: the noise case of the extreme
    month in [the usage estimate](docs/telemetry-usage-estimate.md) plus
-   Home Assistant is about 11.9 USD of usage. Keep the limit when the
+   Home Assistant is about 12.0 USD of usage. Keep the limit when the
    dashboard shows the usage (ADR 0018).
 
 ### Send the config
@@ -558,7 +576,10 @@ suspends the API also for Home Assistant (ADR 0018).
    `Odometer`, `EnergyRemaining`, and `Soc` with each `Gear` publication,
    and `EnergyRemaining` and `Soc` with each `DetailedChargeState`
    publication. Check both ends of a drive and a charge. Distinguish
-   invalid markers from usable values. A trigger that has not fired yet
+   invalid markers from usable values. Check that `MilesSinceReset` (258)
+   carries `SelfDrivingMilesSinceReset` (259) at the same vehicle instant
+   and that field 278 reports a version. The assisted counter also has
+   its own publications. A trigger that has not fired yet
    leaves that check pending.
 
 ### Roll back

@@ -1,7 +1,7 @@
 # Telemetry usage estimate
 
 This document estimates the Tesla usage and the database growth of
-`config/telemetry_config.json` (201 fields). It states the billing rules,
+`config/telemetry_config.json` (202 fields). It states the billing rules,
 the model, its assumptions, and what is not measured. ADR 0018 sets the
 budget that the estimate is checked against.
 
@@ -9,15 +9,15 @@ budget that the estimate is checked against.
 
 | Month (profile below)                     | Signals | Usage of the config | Storage |
 | ----------------------------------------- | ------: | ------------------: | ------: |
-| Planning month                            | 502,375 |            3.35 USD |   56 MB |
-| Road-trip month                           | 882,472 |            5.88 USD |   99 MB |
-| Awake all month                           | 798,633 |            5.32 USD |   89 MB |
-| Extreme: road trip, awake all other hours | 1,156,414 |          7.71 USD |  129 MB |
-| Noise case of the extreme month (below)   | 1,412,974 |          9.42 USD |  158 MB |
+| Planning month                            | 508,375 |            3.39 USD |   57 MB |
+| Road-trip month                           | 894,072 |            5.96 USD |  100 MB |
+| Awake all month                           | 804,633 |            5.36 USD |   90 MB |
+| Extreme: road trip, awake all other hours | 1,168,014 |          7.79 USD |  130 MB |
+| Noise case of the extreme month (below)   | 1,424,574 |          9.50 USD |  159 MB |
 
 These numbers are a bound under the assumptions of "Model", not a
-maximum. The highest modelled month without the noise case is 7.71 USD.
-The noise case of the extreme month is 9.42 USD. ADR 0018 counts the noise
+maximum. The highest modelled month without the noise case is 7.79 USD.
+The noise case of the extreme month is 9.50 USD. ADR 0018 counts the noise
 case in the highest modelled month.
 
 The owner's Home Assistant uses the same Tesla application. The owner read
@@ -25,7 +25,7 @@ its usage on the Tesla dashboard as about 1 to 2 EUR each month (owner
 reading, 28 November 2026; not a measurement of this project). With at
 most 2.5 USD for Home Assistant, the planning, road-trip, and awake months
 stay inside the monthly discount of 10 USD. The extreme month is about
-10.21 USD, and its noise case about 11.92 USD. Both are inside the agreed
+10.29 USD, and its noise case about 12.00 USD. Both are inside the agreed
 paid overage (ADR 0018) and far below the billing limit of 20 EUR.
 
 ## Billing rules
@@ -66,8 +66,8 @@ Quotes from the Tesla developer pages, read on 28 November 2026:
   considered changed." "Only numeric fields are supported." The same
   announcement says that the option requires `prefer_typed`; the client
   changelog of the Fleet Telemetry page says that client 1.1.0 removed
-  `prefer_typed` and returns all data typed. The vehicle has client 1.3.0,
-  so the config has no `prefer_typed`. The same changelog says that
+  `prefer_typed` and returns all data typed. The config has no
+  `prefer_typed`. The same changelog says that
   location fields support `minimum_delta` and that "Changes in distance
   are measured in meters".
 - `resend_interval_seconds` (same announcement): "Resend a field's value
@@ -92,7 +92,7 @@ intervals. The config file is the complete list.
 | ----- | -----: | ----------------------------- |
 | Charge level, energy, drive, charging power, temperatures, tyre pressures | 20 | Table "Base fields" below |
 | Battery and charging detail: module temperatures (120 s, Δ0.5), pack voltage and current (300 s), brick voltages, ranges, lifetime energy counters (300 to 900 s), `ChargerVoltage` (300 s, Δ2), `ChargeAmps` (60 s), `GradeEstimatePercent` (30 s, Δ1), charging and climate events (1 s), `SentryMode`, `Version`, `LocatedAtHome` | 45 | Events at 1 s: they change only at an event |
-| States and settings: seats, windows, locks, doors, display, safety settings, software update, guest and valet mode, drive-unit temperatures (300 s, Δ1), `LocatedAtWork`, `LocatedAtFavorite`, `Homelink*`, vehicle configuration (3600 s) | 111 | Events at 1 s; slow values at 300 to 3600 s |
+| States and settings: seats, windows, locks, doors, display, safety settings, software update, guest and valet mode, drive-unit temperatures (300 s, Δ1), `LocatedAtWork`, `LocatedAtFavorite`, `Homelink*`, vehicle configuration and TAD software version (3600 s) | 112 | Events at 1 s; slow values at 300 to 3600 s |
 | Driving dynamics: pedals, accelerations (Δ0.5 m/s²), torque (5 s), `GpsHeading` (10 s, Δ10°), motor current and axle speed (10 s), inverter battery voltage (30 s, Δ1 V), navigation estimates (60 s), `GpsAccuracyMeters` (300 s, Δ5 m), turn signals and high beams (1 s) | 25 | The largest cost line |
 
 ### Base fields
@@ -129,7 +129,6 @@ The unit comments of `crates/domain` cite this table.
 | 15 `Experimental_*`, `Deprecated_1` to `Deprecated_3` | No documented meaning |
 | `RouteLastUpdated` | Tesla: "This field is broken and does not return data." |
 | `PassengerSeatBelt` | Tesla: "This field improperly reports if the 2nd row center seat belt is buckled." |
-| `SelfDrivingSoftwareVersion` | Needs firmware 2026.44.3 (proto comment); the vehicle has 2026.39.100 |
 | `DestinationLocation`, `DestinationName`, `OriginLocation`, `RouteLine` | Privacy: planned places and routes, beyond the visited places of `Location` |
 | 11 `Media*` fields | Privacy: listening habits; no view uses them |
 
@@ -152,12 +151,18 @@ case).
   publication includes `EnergyRemaining` and `Soc` for charge boundaries.
   Count every publication, including intermediate states: 3 × 10 extra
   signals per driving hour and 2 × 2 per AC or DC charging hour.
-- Allow 206 signals per connection: 201 fields plus all five companions,
+- Each `MilesSinceReset` publication also carries
+  `SelfDrivingMilesSinceReset`. Count 120 companion signals per driving
+  hour in addition to the 120 total and 60 independent assisted readings.
+  [Tesla permits the two counters to include each other](https://developer.tesla.com/docs/fleet-api/fleet-telemetry).
+  The assisted field retains its required one-mile delta. The total
+  field uses the vehicle default. Neither counter can accompany `Gear`.
+- Allow 208 signals per connection: 202 fields plus all six companions,
   even if startup combines them with existing readings. Tesla documents
   that the vehicle sends fields "on vehicle startup"; a full send at each
   connection is an assumption.
 - Monthly signals = Σ (signals each hour of the state × hours of the
-  state) + 206 × connections. Usage = signals / 150,000 USD.
+  state) + 208 × connections. Usage = signals / 150,000 USD.
 
 Signals each hour of a state:
 
@@ -165,10 +170,10 @@ Signals each hour of a state:
 | ------------------------- | ------: | ----------: | ----------: | ------------: |
 | Base fields (20)          |   2,939 |         531 |         712 |           289 |
 | Battery and charging (45) |     274 |         246 |         190 |         138.5 |
-| States and settings (111) |     408 |         196 |         196 |          85.5 |
+| States and settings (112) |     468 |         196 |         196 |          85.5 |
 | Driving dynamics (25)     |   8,192 |          60 |          60 |             0 |
-| Included fields           |      30 |           4 |           4 |             0 |
-| **Total (201)**           | **11,843** | **1,037** | **1,162** |       **513** |
+| Included fields           |     150 |           4 |           4 |             0 |
+| **Total (202)**           | **12,023** | **1,037** | **1,162** |       **513** |
 | Noise case: added         |       0 |         612 |         612 |           372 |
 
 Profiles (hours each month; assumptions, not measurements):
@@ -185,12 +190,12 @@ charges of 6 hours each week, and one fast charge. "Awake all month" and
 "Extreme" fill every other hour of a 30-day month with awake, parked time,
 for example with Sentry Mode on.
 
-Planning month: 11,843 × 30 + 1,037 × 52 + 1,162 × 0.5 + 513 × 60 +
-206 × 300 = 355,290 + 53,924 + 581 + 30,780 + 61,800 = 502,375 signals,
-or 3.35 USD. The companions add 2,610 signals in this profile and 3,984
+Planning month: 12,023 × 30 + 1,037 × 52 + 1,162 × 0.5 + 513 × 60 +
+208 × 300 = 360,690 + 53,924 + 581 + 30,780 + 62,400 = 508,375 signals,
+or 3.39 USD. The companions add 6,510 signals in this profile and 11,584
 in the extreme profile. Round fractional monthly counts up to whole signals.
 The noise case exceeds the 8 USD delegated limit of ADR 0018. The owner
-approved this specific change on 14 December 2026.
+approved the new paired counter and TAD version settings on 16 December 2026.
 
 Noise case: sensor noise changes `GpsHeading` and `GpsAccuracyMeters` at
 each interval in every awake hour that is not driving (372 signals an
@@ -199,19 +204,19 @@ hour), and `DiVBatF` and `DiVBatR` at each interval while the car charges
 accelerations (0.5 m/s²) and of `DiVBat*` (1 V) is larger than the noise
 of a car that stands still. GPS heading and accuracy can jump more than
 their deltas when the car stands still, so the case counts them in full.
-Extreme month: 1,156,414 + 612 × 46 + 372 × 614 = 1,412,974 signals, or
-9.42 USD. Without the delta assumption (the accelerations and `DiVBat*`
+Extreme month: 1,168,014 + 612 × 46 + 372 × 614 = 1,424,574 signals, or
+9.50 USD. Without the delta assumption (the accelerations and `DiVBat*`
 also at each interval in every awake hour that is not driving), the
-extreme month is 2,510,734 signals, or 16.74 USD.
+extreme month is 2,522,334 signals, or 16.82 USD.
 
 Sensitivity:
 
 - Connections: 150, 300, or 600 connections in the planning month give
-  471,475, 502,375, or 564,175 signals.
-- The driving-dynamics group is 69 % of the driving rate. At 10 s instead
+  477,175, 508,375, or 570,775 signals.
+- The driving-dynamics group is 68 % of the driving rate. At 10 s instead
   of 5 s for its 7 fields at 5 s, the planning month falls by 75,600
   signals (0.50 USD).
-- Driving dominates: each extra hour of driving adds 11,843 signals
+- Driving dominates: each extra hour of driving adds 12,023 signals
   (0.08 USD).
 
 ### State classes
@@ -256,7 +261,8 @@ formula of this section gives every number of this document.
 | continuous | 300 | 1 | D | `DiStatorTempF`, `DiStatorTempR`, `DiInverterTF`, `DiInverterTR`, `DiHeatsinkTF`, `DiHeatsinkTR` |
 | continuous | 600 | - | D | `TpmsLastSeenPressureTimeFl`, `TpmsLastSeenPressureTimeFr`, `TpmsLastSeenPressureTimeRl`, `TpmsLastSeenPressureTimeRr` |
 | continuous | 60 | - | - | `SoftwareUpdateDownloadPercentComplete`, `SoftwareUpdateInstallationPercentComplete` |
-| continuous | 60 | 1 | D | `MilesSinceReset`, `SelfDrivingMilesSinceReset` |
+| continuous | 30 | - | D | `MilesSinceReset` |
+| continuous | 60 | 1 | D | `SelfDrivingMilesSinceReset` |
 | continuous | 5 | - | D | `PedalPosition`, `BrakePedalPos`, `BrakePedal`, `DiTorqueActualF`, `DiTorqueActualR` |
 | continuous | 5 | 0.5 | D | `LongitudinalAcceleration`, `LateralAcceleration` |
 | continuous | 10 | 10 | D | `GpsHeading` |
@@ -265,12 +271,12 @@ formula of this section gives every number of this document.
 | continuous | 60 | - | D | `MilesToArrival`, `MinutesToArrival`, `ExpectedEnergyPercentAtTripArrival`, `RouteTrafficMinutesDelay`, `MaxSpeedToReachDestinationMph` |
 | event, 60 an hour | 1 | - | D | `LightsTurnSignal` |
 | event, 20 an hour | 1 | - | D | `LightsHighBeams` |
-| static | 3600 | - | - | `CarType`, `Trim`, `ExteriorColor`, `RoofColor`, `WheelType`, `EfficiencyPackage`, `EuropeVehicle`, `RightHandDrive`, `RearSeatHeaters`, `SunroofInstalled`, `SettingDistanceUnit`, `SettingTemperatureUnit`, `Setting24HourTime`, `SettingTirePressureUnit`, `SettingChargeUnit` |
+| static | 3600 | - | - | `SelfDrivingSoftwareVersion`, `CarType`, `Trim`, `ExteriorColor`, `RoofColor`, `WheelType`, `EfficiencyPackage`, `EuropeVehicle`, `RightHandDrive`, `RearSeatHeaters`, `SunroofInstalled`, `SettingDistanceUnit`, `SettingTemperatureUnit`, `Setting24HourTime`, `SettingTirePressureUnit`, `SettingChargeUnit` |
 
 ## Storage
 
 One signal is one row of `raw.vehicle_signal`, 111.7 B (measured, ADR
-0002, "Expected size"). The planning month adds about 56 MB. The Neon Free
+0002, "Expected size"). The planning month adds about 57 MB. The Neon Free
 plan has 1 GB, so the database fills in about 17 months at the planning
 rate, less the data already stored, and in about 11 months when the car is
 awake all the time. The raw-signal retention period (`VISION.md`, "Open
@@ -382,17 +388,16 @@ limit.
 - Tesla does not document how many fields the vehicle sends again after a
   reconnect.
 - The Home Assistant share is an owner reading of the dashboard.
-- Five fields (`AccessoryRail`, `PowerTransferStatus`,
-  `AutomaticEmergencyBrakingState`, `RollingResistanceCoefficient`,
-  `LifetimeDcChargeEnergyKwh`) need firmware 2026.32.300 or 2026.38.6
-  (proto comment). The vehicle has 2026.39.100; that these versions
-  include the fields is an assumption.
+- The vendored protocol lists firmware 2026.44.3 and client 1.3.1 for
+  `SelfDrivingSoftwareVersion`. Verify field 278 and actual paired
+  timestamps after the vehicle applies the configuration. The version
+  field is modelled as static, with one publication per connection.
 - The Tesla pages do not say what the vehicle does with a field that it
   does not support.
 - The model counts the driving-dynamics fields at 0 outside driving. The
   noise case above counts the GPS fields in every awake hour; without
   the `minimum_delta` assumption of that case, the extreme month is
-  16.74 USD, or about 19.2 USD with Home Assistant. That is still below
+  16.82 USD, or about 19.3 USD with Home Assistant. That is still below
   the billing limit of 20 EUR in both readings of the limit.
 - The model counts each event field at 2 signals an hour. An event field
   that in fact changes at each interval of 1 s can send up to 3,600
