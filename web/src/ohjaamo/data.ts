@@ -221,7 +221,10 @@ export function collect(
     days,
     items,
     stayItems,
-    latest: latest.generated_at,
+    latest: context.reduce(
+      (now, p) => (Date.parse(p.generated_at) > Date.parse(now) ? p.generated_at : now),
+      latest.generated_at,
+    ),
     capacity: latest.usable_kwh,
     truncated: pages.some((p) => p.truncated || p.gaps.truncated),
     cut: [...pages, ...context].some((p) => p.truncated || p.gaps.truncated || p.gaps.items.length > 0),
@@ -262,16 +265,18 @@ export function stayEdges(pages: readonly ActivityPage[]) {
   ) {
     dates.push(todayInHelsinki(Date.parse(previous.start) - 1));
   }
-  if (
-    next?.end &&
-    next.kind !== 'drive' &&
-    after &&
-    Date.parse(next.end) >= Date.parse(after) &&
-    Date.parse(after) < Date.parse(latest.generated_at)
-  ) {
-    const right = adjust(day(next.end), 29),
-      today = day(latest.generated_at);
-    dates.push(right > today ? today : right);
+  if (next?.end && after && Date.parse(after) < Date.parse(latest.generated_at)) {
+    const today = day(latest.generated_at);
+    if (Date.parse(next.end) >= Date.parse(after)) {
+      if (next.kind !== 'drive') {
+        const right = adjust(day(next.end), 29);
+        dates.push(right > today ? today : right);
+      }
+    } else if (next.kind !== 'parked') {
+      // An arrival or charge end can precede midnight with no subsequent
+      // departure. Only the current page can establish an open idle tail.
+      dates.push(today);
+    }
   }
   return dates;
 }

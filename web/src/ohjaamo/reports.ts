@@ -1,7 +1,7 @@
 import type { ActivityDay } from 'telemetry-web-api-client';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { dayRanges, keys, type Days } from './Shared.js';
-import { adjust, calendarLabel, day, dates, driveWh, isDrive, type Journal } from './data.js';
+import { adjust, calendarLabel, dates, driveWh, isDrive, type Journal } from './data.js';
 
 export function usePeriod(fallback: Days | 0 | 1, allowToday = false) {
   const search = useSearch({ strict: false });
@@ -26,6 +26,7 @@ export function windowSummary(data: Journal, count: number) {
   // but a calculation cannot import consumption from before the selection.
   const parts = rows.flatMap((d) => d.usage).filter((part) => Date.parse(part.from) >= first);
   const byEvent = new Map<string, number>();
+  const drivingStarts = new Set<string>();
   let moving: number | null = null,
     idle: number | null = null,
     other: number | null = null;
@@ -35,27 +36,36 @@ export function windowSummary(data: Journal, count: number) {
     } else {
       byEvent.set(allocation.start, (byEvent.get(allocation.start) ?? 0) + kwh);
       if (allocation.kind === 'parked') idle = (idle ?? 0) + kwh;
-      else moving = (moving ?? 0) + kwh;
+      else {
+        drivingStarts.add(allocation.start);
+        moving = (moving ?? 0) + kwh;
+      }
     }
   }
   const total = parts.reduce((sum, part) => sum + part.kwh, 0);
   const measured = parts.length > 0;
-  const drives = data.items.filter(
-    (t) =>
-      isDrive(t) &&
-      day(t.event.start) >= start &&
-      !t.event.data_loss &&
-      driveWh(t) !== null &&
-      byEvent.has(t.event.start),
-  );
-  const km = drives.reduce((n, r) => n + (r.event.values.distance_km ?? 0), 0);
+  // The range limits energy pairs, not the drive that owns each pair.
+  // Never divide a partial drive's measured use by whole-trip kilometres.
+  const drives = data.items.filter((t) => isDrive(t) && drivingStarts.has(t.event.start));
+  const until = Date.parse(rows.at(-1)?.to ?? data.latest);
+  const matched =
+    drives.length === drivingStarts.size &&
+    drives.every(
+      (t) =>
+        Date.parse(t.event.start) >= first &&
+        t.event.end !== null &&
+        Date.parse(t.event.end) <= until &&
+        !t.event.data_loss &&
+        driveWh(t) !== null,
+    );
+  const km = matched && drives.length > 0 ? drives.reduce((n, r) => n + (r.event.values.distance_km ?? 0), 0) : null;
   const incomplete = rows.some((d) => d.incomplete) || data.truncated;
   const partial =
     incomplete ||
     rows.length < count ||
     (!rows[0]?.usage.length && !data.earlier && !data.days.some((d) => d.date < start && d.usage.length > 0));
   const charge = costOf(rows);
-  const batteryPer100 = measured && km > 0 && total >= 0 && !partial ? (100 * total) / km : null;
+  const batteryPer100 = measured && km !== null && km > 0 && total >= 0 && !partial ? (100 * total) / km : null;
   const gridPer100 = batteryPer100 !== null && charge.efficiency !== null ? batteryPer100 / charge.efficiency : null;
   const per100 = gridPer100 !== null && charge.rate !== null ? (gridPer100 * charge.rate) / 100 : null;
   return {

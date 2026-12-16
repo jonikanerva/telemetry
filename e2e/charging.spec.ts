@@ -120,7 +120,7 @@ test('opening either calendar month resolves one complete stay, on either side o
   page,
   baseURL,
 }) => {
-  await dashboard(page, baseURL, 'month-edges', '2026-12-05T12:00:00Z');
+  await dashboard(page, baseURL, 'month-edges', '2026-12-01T04:00:00Z');
   for (const [month, entry] of [
     ['2026-09', '30.9.'],
     ['2026-10', '30.9.'],
@@ -137,6 +137,30 @@ test('opening either calendar month resolves one complete stay, on either side o
     await expect(page.locator('.stop-number')).toContainText('3 %');
     await expect(page.locator('.stop-counter').first()).toContainText('2,25 kWh');
     await expect(page.locator('.drive-heading')).toContainText('20:00 – 1.');
+    await page.goBack();
+    await expect(stay).toBeFocused();
+  }
+});
+
+test('a late charge without a departure stays live in both months and uses the latest readings', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'month-edges', '2026-12-01T04:00:00Z');
+  for (const month of ['2026-11', '2026-12']) {
+    await page.goto('/parkissa?kuukausi=' + month);
+    const stay = page.locator('.park-row').filter({ hasText: '20:00 alkaen' });
+    await expect(stay).toHaveCount(1);
+    await expect(stay.locator('.stop-live')).toHaveText('Nyt');
+    await expect(stay.locator('.stop-used')).toContainText('3 %');
+    await expect(stay.locator('.stop-charged')).toContainText('Lataus');
+    await stay.click();
+    await expect(page.locator('.drive-heading')).toContainText('30.11.2026');
+    await expect(page.locator('.stay-events h2')).toHaveText('Pysäköinti nyt');
+    await expect(page.locator('.charge-breakdown')).toHaveCount(1);
+    await expect(page.locator('.stop-number')).toContainText('3 %');
+    await expect(page.locator('.stop-counter').first()).toContainText('2,25 kWh');
+    await expect(page.locator('.context-stop')).toContainText('Viimeisin varaus 78 %');
     await page.goBack();
     await expect(stay).toBeFocused();
   }

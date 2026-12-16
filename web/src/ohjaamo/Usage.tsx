@@ -142,7 +142,7 @@ function Ranked({ stats, part }: { readonly stats: ReturnType<typeof usageValues
           at: r.event.start,
           amount: rideAmount(r),
           index,
-          caption: show(r.event.values.distance_km, 'km'),
+          caption: Date.parse(r.event.start) < floor ? 'Osa ajosta jaksolla' : show(r.event.values.distance_km, 'km'),
         }))
       : stays.map((s, index) => ({
           id: s.start,
@@ -295,7 +295,9 @@ function Distribution({
                 </strong>
                 <span className="use-caption">
                   {key === 'drive'
-                    ? show(v.km, 'km') + ' · ' + String(v.count) + (v.count === 1 ? ' ajo' : ' ajoa')
+                    ? (v.km === null ? '' : show(v.km, 'km') + ' · ') +
+                      String(v.count) +
+                      (v.count === 1 ? ' ajo' : ' ajoa')
                     : v.distance === null
                       ? 'Ei ajomatka-arviota'
                       : '≈ ' + show(v.distance, 'km', 0) + ' ajoa'}

@@ -338,3 +338,46 @@ describe('reviewed measurement boundaries', () => {
     expect(probeTime(times, [], 14)).toBe(15);
   });
 });
+
+it('ranks an opening-midnight drive by its in-range energy but withholds unmatched distance ratios', () => {
+  const first = '2026-11-30T22:00:00Z';
+  const crossing = item('drive', 0, 45, 79, 69, -7.5);
+  crossing.event.start = '2026-11-30T21:40:00Z';
+  crossing.event.end = '2026-11-30T22:25:00Z';
+  const later = item('drive', 55, 70, 69, 63, -4);
+  later.event.start = '2026-12-01T05:30:00Z';
+  later.event.end = '2026-12-01T05:45:00Z';
+  later.event.values.distance_km = 20;
+  const dates = Array.from({ length: 7 }, (_, i) => dateRow('2026-12-0' + String(i + 1)));
+  const opening = dates[0];
+  if (!opening?.home) throw new Error('test data');
+  opening.from = first;
+  opening.home = {
+    grid_kwh: 10,
+    matched_grid_kwh: 10,
+    matched_gain_kwh: 9,
+    priced_kwh: 10,
+    euros: 1,
+    incomplete: false,
+  };
+  opening.usage = [
+    { allocation: { kind: 'drive', start: crossing.event.start }, from: '2026-11-30T21:55:00Z', kwh: 2.5 },
+    { allocation: { kind: 'drive', start: crossing.event.start }, from: first, kwh: 5 },
+    { allocation: { kind: 'parked', start: crossing.event.end }, from: crossing.event.end, kwh: 1 },
+    { allocation: { kind: 'drive', start: later.event.start }, from: later.event.start, kwh: 4 },
+  ];
+  const journal = {
+    ...report([crossing, later], dates),
+    from: '2026-12-01',
+    end: '2026-12-07',
+    latest: '2026-12-07T06:00:00Z',
+  };
+  const current = usageValues(journal, 7, undefined);
+  expect(current.count).toBe(2);
+  expect(current.all.drive).toBe(9);
+  expect(current.total).toBe(10);
+  expect(current.trips.map(current.rideAmount)).toEqual([4, 5]);
+  expect(current.km).toBeNull();
+  expect(current.distance).toBeNull();
+  expect(windowSummary(journal, 7)).toMatchObject({ batteryPer100: null, gridPer100: null, per100: null });
+});

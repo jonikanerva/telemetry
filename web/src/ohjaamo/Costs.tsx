@@ -245,7 +245,7 @@ function Comparison({
             <strong>Kulutus</strong>
             <p>
               Ajot ja pysäköinti, myös esilämmitys.{' '}
-              {selected.batteryPer100 !== null
+              {selected.batteryPer100 !== null && selected.km !== null
                 ? formatNumber(selected.km, 0) + ' km · ' + show(selected.batteryPer100, 'kWh / 100 km')
                 : ''}
             </p>

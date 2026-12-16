@@ -112,6 +112,8 @@ export function Parking() {
     stays.flatMap((s) => s.charges),
   );
   const calendar = useQuery(calendarQuery({ end: archive.end, days: '30' }));
+  const needsCurrent = archive.end !== archive.today && stays.some((s) => s.end === null);
+  const current = useQuery({ ...calendarQuery({ end: archive.today, days: '30' }), enabled: needsCurrent });
   const open = useOpen();
   return (
     <section className="parking-page">
@@ -122,7 +124,7 @@ export function Parking() {
       {(result.pending || result.loadingMore) && <Feedback kind="loading" />}
       {result.failed && <Feedback kind="error" retry={result.retry} />}
       {(result.data?.cut || extra.data?.cut) && <Feedback kind="partial" />}
-      {(extra.isError || calendar.isError) && (
+      {(extra.isError || calendar.isError || (needsCurrent && current.isError)) && (
         <Feedback kind="partial">Osa lataus- tai varaustiedoista puuttuu.</Feedback>
       )}
       {stays.length > 0 ? (
@@ -140,8 +142,9 @@ export function Parking() {
               const charges = chargeMatches(s, extra.data?.charges ?? []);
               const site = stayName(s, charges);
               const length = duration(s.start, s.until);
-              const series = calendar.data?.signals;
-              const points = liveUse(s, series?.soc_percent, s.points, calendar.data?.gaps);
+              const readings = needsCurrent && !s.end ? current.data : calendar.data;
+              const series = readings?.signals;
+              const points = liveUse(s, series?.soc_percent, s.points, readings?.gaps);
               return (
                 <button
                   type="button"
@@ -171,7 +174,7 @@ export function Parking() {
                     </span>
                   </span>
                   <span className="stop-length">{length}</span>
-                  <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent, calendar.data?.gaps)} />
+                  <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent, readings?.gaps)} />
                   <ChargeTag stay={s} charges={charges} />
                   <span className="stop-used">
                     <strong>
