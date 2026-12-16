@@ -72,10 +72,16 @@ mod railway {
     /// their row in the settings table. The table never holds the secret
     /// itself. `DATABASE_URL` is a URL of the role `telemetry_web`; the
     /// release build does not start without it.
-    pub const SECRET_VARIABLES: [(&str, &str); 1] = [(
-        "DATABASE_URL",
-        "Secret: a URL of the role `telemetry_web`; never in a document",
-    )];
+    pub const SECRET_VARIABLES: [(&str, &str); 2] = [
+        (
+            "WEB_AUTH_DATABASE_URL",
+            "Secret: a URL of the role `telemetry_auth` in the login schema",
+        ),
+        (
+            "DATABASE_URL",
+            "Secret: a URL of the role `telemetry_web`; never in a document",
+        ),
+    ];
     pub const OVERLAP_SECONDS: u64 = 0;
     /// The value cell of the optional agent token digest
     /// (`WEB_AGENT_TOKEN_SHA256`, ADR 0020). The owner sets it; the table
@@ -433,7 +439,13 @@ fn the_railway_settings_match_the_image_and_the_code() {
         .iter()
         .map(|(name, _)| *name)
         .collect();
-    assert_eq!(secrets, [telemetry_web_server::battery::DATABASE_URL]);
+    assert_eq!(
+        secrets,
+        [
+            telemetry_web_server::auth::AUTH_DATABASE_URL,
+            telemetry_web_server::battery::DATABASE_URL,
+        ]
+    );
     // The server serves the healthcheck path with GET. The committed
     // contract is the export of the routes of the server, and the task
     // `contract-check` proves that it equals a new export.

@@ -43,7 +43,7 @@ pub const ABOUT_BLANK: &str = "about:blank";
 pub enum ProblemCode {
     /// 401: the request has no valid session.
     Unauthenticated,
-    /// 401: the login password is wrong.
+    /// 401: invalid credentials or expired proof.
     InvalidCredentials,
     /// 429: too many login attempts; try again later.
     LoginThrottled,
@@ -136,7 +136,7 @@ impl ProblemCode {
     pub const fn detail(self) -> &'static str {
         match self {
             Self::Unauthenticated => "The request has no valid session.",
-            Self::InvalidCredentials => "The password is not correct.",
+            Self::InvalidCredentials => "The credentials are invalid or expired.",
             Self::LoginThrottled => "Too many login attempts. Try again later.",
             Self::ForbiddenOrigin => "The request did not come from the application origin.",
             Self::InvalidRequest => "The request is not valid.",

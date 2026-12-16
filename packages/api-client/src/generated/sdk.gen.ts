@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetRoutePreviewsData, GetRoutePreviewsErrors, GetRoutePreviewsResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zCompareDrivesBody, zCompareDrivesResponse, zGetActivityQuery, zGetActivityResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetRoutePreviewsBody, zGetRoutePreviewsResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, CreatePairData, CreatePairErrors, CreatePairResponses, FinishPasskeyData, FinishPasskeyErrors, FinishPasskeyResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetRoutePreviewsData, GetRoutePreviewsErrors, GetRoutePreviewsResponses, GetSecurityData, GetSecurityErrors, GetSecurityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutEverywhereData, LogoutEverywhereErrors, LogoutEverywhereResponses, LogoutResponses, ManagePasskeyData, ManagePasskeyErrors, ManagePasskeyResponses, PollPairData, PollPairErrors, PollPairResponses, RecoverPasskeyData, RecoverPasskeyErrors, RecoverPasskeyResponses, RegisterPasskeyData, RegisterPasskeyErrors, RegisterPasskeyResponses, StartPasskeyData, StartPasskeyErrors, StartPasskeyResponses } from './types.gen.js';
+import { zCompareDrivesBody, zCompareDrivesResponse, zCreatePairBody, zCreatePairResponse, zFinishPasskeyBody, zFinishPasskeyResponse, zGetActivityQuery, zGetActivityResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetRoutePreviewsBody, zGetRoutePreviewsResponse, zGetSecurityResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutEverywhereResponse, zLogoutResponse, zManagePasskeyBody, zManagePasskeyResponse, zPollPairBody, zPollPairResponse, zRecoverPasskeyBody, zRecoverPasskeyResponse, zRegisterPasskeyBody, zRegisterPasskeyResponse, zStartPasskeyBody, zStartPasskeyResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -232,6 +232,133 @@ export const getNextCharge = <ThrowOnError extends boolean = false>(options?: Op
     responseTransformer: async (data) => await zGetNextChargeResponse.parseAsync(data),
     url: '/api/v1/next-charge',
     ...options
+});
+
+export const createPair = <ThrowOnError extends boolean = false>(options: Options<CreatePairData, ThrowOnError>): RequestResult<CreatePairResponses, CreatePairErrors, ThrowOnError> => (options.client ?? client).post<CreatePairResponses, CreatePairErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zCreatePairBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zCreatePairResponse.parseAsync(data),
+    url: '/api/v1/pair',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const pollPair = <ThrowOnError extends boolean = false>(options: Options<PollPairData, ThrowOnError>): RequestResult<PollPairResponses, PollPairErrors, ThrowOnError> => (options.client ?? client).post<PollPairResponses, PollPairErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zPollPairBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zPollPairResponse.parseAsync(data),
+    url: '/api/v1/pair/poll',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const finishPasskey = <ThrowOnError extends boolean = false>(options: Options<FinishPasskeyData, ThrowOnError>): RequestResult<FinishPasskeyResponses, FinishPasskeyErrors, ThrowOnError> => (options.client ?? client).post<FinishPasskeyResponses, FinishPasskeyErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zFinishPasskeyBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zFinishPasskeyResponse.parseAsync(data),
+    url: '/api/v1/passkey/finish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const recoverPasskey = <ThrowOnError extends boolean = false>(options: Options<RecoverPasskeyData, ThrowOnError>): RequestResult<RecoverPasskeyResponses, RecoverPasskeyErrors, ThrowOnError> => (options.client ?? client).post<RecoverPasskeyResponses, RecoverPasskeyErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zRecoverPasskeyBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zRecoverPasskeyResponse.parseAsync(data),
+    url: '/api/v1/passkey/recover',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const registerPasskey = <ThrowOnError extends boolean = false>(options: Options<RegisterPasskeyData, ThrowOnError>): RequestResult<RegisterPasskeyResponses, RegisterPasskeyErrors, ThrowOnError> => (options.client ?? client).post<RegisterPasskeyResponses, RegisterPasskeyErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zRegisterPasskeyBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zRegisterPasskeyResponse.parseAsync(data),
+    url: '/api/v1/passkey/register',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const startPasskey = <ThrowOnError extends boolean = false>(options: Options<StartPasskeyData, ThrowOnError>): RequestResult<StartPasskeyResponses, StartPasskeyErrors, ThrowOnError> => (options.client ?? client).post<StartPasskeyResponses, StartPasskeyErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zStartPasskeyBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zStartPasskeyResponse.parseAsync(data),
+    url: '/api/v1/passkey/start',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getSecurity = <ThrowOnError extends boolean = false>(options?: Options<GetSecurityData, ThrowOnError>): RequestResult<GetSecurityResponses, GetSecurityErrors, ThrowOnError> => (options?.client ?? client).get<GetSecurityResponses, GetSecurityErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetSecurityResponse.parseAsync(data),
+    url: '/api/v1/security',
+    ...options
+});
+
+export const logoutEverywhere = <ThrowOnError extends boolean = false>(options?: Options<LogoutEverywhereData, ThrowOnError>): RequestResult<LogoutEverywhereResponses, LogoutEverywhereErrors, ThrowOnError> => (options?.client ?? client).delete<LogoutEverywhereResponses, LogoutEverywhereErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zLogoutEverywhereResponse.parseAsync(data),
+    url: '/api/v1/security/sessions',
+    ...options
+});
+
+export const managePasskey = <ThrowOnError extends boolean = false>(options: Options<ManagePasskeyData, ThrowOnError>): RequestResult<ManagePasskeyResponses, ManagePasskeyErrors, ThrowOnError> => (options.client ?? client).post<ManagePasskeyResponses, ManagePasskeyErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zManagePasskeyBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zManagePasskeyResponse.parseAsync(data),
+    url: '/api/v1/security/start',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

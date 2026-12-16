@@ -3,7 +3,7 @@
 //! socket.
 //!
 //! Expected values come from ADR 0003, the owner decisions of the task
-//! (8 sessions, 30 days absolute, 7 days idle, the cookie attributes, a
+//! (8 sessions, 90 days absolute, 30 days idle, the cookie attributes, a
 //! global throttle), design §3 and §5, and the committed
 //! `contract/openapi.json`. The verifier is a fake, so the tests run no
 //! Argon2 and can pause the clock; `password.rs` tests the real verifier.
@@ -335,16 +335,16 @@ async fn a_correct_login_sets_the_host_cookie_and_returns_the_deadlines() {
     );
     assert_eq!(
         attributes,
-        "Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Strict"
+        "Max-Age=7776000; Path=/; Secure; HttpOnly; SameSite=Strict"
     );
     let body = reply.json();
     assert_eq!(
         instant(&body["expires_at"]),
-        start().checked_add(30 * DAY).unwrap()
+        start().checked_add(90 * DAY).unwrap()
     );
     assert_eq!(
         instant(&body["idle_expires_at"]),
-        start().checked_add(7 * DAY).unwrap()
+        start().checked_add(30 * DAY).unwrap()
     );
     assert_eq!(body.as_object().unwrap().len(), 2);
 }
@@ -360,11 +360,11 @@ async fn the_session_cookie_gives_the_session_and_slides_the_idle_time() {
     // The absolute end stays; the idle end moves with the use.
     assert_eq!(
         instant(&body["expires_at"]),
-        start().checked_add(30 * DAY).unwrap()
+        start().checked_add(90 * DAY).unwrap()
     );
     assert_eq!(
         instant(&body["idle_expires_at"]),
-        start().checked_add(8 * DAY).unwrap()
+        start().checked_add(31 * DAY).unwrap()
     );
     // Reading the session sets no new cookie.
     assert_eq!(reply.set_cookie(), None);
@@ -451,12 +451,12 @@ async fn logout_ends_only_its_own_session() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_unused_session_ends_after_seven_days() {
+async fn an_unused_session_ends_after_thirty_days() {
     let app = App::new();
     let cookie = app.login().await;
-    tokio::time::advance((7 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
+    tokio::time::advance((30 * DAY).checked_sub(Duration::from_secs(1)).unwrap()).await;
     assert_eq!(app.session(Some(&cookie)).await.status, StatusCode::OK);
-    tokio::time::advance(7 * DAY).await;
+    tokio::time::advance(30 * DAY).await;
     let reply = app.session(Some(&cookie)).await;
     reply.problem(ProblemCode::Unauthenticated);
     assert_eq!(reply.set_cookie(), None);
@@ -518,19 +518,18 @@ async fn every_session_endpoint_refuses_two_session_cookies() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_session_in_use_ends_thirty_days_after_the_login() {
+async fn a_session_in_use_ends_ninety_days_after_the_login() {
     let app = App::new();
     let cookie = app.login().await;
-    for _ in 0..5 {
-        tokio::time::advance(6 * DAY).await;
-        // Day 6, 12, 18, 24, 30: the last one is the absolute end.
+    for day in 1..=5 {
+        tokio::time::advance(18 * DAY).await;
         let reply = app.session(Some(&cookie)).await;
-        if reply.status != StatusCode::OK {
+        if day == 5 {
             reply.problem(ProblemCode::Unauthenticated);
-            return;
+        } else {
+            assert_eq!(reply.status, StatusCode::OK);
         }
     }
-    panic!("the session outlived 30 days");
 }
 
 #[tokio::test(start_paused = true)]
@@ -995,7 +994,19 @@ async fn every_documented_api_route_outside_the_public_list_needs_a_session() {
         }
     }
     public.sort();
-    assert_eq!(public, ["/api/v1/session", "/health"]);
+    assert_eq!(
+        public,
+        [
+            "/api/v1/pair",
+            "/api/v1/pair/poll",
+            "/api/v1/passkey/finish",
+            "/api/v1/passkey/recover",
+            "/api/v1/passkey/register",
+            "/api/v1/passkey/start",
+            "/api/v1/session",
+            "/health"
+        ]
+    );
     // The loop above checks each private route of the contract, also
     // `/api/v1/battery`. The requests go to the counting route at the
     // battery mount point of the production assembly (`App`). Each route
@@ -1077,7 +1088,8 @@ async fn no_password_cookie_or_token_reaches_a_log_or_a_body() {
 fn debug_of_the_state_and_the_config_shows_no_secret() {
     let hash = password::testing::hash(PASSWORD, 19_456, 2, 1);
     let config = Config {
-        password_hash: StoredHash::parse(&hash).unwrap(),
+        password_hash: Some(StoredHash::parse(&hash).unwrap()),
+        database: None,
         origin: PublicOrigin::parse(ORIGIN).unwrap(),
         // The digest of 32 zero bytes starts with `66687aad`
         // (`head -c 32 /dev/zero | shasum -a 256`).
@@ -1275,3 +1287,93 @@ async fn session_responses_match_the_contract() {
 }
 
 mod agent;
+
+#[tokio::test]
+async fn passkey_requests_enforce_origin_and_keep_errors_private() {
+    let app = App::new();
+    for route in [
+        "pair",
+        "pair/poll",
+        "passkey/start",
+        "passkey/finish",
+        "passkey/recover",
+        "passkey/register",
+        "security/start",
+    ] {
+        let request = HttpRequest::builder()
+            .method("POST")
+            .uri(format!("/api/v1/{route}"))
+            .header("origin", "https://elsewhere.test")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        app.call(request)
+            .await
+            .problem(ProblemCode::ForbiddenOrigin);
+    }
+    let marker = "df".repeat(32);
+    let request = HttpRequest::builder()
+        .method("POST")
+        .uri("/api/v1/passkey/recover")
+        .header("origin", ORIGIN)
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"code": marker, "name":"untrusted label"}).to_string(),
+        ))
+        .unwrap();
+    let (capture, guard) = capture::install();
+    let reply = app.call(request).await;
+    drop(guard);
+    reply.problem(ProblemCode::InvalidCredentials);
+    assert!(reply.set_cookie().is_none());
+    let log = capture.text();
+    for text in [log.as_str(), std::str::from_utf8(&reply.body).unwrap()] {
+        assert!(!text.contains(&marker));
+        assert!(!text.contains("untrusted label"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn login_challenges_are_user_verified_private_single_use_and_bounded() {
+    let app = App::new();
+    let send = |path: &'static str, body: Value| {
+        let request = HttpRequest::builder()
+            .method("POST")
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.call(request)
+    };
+    let challenge = send("/api/v1/passkey/start", json!({})).await;
+    assert_eq!(challenge.headers[CACHE_CONTROL], "no-store");
+    let body = challenge.json();
+    let options: Value = serde_json::from_str(body["options"].as_str().unwrap()).unwrap();
+    assert_eq!(options["rpId"], "telemetry.test");
+    assert_eq!(options["userVerification"], "required");
+    assert!(options["allowCredentials"].is_null() || options["allowCredentials"] == json!([]));
+    let answer = json!({"ticket":body["ticket"],"credential":"{}"});
+    send("/api/v1/passkey/finish", answer.clone())
+        .await
+        .problem(ProblemCode::InvalidRequest);
+    send("/api/v1/passkey/finish", answer)
+        .await
+        .problem(ProblemCode::InvalidCredentials);
+    for _ in 1..16 {
+        let reply = send("/api/v1/passkey/start", json!({})).await;
+        assert_eq!(reply.status, StatusCode::OK);
+    }
+    send("/api/v1/passkey/start", json!({}))
+        .await
+        .problem(ProblemCode::LoginThrottled);
+    tokio::time::advance(Duration::from_mins(2)).await;
+    let fresh = send("/api/v1/passkey/start", json!({})).await.json();
+    tokio::time::advance(Duration::from_mins(2)).await;
+    send(
+        "/api/v1/passkey/finish",
+        json!({"ticket":fresh["ticket"],"credential":"{}"}),
+    )
+    .await
+    .problem(ProblemCode::InvalidCredentials);
+}

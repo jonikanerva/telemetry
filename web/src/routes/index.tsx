@@ -89,6 +89,11 @@ const charging = createRoute({
 });
 
 // A direct, protected sign-out screen. Visiting a URL never revokes a session.
+const security = createRoute({
+  getParentRoute,
+  path: '/turvallisuus',
+  component: lazyRouteComponent(() => import('../auth/Security.js'), 'Security'),
+});
 const signOut = createRoute({
   getParentRoute,
   path: '/ulos',
@@ -113,5 +118,6 @@ export const dashboardRoutes = [
   usage,
   battery,
   charging,
+  security,
   signOut,
 ] as const;

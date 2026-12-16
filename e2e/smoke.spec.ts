@@ -30,6 +30,7 @@ test.describe('shell', () => {
       'Parkissa',
       'Energia',
       'Lataus',
+      'Turvallisuus',
     ]);
     await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
     await expect(page.getByRole('banner').locator('time')).toHaveText('13:55');

@@ -479,6 +479,20 @@ async fn the_token_cannot_use_the_session_routes_or_start_a_session() {
         let reply = app.send(request(method, "/api/v1/session", &auth)).await;
         assert_unauthenticated(&reply, method);
     }
+    for (method, path) in [
+        ("POST", "/api/v1/pair"),
+        ("POST", "/api/v1/pair/poll"),
+        ("POST", "/api/v1/passkey/start"),
+        ("POST", "/api/v1/passkey/finish"),
+        ("POST", "/api/v1/passkey/register"),
+        ("POST", "/api/v1/passkey/recover"),
+        ("GET", "/api/v1/security"),
+        ("POST", "/api/v1/security/start"),
+        ("DELETE", "/api/v1/security/sessions"),
+    ] {
+        let reply = app.send(request(method, path, &auth)).await;
+        assert_unauthenticated(&reply, path);
+    }
     // A login with the right password and the token: the guard judges the
     // token only, so no session starts.
     let reply = app

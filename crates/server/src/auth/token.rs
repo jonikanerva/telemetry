@@ -9,6 +9,8 @@
 
 use std::fmt;
 
+use sha2::{Digest as _, Sha256};
+
 use subtle::{Choice, ConstantTimeEq};
 
 /// The number of random bytes of a token.
@@ -49,6 +51,11 @@ impl SessionToken {
     #[must_use]
     pub fn to_hex(&self) -> String {
         to_hex(&self.0)
+    }
+
+    /// Only this digest goes to PostgreSQL, never the browser secret.
+    pub(super) fn digest(&self) -> [u8; TOKEN_BYTES] {
+        Sha256::digest(self.0).into()
     }
 
     /// Compares two tokens in constant time.

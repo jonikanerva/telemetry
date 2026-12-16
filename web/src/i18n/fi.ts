@@ -33,6 +33,8 @@ export const fi = {
   logoutPending: 'Kirjaudutaan ulos…',
   logoutFailedTitle: 'Uloskirjautuminen ei onnistunut',
   logoutFailedBody: 'Palvelin ei vahvistanut uloskirjautumista. Istunto voi olla yhä voimassa tällä laitteella.',
+  logoutAllFailedBody:
+    'Kaikkien laitteiden uloskirjautumista ei voitu vahvistaa. Istuntoja voi olla vielä voimassa. Jos uusi yritys ei onnistu, kirjaudu uudelleen ja sulje kaikki istunnot.',
   logoutRetry: 'Yritä uloskirjautumista uudelleen',
   // Shared words of the formats (format/format.ts).
   timeWord: 'klo',

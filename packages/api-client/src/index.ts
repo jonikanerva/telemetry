@@ -29,6 +29,15 @@ export { mapResource } from './map-resource.js';
 import { createClient, createConfig } from './generated/client/index.js';
 import type { Client } from './generated/client/index.js';
 import {
+  createPair as generatedCreatePair,
+  pollPair as generatedPollPair,
+  startPasskey as generatedStartPasskey,
+  registerPasskey as generatedRegisterPasskey,
+  finishPasskey as generatedFinishPasskey,
+  recoverPasskey as generatedRecoverPasskey,
+  managePasskey as generatedManagePasskey,
+  getSecurity as generatedGetSecurity,
+  logoutEverywhere as generatedLogoutEverywhere,
   getActivity as generatedGetActivity,
   getRoutePreviews as generatedGetRoutePreviews,
   getBattery as generatedGetBattery,
@@ -49,6 +58,16 @@ import {
   logout as generatedLogout,
 } from './generated/sdk.gen.js';
 import type {
+  Answer,
+  Challenge,
+  Claim,
+  LoginOptions,
+  Manage,
+  Pair,
+  PasskeyResult,
+  Recovery,
+  Security,
+  Start,
   ActivityDay,
   ActivityPage,
   ActivityItem,
@@ -137,6 +156,10 @@ import type {
   UnitSymbol,
 } from './generated/types.gen.js';
 import {
+  zLoginOptions,
+  zChallenge,
+  zPasskeyResult,
+  zSecurity,
   zBatteryView,
   zBatteryHistory,
   zActivityPage,
@@ -158,6 +181,16 @@ import {
 } from './generated/zod.gen.js';
 
 export type {
+  Answer,
+  Challenge,
+  Claim,
+  LoginOptions,
+  Manage,
+  Pair,
+  PasskeyResult,
+  Recovery,
+  Security,
+  Start,
   DriveRoute,
   RouteSample,
   DrivePoint,
@@ -301,6 +334,15 @@ export type RequestOptions = {
 };
 
 export type ApiClient = {
+  readonly createPair: (options?: RequestOptions) => Promise<ApiResult<LoginOptions>>;
+  readonly pollPair: (body: Claim, options?: RequestOptions) => Promise<ApiResult<PasskeyResult>>;
+  readonly startPasskey: (body: Start, options?: RequestOptions) => Promise<ApiResult<Challenge>>;
+  readonly registerPasskey: (body: Answer, options?: RequestOptions) => Promise<ApiResult<Challenge>>;
+  readonly finishPasskey: (body: Answer, options?: RequestOptions) => Promise<ApiResult<PasskeyResult>>;
+  readonly recoverPasskey: (body: Recovery, options?: RequestOptions) => Promise<ApiResult<Challenge>>;
+  readonly managePasskey: (body: Manage, options?: RequestOptions) => Promise<ApiResult<Challenge>>;
+  readonly getSecurity: (options?: RequestOptions) => Promise<ApiResult<Security>>;
+  readonly logoutEverywhere: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
   readonly getHealth: (options?: RequestOptions) => Promise<ApiResult<Health>>;
   readonly getSnapshot: (options?: RequestOptions) => Promise<ApiResult<VehicleSnapshot>>;
   /** GET /api/v1/session: the session of the request. */
@@ -474,6 +516,42 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   }
 
   return {
+    createPair: async (request = {}) =>
+      run<LoginOptions>(request.signal, { kind: 'json', schema: zLoginOptions }, async (signal) =>
+        generatedCreatePair({ client, signal, body: {}, cache: 'no-store' }),
+      ),
+    pollPair: async (body, request = {}) =>
+      run<PasskeyResult>(request.signal, { kind: 'json', schema: zPasskeyResult }, async (signal) =>
+        generatedPollPair({ client, signal, body, cache: 'no-store' }),
+      ),
+    startPasskey: async (body, request = {}) =>
+      run<Challenge>(request.signal, { kind: 'json', schema: zChallenge }, async (signal) =>
+        generatedStartPasskey({ client, signal, body, cache: 'no-store' }),
+      ),
+    registerPasskey: async (body, request = {}) =>
+      run<Challenge>(request.signal, { kind: 'json', schema: zChallenge }, async (signal) =>
+        generatedRegisterPasskey({ client, signal, body, cache: 'no-store' }),
+      ),
+    finishPasskey: async (body, request = {}) =>
+      run<PasskeyResult>(request.signal, { kind: 'json', schema: zPasskeyResult }, async (signal) =>
+        generatedFinishPasskey({ client, signal, body, cache: 'no-store' }),
+      ),
+    recoverPasskey: async (body, request = {}) =>
+      run<Challenge>(request.signal, { kind: 'json', schema: zChallenge }, async (signal) =>
+        generatedRecoverPasskey({ client, signal, body, cache: 'no-store' }),
+      ),
+    managePasskey: async (body, request = {}) =>
+      run<Challenge>(request.signal, { kind: 'json', schema: zChallenge }, async (signal) =>
+        generatedManagePasskey({ client, signal, body, cache: 'no-store' }),
+      ),
+    getSecurity: async (request = {}) =>
+      run<Security>(request.signal, { kind: 'json', schema: zSecurity }, async (signal) =>
+        generatedGetSecurity({ client, signal, cache: 'no-store' }),
+      ),
+    logoutEverywhere: async (request = {}) =>
+      run<undefined>(request.signal, noContent, async (signal) =>
+        generatedLogoutEverywhere({ client, signal, cache: 'no-store' }),
+      ),
     getHealth: async (request = {}) =>
       run(request.signal, healthBody, async (signal) => generatedGetHealth({ client, signal })),
     getSnapshot: async (request = {}) =>

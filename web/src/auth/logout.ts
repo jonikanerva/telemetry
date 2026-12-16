@@ -35,7 +35,7 @@ export type LogoutTarget = {
 };
 
 /** The mark of an unconfirmed logout in this page session. */
-export type LogoutFailureMark = { failed: boolean };
+export type LogoutFailureMark = { failed: boolean; everywhere?: boolean };
 
 /** The mark of the running page; memory only, so a reload drops it. */
 export const logoutFailureMark: LogoutFailureMark = { failed: false };
@@ -47,6 +47,7 @@ export const logoutFailureMark: LogoutFailureMark = { failed: false };
  */
 export function clearLogoutFailure(mark: LogoutFailureMark = logoutFailureMark): void {
   mark.failed = false;
+  mark.everywhere = false;
 }
 
 /** Whether `/logout` may show the failure page. */
@@ -60,6 +61,7 @@ export type LogoutDeps = {
   readonly navigate: (target: LogoutTarget) => Promise<void>;
   /** The mark to set; the default is the mark of the running page. */
   readonly mark?: LogoutFailureMark;
+  readonly everywhere?: boolean;
 };
 
 /** Sends the logout request once. Only an ok result is a confirmation. */
@@ -80,7 +82,9 @@ export async function performLogout(deps: LogoutDeps): Promise<LogoutOutcome> {
   // Clear first: the login page sends an existing session back to the
   // target page, and the failure page must show no cached data.
   deps.queryClient.clear();
-  (deps.mark ?? logoutFailureMark).failed = outcome !== 'confirmed';
+  const mark = deps.mark ?? logoutFailureMark;
+  mark.failed = outcome !== 'confirmed';
+  mark.everywhere = mark.failed && deps.everywhere === true;
   await deps.navigate({ to: outcome === 'confirmed' ? LOGIN_PATH : LOGOUT_PATH, replace: false });
   return outcome;
 }
@@ -110,11 +114,11 @@ export async function retryLogout(attempt: LogoutAttempt, deps: LogoutRetryDeps)
     const outcome = await revokeSession(deps.logout);
     if (outcome === 'confirmed') {
       deps.queryClient.clear();
-      (deps.mark ?? logoutFailureMark).failed = false;
+      clearLogoutFailure(deps.mark ?? logoutFailureMark);
       // Replace: Back must not return to the failure page.
       await deps.navigate({ to: LOGIN_PATH, replace: true });
     } else {
-      deps.setMessage(fi.logoutFailedBody);
+      deps.setMessage((deps.mark ?? logoutFailureMark).everywhere ? fi.logoutAllFailedBody : fi.logoutFailedBody);
     }
     return outcome;
   } finally {

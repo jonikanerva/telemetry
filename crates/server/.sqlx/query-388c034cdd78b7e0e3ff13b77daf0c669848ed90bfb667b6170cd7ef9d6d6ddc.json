@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM owner_session WHERE digest = $1 OR idle_until <= $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "388c034cdd78b7e0e3ff13b77daf0c669848ed90bfb667b6170cd7ef9d6d6ddc"
+}

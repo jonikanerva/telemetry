@@ -1,0 +1,212 @@
+.auth-shell:has(.access) {
+  width: min(94%, 444px);
+  padding: clamp(16px, 5vh, 76px) 0;
+}
+.auth-shell:has(.access) .brand {
+  margin-bottom: clamp(12px, 2.4vh, 24px);
+}
+.access {
+  text-align: center;
+}
+.access p,
+.security-panel p {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.access p strong {
+  color: var(--ink);
+}
+.access button,
+.security button {
+  cursor: pointer;
+  min-height: 46px;
+  border-radius: 12px;
+  font-weight: 600;
+  padding: 11px 16px;
+  background: var(--accent);
+  color: var(--surface);
+}
+.access button:disabled,
+.security button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.access button.local-key {
+  width: 100%;
+  margin-top: 16px;
+}
+.owner-qr {
+  display: block;
+  width: min(100%, 252px, max(188px, 33vh));
+  height: auto;
+  margin: 20px auto 16px;
+  border-radius: 13px;
+}
+.access p.check-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  gap: 11px;
+  margin: 0;
+}
+.access .check-number strong,
+.access .confirmation-number strong {
+  display: block;
+  color: var(--accent);
+  font: 600 26px/1.1 var(--headline);
+  letter-spacing: 0.12em;
+}
+.access .confirmation-number {
+  margin: 20px 0;
+  padding: 16px;
+  background: var(--surface);
+  border-radius: 12px;
+}
+.access .confirmation-number strong {
+  margin-top: 5px;
+  font-size: 44px;
+}
+.access .pair-validity {
+  font-size: 14px;
+  margin: 6px 0 0;
+}
+.access-links,
+.session-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.access-links {
+  margin-top: 12px;
+}
+.access-links a,
+.back-link,
+.auth-shell button.text-button,
+.security button.text-button {
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  color: var(--link);
+  padding: 8px 0;
+  margin: 0;
+  min-height: 44px;
+  font-weight: 500;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.access .back-link {
+  margin-top: 15px;
+}
+.access .reset-warning {
+  color: var(--amber);
+}
+.access .expired {
+  padding: 25px 0;
+}
+.security {
+  max-width: 670px;
+  margin-inline: auto;
+}
+.security-panel {
+  background: var(--panel);
+  border: 1px solid var(--border-ui);
+  border-radius: var(--r);
+  padding: clamp(20px, 3vw, 32px);
+  margin: 20px 0;
+}
+.security-panel h2 {
+  margin-bottom: 15px;
+}
+.security-panel ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 15px;
+}
+.security-panel li {
+  border-bottom: 1px solid var(--border-ui);
+  padding-block: 10px;
+  min-height: 50px;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.security-panel li strong {
+  min-width: 0;
+}
+.security-panel .login-form,
+.access .login-form {
+  margin-top: 18px;
+  text-align: left;
+}
+.security-panel .login-form input,
+.access .login-form input {
+  display: block;
+  margin-top: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font: inherit;
+}
+.security-panel .login-form button {
+  justify-self: start;
+}
+.security .subtle-action {
+  background: var(--tint);
+  color: var(--accent);
+}
+.session-actions {
+  justify-content: start;
+  margin-top: 18px;
+}
+.enroll {
+  margin-top: 16px;
+}
+.enroll button {
+  margin: 14px 14px 0 0;
+}
+.enroll button.text-button,
+.security-panel li button.text-button {
+  margin-left: 12px;
+}
+.security p.notice-error,
+.access p.notice-error {
+  color: var(--color-error-text);
+}
+@media (min-width: 700px) and (max-height: 730px) {
+  .auth-shell:has(.owner-qr) {
+    width: min(90%, 718px);
+    padding: 20px 0;
+  }
+  .access:has(.owner-qr) {
+    display: grid;
+    grid-template-columns: minmax(200px, 255px) 1fr;
+    column-gap: 30px;
+    align-items: center;
+  }
+  .access:has(.owner-qr) > * {
+    grid-column: 2;
+  }
+  .access:has(.owner-qr) > .owner-qr {
+    grid-area: 1 / 1 / span 7 / 2;
+    width: 100%;
+    margin: 0;
+  }
+  .access:has(.owner-qr) h1 {
+    margin-bottom: 5px;
+  }
+}
+
+.approval > button {
+  display: flex;
+  width: 100%;
+}
+.approval > button.text-button {
+  margin-top: 6px;
+}

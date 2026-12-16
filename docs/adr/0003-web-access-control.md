@@ -1,5 +1,7 @@
 # ADR 0003: Web access control
 
+> ADR 0024 supersedes the password-only decision and defines the owner migration.
+
 - Status: Accepted, 27 November 2026. Owner decision. It closes the open
   question "Access control for the web application" of `VISION.md`.
 - Scope: who can open the web application and how the owner signs in. The

@@ -219,17 +219,12 @@ a demonstrated need, threat model, independent security review, and end-to-end
 evidence; it is not the default fix for adapter lag. Until the authentication
 trial passes, report that capability as unvalidated.
 
-**Project note (ADR 0003):** this project
-has no accounts and no OIDC provider. One password protects the web
-application: a Railway service variable holds an Argon2id hash, a login
-gives a session cookie with an expiry and a logout, and the server slows
-down repeated login attempts globally. The login, the session, and the
-throttle are a first-party session system. The requirements above for
-such a system apply with the first web PR: a threat model, an independent
-security review, and end-to-end evidence. The cookie, CSRF, rotation,
-fixation, expiry, revocation, and logout rules above also apply. ADR 0003
-records the demonstrated need. A read-only agent token, with its own
-threat model, opens three `GET` routes for the owner's agent (ADR 0020).
+**Project note (ADR 0024).** There is one owner with passkeys and no
+account service. See ADR 0024 for direct login, browser pairing, recovery,
+and session persistence. ADR 0012 still describes the guard and cookie
+rules. Keep the temporary password path only for the owner trial.
+The threat model, independent review, and end-to-end evidence requirements
+apply. ADR 0020 limits the read-only agent token to three GET routes.
 
 ---
 

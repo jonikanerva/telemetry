@@ -746,3 +746,51 @@ describe('session-only dashboard requests', () => {
     expect(reads).toBe(3);
   });
 });
+
+describe('owner login contract', () => {
+  it('only accepts a claim-free QR description and a four-digit comparison number', async () => {
+    const scan = 'c'.repeat(64);
+    const { client } = clientWith(() =>
+      Promise.resolve(
+        json(200, {
+          pair: { scan, number: '0023', ignored: 'x' },
+          setup_available: false,
+          password_enabled: false,
+        }),
+      ),
+    );
+    expect(await client.createPair()).toEqual({
+      ok: true,
+      data: { pair: { scan, number: '0023' }, setup_available: false, password_enabled: false },
+    });
+    const malformed = clientWith(() =>
+      Promise.resolve(json(200, { pair: { scan, number: 1234 }, setup_available: false, password_enabled: false })),
+    );
+    expect(await malformed.client.createPair()).toEqual({
+      ok: false,
+      error: { kind: 'invalid_response', status: 200 },
+    });
+  });
+
+  it('rejects a fake successful sign-in with no session and malformed approval errors', async () => {
+    const first = clientWith(() => Promise.resolve(json(200, { outcome: 'signed_in' })));
+    expect(await first.client.pollPair({ scan: 'c'.repeat(64) })).toEqual({
+      ok: false,
+      error: { kind: 'invalid_response', status: 200 },
+    });
+    const second = clientWith(() => Promise.resolve(problem(401, 'not_a_public_code')));
+    expect(await second.client.finishPasskey({ ticket: 'c'.repeat(64), credential: '{}' })).toEqual({
+      ok: false,
+      error: { kind: 'invalid_response', status: 401 },
+    });
+  });
+
+  it('refuses incomplete ceremony options, unknown key actions and false logout confirmations', async () => {
+    const { client } = clientWith(() =>
+      Promise.resolve(json(200, { step: 'register', number: null, ticket: 'missing', options: '{}' })),
+    );
+    expect((await client.startPasskey({})).ok).toBe(false);
+    expect((await client.getSecurity()).ok).toBe(false);
+    expect((await client.logoutEverywhere()).ok).toBe(false);
+  });
+});

@@ -63,6 +63,7 @@ function Sidebar() {
     // Bookmark names must differentiate pages without exposing a trip,
     // a location label or a vehicle observation in browser history.
     const extra: Record<string, string> = {
+      '/turvallisuus': 'Turvallisuus',
       '/ajot/tad': t.tad,
       '/ajot/tilastot': t.stats,
       '/energia/ajokulutus': t.efficiency,
@@ -91,7 +92,13 @@ function Sidebar() {
           </Link>
         ))}
       </nav>
-      <Updated />
+      <div className="rail-foot">
+        <Updated />
+        <Link className="security-link" to="/turvallisuus" title="Turvallisuus" aria-label="Turvallisuus">
+          <Glyph name="watch" size={22} />
+          <span>Turvallisuus</span>
+        </Link>
+      </div>
     </header>
   );
 }
