@@ -67,17 +67,20 @@ existing privileges. No schema migration runs in the web process.
 
 Keep one web instance, with no deployment overlap. Load up to eight
 session digests and the credential set on startup. A cold start can wake
-Neon once. Public login and pending QR polls use memory. The session
-cache can reject unknown cookies but cannot authorize a request. Check
-every locally recognized cookie against a live PostgreSQL row. This
-costs one connection per authenticated request and prevents a new
-process that read before cutover from accepting a revoked session.
+Neon once. Public login and pending QR polls use memory. Durable cookies
+include an HMAC-SHA-256 tag using an independent random key in the owner
+row. The tag allows a lookup only. A made-up token cannot wake Neon.
+Refresh a missing issued session from PostgreSQL, including on logout.
+A replacement may preload before the old process handles a new login.
+Only confirmed absence or a committed removal earns a successful logout.
+Check each session against a live database row before granting access,
+even on a cache hit. This costs a connection per authenticated request.
 A database error denies access. Serialize changes
 under the async lock and check the owner revision in the transaction.
 Discard the cache across an uncertain commit. Never share this in-memory
 authorization model across replicas.
 
-The browser holds a random 256-bit session secret. Only SHA-256 digests
+The browser holds a random 256-bit session secret. Of each session, only SHA-256 digests
 and expiration times survive a restart. End sessions after 90 days or
 30 idle days, whichever comes first. Coalesce idle writes by UTC minute.
 A restart may shorten the idle window by less than a minute. Logging out

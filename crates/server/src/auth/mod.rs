@@ -39,7 +39,7 @@ use self::clock::{Clock, Now, SystemClock};
 use self::ledger::{Book, Ledger};
 use self::origin::PublicOrigin;
 use self::password::{Argon2Verifier, StoredHash, Verification, Verifier};
-use self::store::{Created, Deadlines, Removal, SessionLimits};
+use self::store::{Deadlines, Removal, SessionLimits};
 use self::throttle::{LoginThrottle, ThrottleLimits};
 use crate::app::AppState;
 use crate::battery::postgres::DatabaseOptions;
@@ -236,11 +236,7 @@ impl State {
         &self,
         headers: &HeaderMap,
     ) -> Result<Option<(Deadlines, Now)>, ProblemCode> {
-        let presented = cookie::presented(headers);
-        let Some(token) = presented.token() else {
-            return Ok(None);
-        };
-        self.0.ledger.touch(self.0.clock.as_ref(), token).await
+        self.0.ledger.touch(self.0.clock.as_ref(), headers).await
     }
 }
 
@@ -489,7 +485,7 @@ async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
                 })
                 .await;
             match result {
-                Ok((created, now)) => signed_in(&created, now),
+                Ok(created) => signed_in(created),
                 Err(code) => Problem::new(code).into_response(),
             }
         }
@@ -504,28 +500,39 @@ async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
     }
 }
 
-fn issue(book: &mut Book, headers: &HeaderMap, now: Now) -> ledger::Result<(Created, Now)> {
-    if let Some(token) = cookie::presented(headers).token() {
-        book.sessions.remove(token);
-    }
-    book.sessions
-        .create(now)
-        .map(|created| (created, now))
-        .map_err(|_| ProblemCode::InternalError)
+struct Issued {
+    session: Session,
+    header: axum::http::HeaderValue,
+    evicted: bool,
 }
 
-fn signed_in(created: &Created, now: Now) -> Response {
-    for removal in &created.removed {
-        if *removal == Removal::Evicted {
-            info!(reason = "limit", "session_evicted");
-        }
+fn issue(book: &mut Book, headers: &HeaderMap, now: Now) -> ledger::Result<Issued> {
+    if let Some(token) = book.presented(headers).token() {
+        book.sessions.remove(token);
+    }
+    let created = book
+        .sessions
+        .create(now)
+        .map_err(|_| ProblemCode::InternalError)?;
+    let seconds = created.deadlines.max_age_seconds(now.mono);
+    let header = match &book.cookie_key {
+        Some(key) => key.set(&created.token, seconds),
+        None => cookie::set_cookie(&created.token, seconds),
+    };
+    Ok(Issued {
+        session: Session::from_deadlines(created.deadlines, now),
+        header,
+        evicted: created.removed.contains(&Removal::Evicted),
+    })
+}
+
+fn signed_in(created: Issued) -> Response {
+    if created.evicted {
+        info!(reason = "limit", "session_evicted");
     }
     info!("login_succeeded");
-    let mut response = Json(Session::from_deadlines(created.deadlines, now)).into_response();
-    response.headers_mut().insert(
-        SET_COOKIE,
-        cookie::set_cookie(&created.token, created.deadlines.max_age_seconds(now.mono)),
-    );
+    let mut response = Json(created.session).into_response();
+    response.headers_mut().insert(SET_COOKIE, created.header);
     response
 }
 
@@ -619,28 +626,9 @@ fn is_json(headers: &HeaderMap) -> bool {
     ),
 )]
 async fn logout(Extract(auth): Extract<State>, headers: HeaderMap) -> Response {
-    let presented = cookie::presented(&headers);
-    // The guard has refused a request with more than one session cookie,
-    // so the request presents at most one token, and it ends here.
-    let ended = if let Some(token) = presented.token() {
-        let result = auth
-            .0
-            .ledger
-            .change(auth.0.clock.as_ref(), |book, _| {
-                if book.sessions.remove(token) {
-                    Ok(())
-                } else {
-                    Err(ProblemCode::Unauthenticated)
-                }
-            })
-            .await;
-        match result {
-            Ok(()) => true,
-            Err(ProblemCode::Unauthenticated) => false,
-            Err(code) => return Problem::new(code).into_response(),
-        }
-    } else {
-        false
+    let ended = match auth.0.ledger.revoke(auth.0.clock.as_ref(), &headers).await {
+        Ok(ended) => ended,
+        Err(code) => return Problem::new(code).into_response(),
     };
     info!(
         reason = if ended { "session" } else { "no_session" },

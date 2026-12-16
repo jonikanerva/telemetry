@@ -3,6 +3,7 @@
 //! invalidates the cache, so a failed logout cannot revive a session.
 use std::time::Duration;
 
+use axum::http::HeaderMap;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use passki::StoredPasskey;
@@ -12,6 +13,7 @@ use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::timeout;
 
 use super::clock::{Clock, Now};
+use super::cookie;
 use super::store::{Deadlines, SessionLimits, SessionStore};
 use super::token::SessionToken;
 use crate::battery::postgres::{DatabaseOptions, READ_DEADLINE};
@@ -35,6 +37,7 @@ pub(super) struct Key {
 
 #[derive(Clone)]
 pub(super) struct Book {
+    pub cookie_key: Option<cookie::Key>,
     pub keys: Vec<Key>,
     pub sessions: SessionStore,
     // Invalidates all outstanding ceremonies on recovery or revocation.
@@ -45,11 +48,16 @@ pub(super) struct Book {
 impl Book {
     fn empty(limits: SessionLimits) -> Self {
         Self {
+            cookie_key: None,
             keys: vec![],
             sessions: SessionStore::new(limits),
             generation: 0,
             revision: 0,
         }
+    }
+
+    pub fn presented(&self, headers: &HeaderMap) -> cookie::Presented {
+        cookie::verified(headers, self.cookie_key.as_ref())
     }
 
     pub fn invalidate(&mut self) {
@@ -104,23 +112,76 @@ impl Ledger {
         let mut next = guard.as_ref().ok_or(BROKEN)?.clone();
         let now = clock.now();
         let result = change(&mut next, now)?;
+        self.publish(&mut guard, next, now).await?;
+        Ok(result)
+    }
+
+    async fn publish(&self, guard: &mut Option<Book>, mut next: Book, now: Now) -> Result<()> {
         if let Some(db) = &self.db {
-            let next_revision = timeout(READ_DEADLINE, save(db, &next, now, &mut guard))
+            next.revision = timeout(READ_DEADLINE, save(db, &next, now, guard))
                 .await
                 .map_err(|_| UNAVAILABLE)??;
-            next.revision = next_revision;
         }
         *guard = Some(next);
-        Ok(result)
+        Ok(())
+    }
+
+    // Only issued cookies may cause a read on a local miss. A replacement
+    // can preload its cache before the serving instance commits a login.
+    // The owner revision in save() orders a later change against the read.
+    async fn resolve(
+        &self,
+        clock: &dyn Clock,
+        headers: &HeaderMap,
+        book: &mut Book,
+    ) -> Result<Option<SessionToken>> {
+        let presented = book.presented(headers);
+        let Some(token) = presented.token() else {
+            return Ok(None);
+        };
+        if let Some(db) = &self.db
+            && book.sessions.active(token, clock.now()).is_none()
+        {
+            let mut fresh = timeout(READ_DEADLINE, load(db, clock))
+                .await
+                .map_err(|_| UNAVAILABLE)??;
+            // Another process can extend an idle deadline without changing
+            // the owner revision. Always use the rows we just read.
+            if fresh.revision == book.revision {
+                fresh.generation = book.generation;
+            }
+            *book = fresh;
+        }
+        Ok(Some(token.clone()))
+    }
+
+    pub async fn revoke(&self, clock: &dyn Clock, headers: &HeaderMap) -> Result<bool> {
+        let mut guard = self.lock(clock).await?;
+        let book = guard.as_mut().ok_or(BROKEN)?;
+        let Some(token) = self.resolve(clock, headers, book).await? else {
+            return Ok(false);
+        };
+        let mut next = book.clone();
+        if !next.sessions.remove(&token) {
+            // Either a memory-only session, or absence was just confirmed
+            // against the committed store for this revision.
+            return Ok(false);
+        }
+        self.publish(&mut guard, next, clock.now()).await?;
+        Ok(true)
     }
 
     pub async fn touch(
         &self,
         clock: &dyn Clock,
-        token: &SessionToken,
+        headers: &HeaderMap,
     ) -> Result<Option<(Deadlines, Now)>> {
         let mut guard = self.lock(clock).await?;
         let book = guard.as_mut().ok_or(BROKEN)?;
+        let Some(token) = self.resolve(clock, headers, book).await? else {
+            return Ok(None);
+        };
+        let token = &token;
         let now = clock.now();
         // A cache hit is only a prefilter. A replacement process may
         // have loaded this row just before the serving process revoked it.
@@ -155,11 +216,12 @@ async fn connection(db: &DatabaseOptions) -> Result<PgConnection> {
 async fn load(db: &DatabaseOptions, clock: &dyn Clock) -> Result<Book> {
     let mut conn = connection(db).await?;
     let mut tx = conn.begin().await.map_err(|_| UNAVAILABLE)?;
-    let owner =
-        sqlx::query!("SELECT revision, credentials FROM owner_access WHERE singleton FOR SHARE")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| UNAVAILABLE)?;
+    let owner = sqlx::query!(
+        "SELECT revision, credentials, cookie_key FROM owner_access WHERE singleton FOR SHARE"
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| UNAVAILABLE)?;
     let keys: Vec<Key> = serde_json::from_value(owner.credentials).map_err(|_| BROKEN)?;
     if keys.len() > MAX_KEYS {
         return Err(BROKEN);
@@ -184,6 +246,7 @@ async fn load(db: &DatabaseOptions, clock: &dyn Clock) -> Result<Book> {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_err(|_| ProblemCode::InternalError)?;
     Ok(Book {
+        cookie_key: Some(cookie::Key::from_bytes(&owner.cookie_key).ok_or(BROKEN)?),
         keys,
         sessions,
         generation: u64::from_ne_bytes(bytes),

@@ -117,6 +117,7 @@ async fn separate_login_role_persists_only_digests_and_honours_revocation_after_
     let mut hash = Vec::new();
     hash_password(&mut PASSWORD.as_bytes(), &mut hash).unwrap();
     let hash = String::from_utf8(hash).unwrap();
+    verify_login_after_preload(&db, hash.trim(), &mut owner, &name).await;
     let first = web(&db, Some(hash.trim())).await;
     let sign_in = call(&first, "POST", "/api/v1/session", "").await;
     assert_eq!(sign_in.status(), StatusCode::OK);
@@ -232,4 +233,92 @@ async fn verify_overlapping_process(
         StatusCode::UNAUTHORIZED
     );
     drop(overlapping);
+}
+
+async fn verify_login_after_preload(
+    db: &DatabaseOptions,
+    hash: &str,
+    owner: &mut PgConnection,
+    role: &str,
+) {
+    // Start the replacement before the old process has handled a login.
+    let serving = web(db, Some(hash)).await;
+    let replacement = web(db, Some(hash)).await;
+    let receiver = web(db, Some(hash)).await;
+    let signed_in = call(&serving, "POST", "/api/v1/session", "").await;
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    let cookie = signed_in.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    // A replacement may receive either a normal read or a logout first.
+    // The logout process has never seen the new cookie.
+    assert_eq!(
+        call(&receiver, "GET", "/api/v1/session", cookie)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let sibling = call(&serving, "POST", "/api/v1/session", "").await;
+    let other = sibling.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+
+    // On an unavailable store, a valid cookie gets no false confirmation.
+    // A forged value must not require a query even in this state.
+    execute(
+        owner,
+        &format!("REVOKE SELECT ON owner_session FROM {role}"),
+    )
+    .await;
+    let denied = call(&replacement, "DELETE", "/api/v1/session", cookie).await;
+    assert_eq!(denied.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!denied.headers().contains_key(header::SET_COOKIE));
+    let bogus = format!(
+        "__Host-telemetry_session={}.{}",
+        "7a".repeat(32),
+        "5c".repeat(32)
+    );
+    assert_eq!(
+        call(&replacement, "GET", "/api/v1/session", &bogus)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    execute(owner, &format!("GRANT SELECT ON owner_session TO {role}")).await;
+
+    let logout = call(&replacement, "DELETE", "/api/v1/session", cookie).await;
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    let restarted = web(db, Some(hash)).await;
+    assert_eq!(
+        call(&restarted, "GET", "/api/v1/session", other)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    for process in [&restarted, &serving, &replacement, &receiver] {
+        assert_eq!(
+            call(process, "GET", "/api/v1/session", cookie)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(process, "GET", "/api/v1/security", cookie)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        call(&restarted, "DELETE", "/api/v1/session", other)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
 }

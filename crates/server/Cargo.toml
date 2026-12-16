@@ -21,6 +21,7 @@ test-server = ["dep:tokio-rustls"]
 argon2 = { workspace = true, features = ["alloc", "password-hash"] }
 axum = { workspace = true, features = ["json", "matched-path", "query"] }
 getrandom.workspace = true
+hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true

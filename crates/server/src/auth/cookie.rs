@@ -1,7 +1,10 @@
 //! The session cookie: its name, its attributes, and the parser of the
 //! `Cookie` request header.
 //!
-//! The cookie is `__Host-telemetry_session=<64 hex digits>; Path=/;
+//! Durable cookies carry a random token and an HMAC. Verify the HMAC
+//! before consulting storage, including on an in-memory miss during
+//! deployment. Only a live session row may authorize access.
+//! The cookie is `__Host-telemetry_session=<token>[.<tag>]; Path=/;
 //! Max-Age=<seconds>; Secure; HttpOnly; SameSite=Strict`:
 //!
 //! - `__Host-` makes the browser accept the cookie only with `Secure`,
@@ -20,7 +23,41 @@
 use axum::http::header::COOKIE;
 use axum::http::{HeaderMap, HeaderValue};
 
-use super::token::SessionToken;
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+
+use super::token::{SessionToken, parse_hex, to_hex};
+
+/// No Debug or serialization. This key is independent of database
+/// credentials, so changing a role password does not orphan sessions.
+#[derive(Clone)]
+pub(super) struct Key(Hmac<Sha256>);
+
+impl Key {
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != 32 {
+            return None;
+        }
+        Hmac::new_from_slice(bytes).ok().map(Self)
+    }
+
+    fn authenticate(&self, encoded: &str) -> Option<SessionToken> {
+        let (value, tag) = encoded.split_once('.')?;
+        let token = SessionToken::from_hex(value)?;
+        let mut mac = self.0.clone();
+        mac.update(value.as_bytes());
+        mac.verify_slice(&parse_hex(tag.as_bytes())?).ok()?;
+        Some(token)
+    }
+
+    pub fn set(&self, token: &SessionToken, seconds: u64) -> HeaderValue {
+        let value = token.to_hex();
+        let mut mac = self.0.clone();
+        mac.update(value.as_bytes());
+        let tag = to_hex(&mac.finalize().into_bytes().into());
+        header(&format!("{value}.{tag}"), seconds)
+    }
+}
 
 /// The name of the session cookie.
 pub const COOKIE_NAME: &str = "__Host-telemetry_session";
@@ -31,10 +68,11 @@ const ATTRIBUTES: &str = "Path=/; Secure; HttpOnly; SameSite=Strict";
 /// The `Set-Cookie` value of a new session.
 #[must_use]
 pub fn set_cookie(token: &SessionToken, max_age_seconds: u64) -> HeaderValue {
-    let text = format!(
-        "{COOKIE_NAME}={}; Max-Age={max_age_seconds}; {ATTRIBUTES}",
-        token.to_hex()
-    );
+    header(&token.to_hex(), max_age_seconds)
+}
+
+fn header(value: &str, max_age_seconds: u64) -> HeaderValue {
+    let text = format!("{COOKIE_NAME}={value}; Max-Age={max_age_seconds}; {ATTRIBUTES}");
     // The text holds only ASCII letters, digits, and punctuation.
     HeaderValue::from_str(&text).unwrap_or_else(|_| clear_cookie())
 }
@@ -58,8 +96,7 @@ pub fn clear_cookie() -> HeaderValue {
 pub enum Presented {
     /// No session cookie.
     None,
-    /// One session cookie. The token is `None` when the value is not 64
-    /// lowercase hex digits; such a cookie is no session.
+    /// One cookie. An invalid format or authenticator gives no token.
     One(Option<SessionToken>),
     /// More than one session cookie.
     Many,
@@ -84,7 +121,7 @@ impl Presented {
 /// visible ASCII cannot hide a pair.
 #[must_use]
 pub fn presented(headers: &HeaderMap) -> Presented {
-    named(headers, COOKIE_NAME)
+    named(headers, COOKIE_NAME, None)
 }
 
 const PAIR_COOKIE: &str = "__Host-telemetry_pair";
@@ -98,10 +135,14 @@ pub(super) fn pair(token: &SessionToken) -> Option<HeaderValue> {
 }
 
 pub(super) fn claim(headers: &HeaderMap) -> Option<SessionToken> {
-    named(headers, PAIR_COOKIE).token().cloned()
+    named(headers, PAIR_COOKIE, None).token().cloned()
 }
 
-fn named(headers: &HeaderMap, expected: &str) -> Presented {
+pub(super) fn verified(headers: &HeaderMap, key: Option<&Key>) -> Presented {
+    named(headers, COOKIE_NAME, key)
+}
+
+fn named(headers: &HeaderMap, expected: &str, key: Option<&Key>) -> Presented {
     let mut found = Presented::None;
     for header in headers.get_all(COOKIE) {
         for pair in header.as_bytes().split(|byte| *byte == b';') {
@@ -116,9 +157,10 @@ fn named(headers: &HeaderMap, expected: &str) -> Presented {
             if found != Presented::None {
                 return Presented::Many;
             }
-            let token = std::str::from_utf8(value)
-                .ok()
-                .and_then(SessionToken::from_hex);
+            let token = std::str::from_utf8(value).ok().and_then(|text| match key {
+                Some(key) => key.authenticate(text),
+                None => SessionToken::from_hex(text),
+            });
             found = Presented::One(token);
         }
     }
@@ -143,6 +185,26 @@ mod tests {
 
     fn token(byte: u8) -> SessionToken {
         SessionToken::from_bytes([byte; TOKEN_BYTES])
+    }
+
+    #[test]
+    fn only_a_cookie_issued_with_this_database_key_can_trigger_a_lookup() {
+        let key = Key::from_bytes(&[2; 32]).unwrap();
+        let wrong = Key::from_bytes(&[3; 32]).unwrap();
+        let token = token(0xab);
+        let set = key.set(&token, 300);
+        let pair = set.to_str().unwrap().split(';').next().unwrap();
+        let request = headers(&[pair]);
+        assert_eq!(verified(&request, Some(&key)).token(), Some(&token));
+        assert!(verified(&request, Some(&wrong)).token().is_none());
+        let unsigned = headers(&[&format!("{COOKIE_NAME}={}", token.to_hex())]);
+        assert!(verified(&unsigned, Some(&key)).token().is_none());
+        let altered = headers(&[&pair.replacen("ab", "ff", 1)]);
+        assert!(verified(&altered, Some(&key)).token().is_none());
+        assert_eq!(
+            verified(&headers(&[pair, pair]), Some(&key)),
+            Presented::Many
+        );
     }
 
     #[test]

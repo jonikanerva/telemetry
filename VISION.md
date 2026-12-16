@@ -148,7 +148,7 @@ Tesla overage.
 | Database credentials of `telemetry_ingest` and `telemetry_migrator` | Let the ingest service write records and apply migrations | Railway service variables | Kept while the product is in use; rotate after a suspected leak |
 | Operational records (`raw.ingest_event`): starts, stops, gate changes, child exits, drops, shortfalls | Make gaps and restarts visible | Neon Postgres | No expiry |
 | Owner passkeys | Let the owner use a passkey on this device or approve a QR request on a phone | Private keys in the owner's password managers. Public credentials and labels in Neon | Until removal or owner recovery |
-| Login sessions | Keep the owner signed in across web releases | Secure browser cookie. Only session digests and deadlines in Neon | Up to 90 days, 30 days idle, or earlier revocation |
+| Login sessions | Keep the owner signed in across web releases | Secure browser cookie. Session digests, deadlines, and a cookie authentication key in Neon | Up to 90 days, 30 days idle, or earlier revocation |
 | Login and recovery requests | Bind a new login to the requesting browser and allow operator recovery | Volatile web process memory, short-lived QR claim cookie, and operator code digest | Two minutes for login, 15 minutes for recovery. A restart clears pending requests |
 | Authentication database credential | Limit access to the private login store | Web service variables | Until rotation |
 | Temporary web password hash | Preserve access during device verification | Web service variable, managed by the owner | Remove after both passkeys, recovery, and the car have been verified |

@@ -463,6 +463,7 @@ of the web server. A feature that only the web server uses is in
 | rustls, web | 0.23.49 | server crate: `aws_lc_rs`, `std`, `tls12` | HTTPS client and local TLS of `serve-test` with explicit aws-lc-rs provider | Apache-2.0 OR ISC OR MIT |
 | tokio-rustls, web test server | 0.26.6 | server crate, optional (feature `test-server`): none | Tokio TLS acceptor of `serve-test` | MIT OR Apache-2.0 |
 | argon2, web | 0.6.0 | server crate: `alloc`, `password-hash` | Argon2id verification of the login and the command `hash-password` (ADR 0012); `opt-level = 3` in the dev profile | MIT OR Apache-2.0 |
+| hmac, web | 0.13.0 | none | Authenticate the cookie before any database lookup (ADR 0024) | Apache-2.0 OR MIT |
 | passki, web | 0.5.1 | `aws-lc-rs` only | WebAuthn registration and assertion with required user verification (ADR 0024) | Apache-2.0 |
 | subtle, web | 2.6.1 | none | Constant-time compare of session tokens (ADR 0012) and agent token digests (ADR 0020) | BSD-3-Clause |
 | sha2, web | 0.11.3 | none | SHA-256 digest of the agent token (ADR 0020); sqlx-postgres builds the same crate for SCRAM | MIT OR Apache-2.0 |

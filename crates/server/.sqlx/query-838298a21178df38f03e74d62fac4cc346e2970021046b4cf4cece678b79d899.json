@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT revision, credentials FROM owner_access WHERE singleton FOR SHARE",
+  "query": "SELECT revision, credentials, cookie_key FROM owner_access WHERE singleton FOR SHARE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "credentials"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "cookie_key",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "owner_access",
+            "name": "cookie_key"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "26d1062e3f491bbc6f18072d106c0cf11a1f34a4a5a8317441ff57f8225c35b5"
+  "hash": "838298a21178df38f03e74d62fac4cc346e2970021046b4cf4cece678b79d899"
 }

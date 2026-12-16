@@ -2428,6 +2428,7 @@ dependencies = [
  "argon2",
  "axum",
  "getrandom 0.4.4",
+ "hmac",
  "hyper",
  "hyper-util",
  "jiff",

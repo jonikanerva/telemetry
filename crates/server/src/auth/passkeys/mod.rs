@@ -13,11 +13,11 @@ use passki::{
 };
 use serde::Serialize;
 
+use super::State;
 use super::clock::Now;
 use super::ledger::{Book, Key, MAX_KEYS, Result};
 use super::origin::PublicOrigin;
 use super::token::SessionToken;
-use super::{State, cookie};
 use crate::problem::ProblemCode;
 pub(super) use api::router;
 use api::{Challenge, Pair, Step};
@@ -296,7 +296,7 @@ impl Service {
 }
 
 enum Outcome {
-    Login((super::store::Created, Now)),
+    Login(super::Issued),
     Approve(SessionToken, u64),
     Create(Challenge),
     Added,
@@ -304,7 +304,7 @@ enum Outcome {
 }
 
 fn session(book: &Book, headers: &HeaderMap, now: Now) -> Result<[u8; 32]> {
-    let presented = cookie::presented(headers);
+    let presented = book.presented(headers);
     let token = presented.token().ok_or(DENIED)?;
     book.sessions.active(token, now).ok_or(DENIED)?;
     Ok(token.digest())

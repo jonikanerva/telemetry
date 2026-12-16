@@ -11,8 +11,6 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use super::pending::{DENIED, Permit, Purpose};
 use super::{Outcome, check_name, session};
 use crate::app::AppState;
-use crate::auth::clock::Now;
-use crate::auth::store::Created;
 use crate::auth::token::SessionToken;
 use crate::auth::{Session, State, cookie, issue};
 use crate::problem::{Problem, ProblemCode};
@@ -139,13 +137,12 @@ struct Security {
     keys: Vec<KeyInfo>,
 }
 
-fn login((created, now): (Created, Now)) -> Response {
-    let session = Session::from_deadlines(created.deadlines, now);
-    let mut response = Json(PasskeyResult::SignedIn { session }).into_response();
-    response.headers_mut().insert(
-        SET_COOKIE,
-        cookie::set_cookie(&created.token, created.deadlines.max_age_seconds(now.mono)),
-    );
+fn login(created: crate::auth::Issued) -> Response {
+    let mut response = Json(PasskeyResult::SignedIn {
+        session: created.session,
+    })
+    .into_response();
+    response.headers_mut().insert(SET_COOKIE, created.header);
     response
 }
 
