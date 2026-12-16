@@ -37,8 +37,6 @@ struct Empty {}
 
 #[derive(Serialize, ToSchema)]
 struct LoginOptions {
-    password_enabled: bool,
-    setup_available: bool,
     #[schema(required = true)]
     pair: Option<Pair>,
 }
@@ -133,11 +131,14 @@ struct KeyInfo {
 
 #[derive(Serialize, ToSchema)]
 struct Security {
-    enabled: bool,
     keys: Vec<KeyInfo>,
 }
 
 fn login(created: crate::auth::Issued) -> Response {
+    if created.evicted {
+        tracing::info!(reason = "limit", "session_evicted");
+    }
+    tracing::info!("login_succeeded");
     let mut response = Json(PasskeyResult::SignedIn {
         session: created.session,
     })
@@ -160,7 +161,6 @@ fn clear(mut response: Response) -> Response {
         (status = 200, description = "Login choices. A QR response sets a private two-minute claim cookie.", body = LoginOptions, headers(("Set-Cookie" = String, description = "The QR claim cookie."))),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -173,22 +173,11 @@ async fn pair(Extract(auth): Extract<State>, input: Input<Empty>) -> Reply<Respo
         .ledger
         .read(auth.0.clock.as_ref(), |book| !book.keys.is_empty())
         .await?;
-    let password_enabled = auth.0.verifier.is_some();
     if !ready {
-        return Ok(Json(LoginOptions {
-            password_enabled,
-            setup_available: auth.0.passkeys.is_some(),
-            pair: None,
-        })
-        .into_response());
+        return Ok(Json(LoginOptions { pair: None }).into_response());
     }
-    let (pair, claim) = auth.service()?.pending().pair(auth.now())?;
-    let mut response = Json(LoginOptions {
-        password_enabled,
-        setup_available: false,
-        pair: Some(pair),
-    })
-    .into_response();
+    let (pair, claim) = auth.0.passkeys.pending().pair(auth.now())?;
+    let mut response = Json(LoginOptions { pair: Some(pair) }).into_response();
     response.headers_mut().insert(
         SET_COOKIE,
         cookie::pair(&claim).ok_or(ProblemCode::InternalError)?,
@@ -203,7 +192,6 @@ async fn pair(Extract(auth): Extract<State>, input: Input<Empty>) -> Reply<Respo
         (status = 200, description = "The next step. Only signed_in starts a session.", body = PasskeyResult, headers(("Set-Cookie" = String, description = "Session creation or removal."))),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -217,7 +205,8 @@ async fn poll(
     let Json(input) = input?;
     let claim = cookie::claim(&headers).ok_or(DENIED)?;
     let approved = auth
-        .service()?
+        .0
+        .passkeys
         .pending()
         .claim(&input.scan, &claim, auth.now())?;
     let Some(generation) = approved else {
@@ -243,7 +232,6 @@ async fn poll(
         (status = 200, description = "Operation completed.", body = Challenge),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -251,7 +239,7 @@ async fn poll(
 )]
 async fn start(Extract(auth): Extract<State>, input: Input<Start>) -> Reply<Json<Challenge>> {
     let Json(input) = input?;
-    let service = auth.service()?;
+    let service = &auth.0.passkeys;
     service.pending().admit(auth.now())?;
     let purpose = match input.scan {
         None => Purpose::SignIn,
@@ -272,7 +260,6 @@ async fn start(Extract(auth): Extract<State>, input: Input<Start>) -> Reply<Json
         (status = 200, description = "The next step. Only signed_in starts a session.", body = PasskeyResult, headers(("Set-Cookie" = String, description = "Session creation or removal."))),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -284,7 +271,7 @@ async fn finish(
     input: Input<Answer>,
 ) -> Reply<Response> {
     let Json(input) = input?;
-    let service = auth.service()?;
+    let service = &auth.0.passkeys;
     let outcome = auth
         .0
         .ledger
@@ -311,7 +298,6 @@ async fn finish(
         (status = 200, description = "Operation completed.", body = Challenge),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -319,7 +305,7 @@ async fn finish(
 )]
 async fn recover(Extract(auth): Extract<State>, input: Input<Recovery>) -> Reply<Json<Challenge>> {
     let Json(input) = input?;
-    let service = auth.service()?;
+    let service = &auth.0.passkeys;
     let code = SessionToken::from_hex(&input.code).ok_or(DENIED)?.digest();
     service.pending().admit(auth.now())?;
     if !service.pending().valid(&code, auth.now()) {
@@ -342,7 +328,6 @@ async fn recover(Extract(auth): Extract<State>, input: Input<Recovery>) -> Reply
         (status = 200, description = "Operation completed.", body = Challenge),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -354,7 +339,7 @@ async fn register(
     input: Input<Answer>,
 ) -> Reply<Json<Challenge>> {
     let Json(input) = input?;
-    let service = auth.service()?;
+    let service = &auth.0.passkeys;
     let next = auth
         .0
         .ledger
@@ -387,10 +372,7 @@ async fn keys(Extract(auth): Extract<State>) -> Reply<Json<Security>> {
                 .collect()
         })
         .await?;
-    Ok(Json(Security {
-        enabled: auth.0.passkeys.is_some(),
-        keys,
-    }))
+    Ok(Json(Security { keys }))
 }
 
 #[utoipa::path(
@@ -400,7 +382,6 @@ async fn keys(Extract(auth): Extract<State>) -> Reply<Json<Security>> {
         (status = 200, description = "Operation completed.", body = Challenge),
         (status = 413, description = "Request too large.", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "Expected a JSON body.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Passkeys are not configured.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many requests.", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Internal failure.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable.", body = Problem, content_type = "application/problem+json"),
@@ -412,7 +393,7 @@ async fn manage(
     input: Input<Manage>,
 ) -> Reply<Json<Challenge>> {
     let Json(input) = input?;
-    let service = auth.service()?;
+    let service = &auth.0.passkeys;
     service.pending().admit(auth.now())?;
     let challenge = auth
         .0

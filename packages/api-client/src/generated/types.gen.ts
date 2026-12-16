@@ -1268,18 +1268,6 @@ export type LastDrive = {
 
 export type LoginOptions = {
     pair: Pair | null;
-    password_enabled: boolean;
-    setup_available: boolean;
-};
-
-/**
- * The body of `POST /api/v1/session`.
- */
-export type LoginRequest = {
-    /**
-     * The password: 1 to 1024 bytes of UTF-8.
-     */
-    password: string;
 };
 
 export type Manage = {
@@ -1524,7 +1512,6 @@ export type RouteShape = {
 };
 
 export type Security = {
-    enabled: boolean;
     keys: Array<KeyInfo>;
 };
 
@@ -2549,10 +2536,6 @@ export type CreatePairErrors = {
      */
     403: Problem;
     /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
-    /**
      * Request too large.
      */
     413: Problem;
@@ -2605,10 +2588,6 @@ export type PollPairErrors = {
      * The request did not come from the application origin.
      */
     403: Problem;
-    /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
     /**
      * Request too large.
      */
@@ -2663,10 +2642,6 @@ export type FinishPasskeyErrors = {
      */
     403: Problem;
     /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
-    /**
      * Request too large.
      */
     413: Problem;
@@ -2719,10 +2694,6 @@ export type RecoverPasskeyErrors = {
      * The request did not come from the application origin.
      */
     403: Problem;
-    /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
     /**
      * Request too large.
      */
@@ -2777,10 +2748,6 @@ export type RegisterPasskeyErrors = {
      */
     403: Problem;
     /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
-    /**
      * Request too large.
      */
     413: Problem;
@@ -2833,10 +2800,6 @@ export type StartPasskeyErrors = {
      * The request did not come from the application origin.
      */
     403: Problem;
-    /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
     /**
      * Request too large.
      */
@@ -2969,10 +2932,6 @@ export type ManagePasskeyErrors = {
      */
     403: Problem;
     /**
-     * Passkeys are not configured.
-     */
-    404: Problem;
-    /**
      * Request too large.
      */
     413: Problem;
@@ -3090,63 +3049,6 @@ export type GetSessionResponses = {
 };
 
 export type GetSessionResponse = GetSessionResponses[keyof GetSessionResponses];
-
-export type LoginData = {
-    body: LoginRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/session';
-};
-
-export type LoginErrors = {
-    /**
-     * The body is not a valid login request, or the request carries more than one session cookie.
-     */
-    400: Problem;
-    /**
-     * The password is not correct, or the request carries an agent token, which this route does not accept.
-     */
-    401: Problem;
-    /**
-     * The request did not come from the application origin.
-     */
-    403: Problem;
-    /**
-     * Password sign-in is disabled.
-     */
-    404: Problem;
-    /**
-     * The request body is larger than the limit.
-     */
-    413: Problem;
-    /**
-     * The body is not JSON.
-     */
-    415: Problem;
-    /**
-     * Too many login attempts. Retry-After tells when to try again.
-     */
-    429: Problem;
-    /**
-     * An unexpected error occurred.
-     */
-    500: Problem;
-    /**
-     * The request took too long.
-     */
-    503: Problem;
-};
-
-export type LoginError = LoginErrors[keyof LoginErrors];
-
-export type LoginResponses = {
-    /**
-     * The password is correct. The response sets the session cookie.
-     */
-    200: Session;
-};
-
-export type LoginResponse = LoginResponses[keyof LoginResponses];
 
 export type GetSinceChargeData = {
     body?: never;

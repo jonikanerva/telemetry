@@ -13,7 +13,6 @@ use passki::{
 };
 use serde::Serialize;
 
-use super::State;
 use super::clock::Now;
 use super::ledger::{Book, Key, MAX_KEYS, Result};
 use super::origin::PublicOrigin;
@@ -320,10 +319,4 @@ fn check_name(name: &str) -> Result<()> {
         return Err(INVALID);
     }
     Ok(())
-}
-
-impl State {
-    fn service(&self) -> Result<&Service> {
-        self.0.passkeys.as_ref().ok_or(ProblemCode::NotFound)
-    }
 }

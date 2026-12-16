@@ -13,10 +13,6 @@ pub enum Command {
     /// Write the `OpenAPI` document to the path. Reads no environment, no
     /// database, and no SPA file.
     ExportOpenapi(PathBuf),
-    /// Read a password from standard input and write its Argon2id hash in
-    /// the PHC string form to standard output, for `WEB_PASSWORD_HASH`.
-    /// Reads no environment.
-    HashPassword,
     /// Arm one 15-minute operator recovery in this deployment.
     ResetPasskey,
     /// Make a new agent token and write it and its SHA-256 digest to
@@ -35,7 +31,7 @@ pub enum Command {
 /// The error text does not repeat the arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "expected one command: serve, export-openapi <path>, hash-password, reset-passkey, new-agent-token, or serve-test (feature test-server)"
+    "expected one command: serve, export-openapi <path>, reset-passkey, new-agent-token, or serve-test (feature test-server)"
 )]
 pub struct UsageError;
 
@@ -57,7 +53,6 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
     let mut args = args.into_iter();
     let command = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("serve") => Command::Serve,
-        Some("hash-password") => Command::HashPassword,
         Some("reset-passkey") => Command::ResetPasskey,
         Some("new-agent-token") => Command::NewAgentToken,
         #[cfg(feature = "test-server")]
@@ -106,11 +101,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_hash_password_without_arguments() {
-        assert_eq!(parse(args(&["hash-password"])), Ok(Command::HashPassword));
-        // The password never comes from the command line, where the
-        // process list shows it.
-        assert_eq!(parse(args(&["hash-password", "secret"])), Err(UsageError));
+    fn rejects_the_retired_password_command() {
+        assert_eq!(parse(args(&["hash-password"])), Err(UsageError));
     }
 
     #[test]

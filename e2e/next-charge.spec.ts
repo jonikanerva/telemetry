@@ -1,4 +1,4 @@
-import { TEST_PASSWORD, loginByApi, resetAuth } from './auth-support.js';
+import { enroll, openSession, resetAuth } from './auth-support.js';
 import { accessible, scenario } from './dashboard-support.js';
 import { expect, recordCspViolations, recordForeignRequests, test } from './support.js';
 
@@ -22,6 +22,7 @@ for (const [size, width, height] of [
       page,
       baseURL,
     }, info) => {
+      await enroll(page);
       const foreign = recordForeignRequests(page, baseURL ?? '');
       const requests: string[] = [];
       page.on('request', (r) => {
@@ -30,8 +31,7 @@ for (const [size, width, height] of [
       const reply = page.waitForResponse('**/api/v1/next-charge');
       await page.goto('/lataus');
       await expect(page).toHaveURL(/\/login\?redirect=%2Flataus$/);
-      await page.getByLabel('Salasana', { exact: true }).fill(TEST_PASSWORD);
-      await page.getByRole('button', { name: 'Kirjaudu sisään' }).press('Enter');
+      await page.getByRole('button', { name: 'Kirjaudu tällä laitteella' }).press('Enter');
       await expect(page).toHaveURL(/\/lataus$/);
       const response = await reply;
       expect(response.status()).toBe(200);
@@ -105,7 +105,7 @@ for (const [value, minutes] of [
   ['charge-midnight', 22],
 ] as const) {
   test(value + ' expires at its server boundary and cannot renew with a late reply', async ({ page, baseURL }) => {
-    await loginByApi(page, baseURL ?? '');
+    await openSession(page);
     if (minutes > 0) await page.clock.fastForward(minutes * 60000);
     await scenario(page, baseURL, value);
     await page.goto('/lataus');
@@ -135,7 +135,7 @@ test('a sleeping car keeps the valid price grade and a single refresh control un
   baseURL,
 }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await scenario(page, baseURL, 'charge-stale');
   await page.goto('/lataus');
   await expect(page.locator('#answer')).toContainText('1,18 €');
@@ -160,7 +160,7 @@ test('a reached target, missing inputs and an unavailable source cannot create a
   page,
   baseURL,
 }) => {
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await scenario(page, baseURL, 'charge-limit');
   await page.goto('/lataus');
   await expect(page.locator('#answer')).toContainText('Tavoite saavutettu');
@@ -176,8 +176,8 @@ test('a reached target, missing inputs and an unavailable source cannot create a
   await expect(page.getByRole('alert')).toContainText('Tietojen haku epäonnistui');
   await expect(page.locator('#answer')).toHaveCount(0);
 });
-test('a hypothetical selection survives in-app navigation only', async ({ page, baseURL }) => {
-  await loginByApi(page, baseURL ?? '');
+test('a hypothetical selection survives in-app navigation only', async ({ page }) => {
+  await openSession(page);
   await page.goto('/lataus');
   await page.getByRole('button', { name: '70 %', exact: true }).click();
   await page.getByRole('link', { name: 'Ajot', exact: true }).click();
@@ -192,7 +192,7 @@ test('own kilometres and normalized prices use the same measured consumption at 
   page,
   baseURL,
 }) => {
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await scenario(page, baseURL, 'ohjaamo');
   await page.clock.setFixedTime('2026-11-27T12:00:00Z');
   await page.setViewportSize({ width: 980, height: 505 });

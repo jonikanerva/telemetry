@@ -1,4 +1,4 @@
-import { TEST_PASSWORD, calendarScenario, resetAuth } from './auth-support.js';
+import { enroll, calendarScenario, resetAuth } from './auth-support.js';
 import { accessible, dashboard, scenario, sizes } from './dashboard-support.js';
 import { expect, recordForeignRequests, test } from './support.js';
 
@@ -15,13 +15,13 @@ for (const [path, title] of pages) {
   test('bookmarked ' + path + ' survives a new session and a hard reload', async ({ page, baseURL }) => {
     await resetAuth(page.request);
     await calendarScenario(page, baseURL ?? '');
+    await enroll(page);
     await page.goto(path);
     const login = new URL(page.url());
     await expect(page.getByRole('heading', { name: 'Kirjaudu sisään' })).toBeVisible();
     expect(new URL(page.url()).searchParams.get('redirect')).toBe(path);
     await expect(page.locator('.navigation')).toHaveCount(0);
-    await page.getByLabel('Salasana', { exact: true }).fill(TEST_PASSWORD);
-    await page.getByRole('button', { name: 'Kirjaudu sisään' }).click();
+    await page.getByRole('button', { name: 'Kirjaudu tällä laitteella' }).click();
     await expect(page).toHaveURL(new URL(path, login).href);
     for (const reload of [false, true]) {
       if (reload) await page.reload();

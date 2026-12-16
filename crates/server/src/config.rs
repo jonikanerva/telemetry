@@ -407,14 +407,13 @@ mod tests {
 
     /// The variables of the API slices that these tests do not check
     /// (`crate::auth` tests its own; `DATABASE_URL` of the battery API). A pair of the test replaces a
-    /// default. The hash is made in the test from a test-only password.
+    /// default.
     fn slice_defaults() -> HashMap<String, OsString> {
-        static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let hash = HASH.get_or_init(|| {
-            crate::auth::password::testing::hash("config test-only password", 19_456, 2, 1)
-        });
         HashMap::from([
-            ("WEB_PASSWORD_HASH".to_owned(), OsString::from(hash)),
+            (
+                "WEB_AUTH_DATABASE_URL".to_owned(),
+                OsString::from("postgresql://auth@db.invalid/neondb"),
+            ),
             (
                 "WEB_PUBLIC_ORIGIN".to_owned(),
                 OsString::from("https://telemetry.test"),

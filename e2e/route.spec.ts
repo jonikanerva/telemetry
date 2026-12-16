@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { loginByApi, resetAuth } from './auth-support.js';
+import { openSession, resetAuth } from './auth-support.js';
 import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, test } from './support.js';
 import type { Page, Request } from '@playwright/test';
 
@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, request, baseURL }) => {
   await page.context().route('https://tiles.openfreemap.org/**', async (route) => {
     await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: background });
   });
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await page.context().addCookies([{ name: 'telemetry_test_scenario', value: 'inspection', url: baseURL ?? '' }]);
   await recordCspViolations(page);
 });

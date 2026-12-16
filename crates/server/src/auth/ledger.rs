@@ -123,6 +123,16 @@ impl Ledger {
         }
     }
 
+    #[cfg(test)]
+    pub fn fixture(limits: SessionLimits, key: Key) -> Self {
+        let mut book = Book::empty(limits);
+        book.keys.push(key);
+        Self {
+            db: None,
+            current: Mutex::new(Some(book)),
+        }
+    }
+
     async fn lock(&self, clock: &dyn Clock) -> Result<MutexGuard<'_, Option<Book>>> {
         let mut current = timeout(READ_DEADLINE, self.current.lock())
             .await

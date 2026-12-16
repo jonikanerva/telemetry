@@ -54,7 +54,6 @@ import {
   getSnapshot as generatedGetSnapshot,
   getSinceCharge as generatedGetSinceCharge,
   getTad as generatedGetTad,
-  login as generatedLogin,
   logout as generatedLogout,
 } from './generated/sdk.gen.js';
 import type {
@@ -347,8 +346,6 @@ export type ApiClient = {
   readonly getSnapshot: (options?: RequestOptions) => Promise<ApiResult<VehicleSnapshot>>;
   /** GET /api/v1/session: the session of the request. */
   readonly getSession: (options?: RequestOptions) => Promise<ApiResult<Session>>;
-  /** POST /api/v1/session: a login. The session cookie is HttpOnly; the page never sees it. */
-  readonly login: (password: string, options?: RequestOptions) => Promise<ApiResult<Session>>;
   /** DELETE /api/v1/session: a logout. Success means status 204. */
   readonly logout: (options?: RequestOptions) => Promise<ApiResult<undefined>>;
   /** Signed changes since the latest charging session at the selected Helsinki day end. */
@@ -558,8 +555,6 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       read(request.signal, snapshotBody, async (signal) => generatedGetSnapshot({ client, signal })),
     getSession: async (request = {}) =>
       run(request.signal, sessionBody, async (signal) => generatedGetSession({ client, signal })),
-    login: async (password, request = {}) =>
-      run(request.signal, sessionBody, async (signal) => generatedLogin({ client, signal, body: { password } })),
     logout: async (request = {}) =>
       run(request.signal, noContent, async (signal) => generatedLogout({ client, signal })),
     getBatteryHistory: async (range, request = {}) =>
@@ -700,7 +695,7 @@ function isRetryableProblem(code: ProblemCode): boolean {
 
 /**
  * Whether the failure means that the request has no valid session: only
- * the problem code `unauthenticated`. A wrong password at login
+ * the problem code `unauthenticated`. A rejected passkey
  * (`invalid_credentials`) is not a session loss.
  */
 export function isUnauthenticated(error: ApiError): boolean {

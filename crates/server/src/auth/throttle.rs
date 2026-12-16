@@ -1,26 +1,6 @@
-//! The global login throttle (ADR 0003, ADR 0012).
-//!
-//! Two limits apply to every login attempt of every client together. The
-//! limit is not for each IP address: behind the Railway proxy an address
-//! is not a reliable identity.
-//!
-//! 1. One verification slot: at most one password verification runs at a
-//!    time. The slot is a `Semaphore(1)`. The handler takes it with
-//!    `try_acquire`, so a second attempt waits for nothing and gets 429.
-//!    The verification task owns the permit until Argon2 ends, also when
-//!    the client leaves, so the memory bound holds for work that nobody
-//!    waits for.
-//! 2. A token bucket: [`ThrottleLimits::capacity`] attempts, and one more
-//!    after each [`ThrottleLimits::refill`]. An empty bucket gives 429
-//!    with the time to the next token.
-//!
-//! An attempt with a malformed request costs no token: the handler checks
-//! the request before it asks the throttle.
-
-use std::sync::{Arc, Mutex, PoisonError};
+//! Process-wide token buckets for passkey requests and QR pairings.
 use std::time::Duration;
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 use crate::problem::RetryAfter;
@@ -32,20 +12,6 @@ pub struct ThrottleLimits {
     pub capacity: u32,
     /// The time for one new token. At least one second.
     pub refill: Duration,
-}
-
-impl ThrottleLimits {
-    /// 5 attempts at once, then one attempt each 12 seconds: at most 300
-    /// attempts an hour.
-    pub const DEFAULT: Self = Self {
-        capacity: 5,
-        refill: Duration::from_secs(12),
-    };
-
-    /// The `Retry-After` in seconds of a busy verification slot. A
-    /// verification takes well below one second at the accepted
-    /// parameters.
-    pub const BUSY_RETRY_SECONDS: u32 = 1;
 }
 
 /// The bucket arithmetic, apart from the clock and the lock, so the tests
@@ -122,86 +88,6 @@ fn retry_after(wait: Duration) -> u32 {
         .clamp(1, RetryAfter::MAX_SECONDS)
 }
 
-/// Why the throttle refused an attempt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
-    /// Another verification runs now.
-    Busy,
-    /// The bucket is empty. The value is the wait in seconds.
-    Rate(u32),
-}
-
-impl Refusal {
-    /// The `Retry-After` of the refusal.
-    #[must_use]
-    pub const fn retry_after(self) -> Option<RetryAfter> {
-        match self {
-            Self::Busy => RetryAfter::from_seconds(ThrottleLimits::BUSY_RETRY_SECONDS),
-            Self::Rate(seconds) => RetryAfter::from_seconds(seconds),
-        }
-    }
-
-    /// A static word for the log.
-    #[must_use]
-    pub const fn reason(self) -> &'static str {
-        match self {
-            Self::Busy => "busy",
-            Self::Rate(_) => "rate",
-        }
-    }
-}
-
-/// The permit of the one verification slot. Move it into the blocking
-/// task of the verification and drop it when the verification ends.
-#[derive(Debug)]
-pub struct VerificationPermit(
-    #[expect(dead_code, reason = "the permit is held for its drop")] OwnedSemaphorePermit,
-);
-
-/// The login throttle of the process.
-#[derive(Debug)]
-pub struct LoginThrottle {
-    limits: ThrottleLimits,
-    bucket: Mutex<Bucket>,
-    slot: Arc<Semaphore>,
-}
-
-impl LoginThrottle {
-    /// A throttle with a full bucket and a free slot.
-    #[must_use]
-    pub fn new(limits: ThrottleLimits, now: Instant) -> Self {
-        Self {
-            limits,
-            bucket: Mutex::new(Bucket::new(limits, now)),
-            slot: Arc::new(Semaphore::new(1)),
-        }
-    }
-
-    /// Admits one verification at `now`: takes the slot, then a token. A
-    /// busy slot costs no token.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Refusal`] when the slot is busy or the bucket is empty.
-    pub fn admit(&self, now: Instant) -> Result<VerificationPermit, Refusal> {
-        let permit = Arc::clone(&self.slot)
-            .try_acquire_owned()
-            .map_err(|_| Refusal::Busy)?;
-        self.bucket
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take(now)
-            .map_err(Refusal::Rate)?;
-        Ok(VerificationPermit(permit))
-    }
-
-    /// Fills the bucket. Only the test server uses it, between two browser
-    /// tests; a running verification keeps its slot.
-    pub fn reset(&self, now: Instant) {
-        *self.bucket.lock().unwrap_or_else(PoisonError::into_inner) = Bucket::new(self.limits, now);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -213,7 +99,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn five_attempts_pass_then_one_each_twelve_seconds() {
         let start = Instant::now();
-        let mut bucket = Bucket::new(ThrottleLimits::DEFAULT, start);
+        let mut bucket = Bucket::new(
+            ThrottleLimits {
+                capacity: 5,
+                refill: REFILL,
+            },
+            start,
+        );
         for _ in 0..5 {
             assert_eq!(bucket.take(start), Ok(()));
         }
@@ -228,7 +120,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_long_pause_fills_the_bucket_only_to_its_capacity() {
         let start = Instant::now();
-        let mut bucket = Bucket::new(ThrottleLimits::DEFAULT, start);
+        let mut bucket = Bucket::new(
+            ThrottleLimits {
+                capacity: 5,
+                refill: REFILL,
+            },
+            start,
+        );
         for _ in 0..5 {
             bucket.take(start).unwrap();
         }
@@ -237,37 +135,6 @@ mod tests {
             assert_eq!(bucket.take(much_later), Ok(()));
         }
         assert!(bucket.take(much_later).is_err());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_busy_slot_refuses_without_a_token() {
-        let throttle = LoginThrottle::new(
-            ThrottleLimits {
-                capacity: 1,
-                refill: REFILL,
-            },
-            Instant::now(),
-        );
-        let permit = throttle.admit(Instant::now()).unwrap();
-        assert_eq!(throttle.admit(Instant::now()).unwrap_err(), Refusal::Busy);
-        drop(permit);
-        // The busy refusal took no token, so after one refill period the
-        // next attempt passes.
-        let after = Instant::now() + REFILL;
-        assert!(throttle.admit(after).is_ok());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_empty_bucket_refuses_with_the_rate_reason() {
-        let throttle = LoginThrottle::new(ThrottleLimits::DEFAULT, Instant::now());
-        for _ in 0..5 {
-            drop(throttle.admit(Instant::now()).unwrap());
-        }
-        let refusal = throttle.admit(Instant::now()).unwrap_err();
-        assert_eq!(refusal.reason(), "rate");
-        assert_eq!(refusal.retry_after().map(RetryAfter::seconds), Some(12));
-        throttle.reset(Instant::now());
-        assert!(throttle.admit(Instant::now()).is_ok());
     }
 
     #[test]

@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(guard_statuses("/health", "get"), Vec::<&str>::new());
         assert_eq!(guard_statuses("/api/v1/session", "get"), ["400", "401"]);
         assert_eq!(
-            guard_statuses("/api/v1/session", "post"),
+            guard_statuses("/api/v1/passkey/start", "post"),
             ["400", "401", "403"]
         );
         assert_eq!(
@@ -155,7 +155,7 @@ mod tests {
                 }
             }
         }
-        // GET, POST, and DELETE /api/v1/session today: 400 and 401 each,
+        // GET and DELETE /api/v1/session and POST /api/v1/passkey/start each declare 400 and 401,
         // 403 for POST and DELETE.
         assert!(checked >= 8, "{checked}");
     }

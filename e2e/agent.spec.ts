@@ -4,7 +4,7 @@
 // (playwright.config.ts). The scenario cookie selects the data of the
 // fake source; the guard does not read it.
 
-import { AGENT_TOKEN, TEST_PASSWORD, resetAuth } from './auth-support.js';
+import { AGENT_TOKEN, resetAuth } from './auth-support.js';
 import { expect, test } from './support.js';
 
 const SCENARIO = 'telemetry_test_scenario=s3-data';
@@ -41,8 +41,8 @@ test('a wrong agent token gets the 401 problem', async ({ request }) => {
 });
 
 test('the agent token cannot log in or read the session', async ({ request, baseURL }) => {
-  const login = await request.post('/api/v1/session', {
-    data: { password: TEST_PASSWORD },
+  const login = await request.post('/api/v1/passkey/start', {
+    data: {},
     headers: { authorization: `Bearer ${AGENT_TOKEN}`, origin: new URL(baseURL ?? '').origin },
   });
   expect(login.status()).toBe(401);

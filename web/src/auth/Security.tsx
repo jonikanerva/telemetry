@@ -238,8 +238,6 @@ export function Security() {
           <p role="status">Haetaan avaimia…</p>
         ) : keys.isError ? (
           <p role="alert">Avaimia ei voitu hakea.</p>
-        ) : !keys.data.enabled ? (
-          <p>Pääsyavaimia ei ole vielä otettu käyttöön.</p>
         ) : keys.data.keys.length === 0 ? (
           <p>
             <a href="/palautus">Ota ensimmäinen pääsyavain käyttöön</a>

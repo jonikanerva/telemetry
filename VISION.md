@@ -147,11 +147,10 @@ Tesla overage.
 | Tesla OAuth access token         | Sends the telemetry config to Tesla   | Owner's computer only, `.env`         | About 8 hours                                 |
 | Database credentials of `telemetry_ingest` and `telemetry_migrator` | Let the ingest service write records and apply migrations | Railway service variables | Kept while the product is in use; rotate after a suspected leak |
 | Operational records (`raw.ingest_event`): starts, stops, gate changes, child exits, drops, shortfalls | Make gaps and restarts visible | Neon Postgres | No expiry |
-| Owner passkeys | Let the owner use a passkey on this device or approve a QR request on a phone | Private keys in the owner's password managers. Public credentials and labels in Neon | Until removal or owner recovery |
+| Owner passkeys | Let the owner use a passkey on this device or approve a QR request on a phone | Private key in 1Password. Public credentials and labels in Neon | Until removal or owner recovery |
 | Login sessions | Keep the owner signed in across web releases | Secure browser cookie. Session digests, deadlines, and a cookie authentication key in Neon | Up to 90 days, 30 days idle, or earlier revocation |
 | Login and recovery requests | Bind a new login to the requesting browser and allow operator recovery | Volatile web process memory, short-lived QR claim cookie, and operator code digest | Two minutes for login, 15 minutes for recovery. A restart clears pending requests |
 | Authentication database credential | Limit access to the private login store | Web service variables | Until rotation |
-| Temporary web password hash | Preserve access during device verification | Web service variable, managed by the owner | Remove after both passkeys, recovery, and the car have been verified |
 | Time range of a charge at home | Read the electricity price for the charging cost | The owner's `spot-price` service; the request holds no location and no VIN | Not checked yet (the owner's service) |
 | Agent token | Lets the owner's agent read the vehicle snapshot, battery, and consumption answers | The token: the owner's agent (Tesler, a Grok agent of xAI). The SHA-256 hash: Railway service variables of the web service; the owner creates both on the owner's computer | Until the owner replaces the token |
 | Vehicle snapshot, battery, and consumption answers to the owner's agent | The agent follows the software version, the update state, and the state of the car | The owner's agent at xAI; the answers hold no coordinates and no VIN, but they hold the drive times and the charge times | Not controlled by the product (xAI) |
@@ -180,7 +179,7 @@ Tesla overage.
   The owner can manage keys and sign out everywhere. A server operator
   can issue a short-lived recovery code for the first key or after loss
   of all keys. No public registration, email recovery, or vehicle action.
-  Keep password access only through the owner's real-device trial.
+  One passkey in 1Password is sufficient. There is no password login.
 - Agent access (ADR 0020): the owner's agent reads three read-only API
   routes (the vehicle snapshot, battery, and consumption) with a token.
   The token cannot log in, change data, or open another route. The

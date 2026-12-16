@@ -4,6 +4,7 @@
 #   scripts/test-postgres.sh setup           # local: check the tool, pull the image
 #   scripts/test-postgres.sh local -- CMD... # local: a new server for CMD
 #   scripts/test-postgres.sh ci              # CI: a server on the runner
+#   scripts/test-postgres.sh web NAME TLS PORT # Docker fixture for image-check-web
 #
 # Both back ends use the same server set-up:
 #
@@ -124,6 +125,31 @@ EOF
 }
 
 # --- CI ------------------------------------------------------------------
+
+# Only port 8080 of the web container is published. PostgreSQL listens
+# on localhost inside the shared network namespace. The image check
+# owns both containers and removes them together.
+cmd_web() {
+  name=$1
+  dir=$2
+  port=$3
+  password=${WEB_TEST_DB_PASSWORD:?missing image fixture password}
+  pinned_image
+  mkdir -m 0700 "$dir"
+  make_tls "$dir"
+  chmod 0644 "$dir/ca.crt"
+  superuser_password=$(openssl rand -hex 24)
+  POSTGRES_PASSWORD=$superuser_password docker run --rm --detach --name "$name" \
+    --publish "127.0.0.1:$port:8080" --env POSTGRES_PASSWORD \
+    --volume "$dir:/certs:ro" \
+    --entrypoint sh "$image" -c "$(server_command localhost)" > /dev/null
+  wait_inside docker "$name"
+  create_owner docker "$name"
+  {
+    echo 'CREATE SCHEMA telemetry_auth; SET search_path = telemetry_auth;'
+    cat "$root"/db/auth-migrations/*.sql
+  } | docker exec --interactive "$name" psql -v ON_ERROR_STOP=1 -U neondb_owner -d neondb -q
+}
 
 cmd_ci() {
   : "${RUNNER_TEMP:?Run this mode on a GitHub Actions runner}"
@@ -364,5 +390,6 @@ case $mode in
   setup) cmd_setup ;;
   local) cmd_local "$@" ;;
   ci) cmd_ci ;;
-  *) die "usage: scripts/test-postgres.sh setup | local -- CMD... | ci" ;;
+  web) cmd_web "$@" ;;
+  *) die "usage: scripts/test-postgres.sh setup | local -- CMD... | ci | web NAME TLS PORT" ;;
 esac

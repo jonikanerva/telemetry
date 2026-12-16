@@ -6,11 +6,9 @@
 #
 # The container gets the variables of a Railway start: PORT, a commit SHA
 # in RAILWAY_GIT_COMMIT_SHA, WEB_PUBLIC_ORIGIN, a DATABASE_URL with a dummy
-# password, and a WEB_PASSWORD_HASH that the `hash-password` command of
-# the image makes from a test-only password (the server checks the hash
-# at its start, ADR 0012). The log must show neither the dummy password
-# nor the hash. No database answers. The checks:
-#
+# password, and an isolated TLS PostgreSQL login store. The vehicle
+# database stays unreachable. The log must show neither test password.
+# The checks:
 #  1. The server is PID 1 and runs as user and group 10001 (real,
 #     effective, saved, and file system), with no permitted and no
 #     effective capabilities. The script prints the supplementary groups,
@@ -22,7 +20,7 @@
 #     docs/security/image-advisories.md, "Web image").
 #  2. /health answers 200 with the JSON status ok, the version of
 #     RAILWAY_GIT_COMMIT_SHA, and Cache-Control no-store, without a
-#     database.
+#     vehicle database.
 #  3. Each security header of the server has its value on /, on /health,
 #     on an unknown /api/ path, and on an asset.
 #  4. An unknown /api/v1/ path answers 404 with application/problem+json,
@@ -232,7 +230,8 @@ case "${1:-}" in
 esac
 
 name=web-image-check
-all_names="web-image-check web-image-check-init"
+auth_db="web-image-check-postgres-$$"
+all_names="web-image-check web-image-check-init $auth_db"
 tag=telemetry-web:check
 host_port=18081
 container_port=8080
@@ -240,9 +239,7 @@ base="http://127.0.0.1:$host_port"
 # A fixed commit SHA of 40 lowercase hex digits; only the format matters.
 sha=0123456789abcdef0123456789abcdef01234567
 database_password=image-check-web-password
-# A test-only password, never a real one. The hash comes after the build.
-test_password='image-check-web test-only password'
-password_hash=
+auth_password=$(openssl rand -hex 24)
 budget_bytes=100000000
 work="$(mktemp -d)"
 
@@ -279,11 +276,12 @@ in_container() {
 
 start_container() {
   docker run -d --name "$name" "$@" \
-    -p "127.0.0.1:$host_port:$container_port" \
+    --network "container:$auth_db" \
+    --volume "$work/tls/ca.crt:/tmp/auth-ca.crt:ro" \
     -e PORT="$container_port" \
     -e RAILWAY_GIT_COMMIT_SHA="$sha" \
     -e DATABASE_URL="postgresql://telemetry_web:$database_password@127.0.0.1:1/neondb" \
-    -e WEB_PASSWORD_HASH="$password_hash" \
+    -e WEB_AUTH_DATABASE_URL \
     -e WEB_PUBLIC_ORIGIN=https://tesla.calmdonut.com \
     "$tag" >/dev/null
 }
@@ -342,7 +340,7 @@ check_sigterm() {
 
 check_log() {
   docker logs "$name" > "$work/log" 2>&1
-  if grep -q -F -e "$database_password" -e "$password_hash" "$work/log"; then
+  if grep -q -F -e "$database_password" -e "$auth_password" "$work/log"; then
     fail "the log holds a dummy secret"
   fi
   lines="$(grep -c . "$work/log" || true)"
@@ -354,14 +352,8 @@ check_log() {
 
 echo "image-check-web: build"
 docker build --pull -f webapp/Dockerfile -t "$tag" .
-# The hash of the test-only password, made by the server binary of the
-# image (README, "Web password").
-password_hash="$(printf '%s' "$test_password" |
-  docker run --rm -i --entrypoint /usr/local/bin/telemetry-web-server "$tag" hash-password)"
-case "$password_hash" in
-  '$argon2id$v=19$m=65536,t=3,p=1$'*) ;;
-  *) fail "hash-password of the image gave no Argon2id hash" ;;
-esac
+WEB_TEST_DB_PASSWORD=$auth_password scripts/test-postgres.sh web "$auth_db" "$work/tls" "$host_port"
+export WEB_AUTH_DATABASE_URL="postgresql://neondb_owner:$auth_password@localhost:5432/neondb?sslrootcert=/tmp/auth-ca.crt"
 
 echo "image-check-web: start"
 started_at="$(date +%s)"
@@ -438,6 +430,16 @@ echo "image-check-web: 4. the session API without a cookie"
 expect_header Content-Type application/problem+json /api/v1/session
 jq -e '.code == "unauthenticated" and .status == 401' "$work/body" > /dev/null ||
   fail "/api/v1/session body: $(head -c 200 "$work/body")"
+
+[ "$(request /api/v1/session -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 405 ] ||
+  fail "the retired password method did not return 405"
+[ "$(request /api/v1/pair -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 200 ] ||
+  fail "the server cannot read the empty login store"
+jq -e '. == {"pair":null}' "$work/body" >/dev/null || fail "expected recovery only before enrollment"
+case "$(request /test-only/auth/recovery -X POST)" in
+  404|405) ;;
+  *) fail "unexpected response from test recovery path" ;;
+esac
 
 echo "image-check-web: 5. missing asset"
 [ "$(request /assets/nope.js)" = 404 ] || fail "/assets/nope.js does not answer 404"

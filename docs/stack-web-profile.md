@@ -222,7 +222,7 @@ trial passes, report that capability as unvalidated.
 **Project note (ADR 0024).** There is one owner with passkeys and no
 account service. See ADR 0024 for direct login, browser pairing, recovery,
 and session persistence. ADR 0012 still describes the guard and cookie
-rules. Keep the temporary password path only for the owner trial.
+rules. One passkey in 1Password is sufficient for sign-in.
 The threat model, independent review, and end-to-end evidence requirements
 apply. ADR 0020 limits the read-only agent token to three GET routes.
 

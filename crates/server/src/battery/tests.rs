@@ -270,8 +270,6 @@ async fn send_with(
     use crate::auth::clock::ShiftableClock;
     use crate::auth::origin::PublicOrigin;
     use crate::auth::store::SessionLimits;
-    use crate::auth::tests::{FakeVerifier, PASSWORD};
-    use crate::auth::throttle::ThrottleLimits;
 
     let source = Arc::new(Fixed {
         answer,
@@ -284,9 +282,7 @@ async fn send_with(
     let auth = crate::auth::State::from_parts(crate::auth::Parts {
         origin: PublicOrigin::parse(ORIGIN).unwrap(),
         clock: Arc::clone(&clock) as Arc<dyn crate::auth::clock::Clock>,
-        verifier: Arc::new(FakeVerifier::default()),
         sessions: SessionLimits::OWNER,
-        throttle: ThrottleLimits::DEFAULT,
         agent: None,
     });
     let (_, consumption, snapshot, calendar) = super::unit_test_state();
@@ -302,26 +298,7 @@ async fn send_with(
 
     let mut cookie = None;
     if session != SessionCase::Missing {
-        let login = Request::builder()
-            .method("POST")
-            .uri("/api/v1/session")
-            .header("origin", ORIGIN)
-            .header(CONTENT_TYPE, "application/json")
-            .body(Body::from(json!({ "password": PASSWORD }).to_string()))
-            .unwrap();
-        let response = router.clone().oneshot(login).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let pair = response
-            .headers()
-            .get(axum::http::header::SET_COOKIE)
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_owned();
-        cookie = Some(pair);
+        cookie = Some(crate::auth::tests::passkey::login_cookie(&router, "").await);
     }
     if session == SessionCase::Expired {
         clock.advance(std::time::Duration::from_hours(31 * 24));

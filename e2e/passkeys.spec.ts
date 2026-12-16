@@ -1,49 +1,17 @@
 // Use real browser-generated signatures and the production ceremony
 // handlers. Only the operator's private Unix socket has a test substitute.
-import type { CDPSession, Page } from '@playwright/test';
-import { advanceClock, calendarScenario, resetAuth } from './auth-support.js';
+import type { Page } from '@playwright/test';
+import {
+  advanceClock,
+  authenticator,
+  calendarScenario,
+  device,
+  operator,
+  recovery,
+  resetAuth,
+} from './auth-support.js';
 import { accessible } from './dashboard-support.js';
 import { expect, recordCspViolations, recordForeignRequests, test } from './support.js';
-
-async function authenticator(cdp: CDPSession) {
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return authenticatorId;
-}
-
-async function device(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  return { cdp, id: await authenticator(cdp) };
-}
-
-async function operator(page: Page) {
-  const issued = await page.request.post('/test-only/auth/recovery');
-  expect(issued.status()).toBe(200);
-  const code: unknown = await issued.json();
-  if (typeof code !== 'string') throw new Error('Missing test code');
-  return code;
-}
-
-async function recovery(page: Page, name: string) {
-  const code = await operator(page);
-  await page.goto('/palautus');
-  await page.getByLabel('Avaimen nimi').fill(name);
-  await page.getByLabel('Palautuskoodi').fill(code);
-  await page.getByRole('button', { name: 'Jatka' }).click();
-  await page.getByRole('button', { name: 'Luo pääsyavain' }).click();
-  await page.getByRole('button', { name: 'Vahvista uusi pääsyavain' }).click();
-  await expect(page.getByRole('button', { name: 'Kirjaudu tällä laitteella' })).toBeVisible();
-  return code;
-}
 
 async function signIn(page: Page) {
   await page.getByRole('button', { name: 'Kirjaudu tällä laitteella' }).click();

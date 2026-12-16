@@ -1,21 +1,16 @@
-// The login journeys of ADR 0003 and ADR 0012, in each browser engine,
-// against the real server router, middleware, session store, throttle,
-// and Argon2id verification (the test server).
-//
-// Each test starts from a known server state (resetAuth). The expected
-// texts come from the Finnish user interface (web/src/i18n/fi.ts); the
-// expected server behaviour comes from ADR 0012.
+// Exercise the real session guard with Chromium's virtual authenticator.
+// Each test starts with an empty isolated login store.
 
 import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 
 import {
   SESSION_COOKIE,
-  TEST_PASSWORD,
+  enroll,
   advanceClock,
   authStats,
   calendarScenario,
-  loginByApi,
+  openSession,
   resetAuth,
 } from './auth-support.js';
 import { WCAG_AA_TAGS, cspViolations, expect, recordCspViolations, recordForeignRequests, test } from './support.js';
@@ -35,13 +30,8 @@ async function expectNoAxeViolations(page: Page): Promise<void> {
   }
 }
 
-function passwordField(page: Page) {
-  return page.getByLabel('Salasana', { exact: true });
-}
-
-async function submitPassword(page: Page, password: string): Promise<void> {
-  await passwordField(page).fill(password);
-  await page.getByRole('button', { name: 'Kirjaudu sisään' }).click();
+function signInButton(page: Page) {
+  return page.getByRole('button', { name: 'Kirjaudu tällä laitteella' });
 }
 
 async function sessionCookie(context: BrowserContext) {
@@ -73,6 +63,7 @@ test('login, protected page, logout, and the back button shows no data', async (
   await recordCspViolations(page);
   const foreign = recordForeignRequests(page, baseURL ?? '');
 
+  await enroll(page);
   // A protected page without a session leads to the login page.
   await page.goto('/');
   await expect(page).toHaveURL(/\/login\?redirect=%2F$/);
@@ -80,7 +71,7 @@ test('login, protected page, logout, and the back button shows no data', async (
   // The protected data never appeared.
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toHaveCount(0);
 
-  await submitPassword(page, TEST_PASSWORD);
+  await signInButton(page).click();
   await expect(page).toHaveURL(/\/auto$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 
@@ -115,7 +106,7 @@ test('login, protected page, logout, and the back button shows no data', async (
 });
 
 test('a stolen copy of the cookie stops working after logout', async ({ page, context, baseURL, playwright }) => {
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   const cookie = await sessionCookie(context);
   expect(cookie).toBeDefined();
   const copy = `${SESSION_COOKIE}=${cookie?.value ?? ''}`;
@@ -136,12 +127,9 @@ test('a stolen copy of the cookie stops working after logout', async ({ page, co
   await thief.dispose();
 });
 
-test('a logout that does not reach the server says so, hides the data, and can be retried', async ({
-  page,
-  baseURL,
-}) => {
+test('a logout that does not reach the server says so, hides the data, and can be retried', async ({ page }) => {
   await recordCspViolations(page);
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 
@@ -182,7 +170,7 @@ test('a logout that does not reach the server says so, hides the data, and can b
 });
 
 test('Back after a logout in another tab and a full page load shows no data', async ({ page, context, baseURL }) => {
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
   // A full page load of another document, so Back is a cross-document
@@ -209,17 +197,14 @@ test('Back after a logout in another tab and a full page load shows no data', as
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toHaveCount(0);
 });
 
-test('/logout opened directly claims no failure and goes to the page of the session state', async ({
-  page,
-  baseURL,
-}) => {
+test('/logout opened directly claims no failure and goes to the page of the session state', async ({ page }) => {
   // Without a session: the login page.
   await page.goto('/logout');
   await expect(page.getByRole('heading', { level: 1, name: 'Kirjaudu sisään' })).toBeVisible();
   await expect(page.getByText('Uloskirjautuminen ei onnistunut')).toHaveCount(0);
 
   // With a session: the application, and the session stays.
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
   await page.goto('/logout');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
   await expect(page).toHaveURL(/\/auto$/);
@@ -227,49 +212,39 @@ test('/logout opened directly claims no failure and goes to the page of the sess
   expect(await serverSessionStatus(page.request)).toBe(200);
 });
 
-test('a wrong password shows an announced error and clears the field', async ({ page }) => {
+test('the first key needs operator recovery and the password endpoint is retired', async ({ page, baseURL }) => {
   await page.goto('/login');
-  await submitPassword(page, 'wrong password, test only');
-  const alert = page.getByRole('alert');
-  await expect(alert).toHaveText('Salasana on väärä.');
-  await expect(passwordField(page)).toHaveValue('');
-  await expect(passwordField(page)).toHaveAttribute('aria-invalid', 'true');
-  await expect(passwordField(page)).toBeFocused();
-  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole('link', { name: 'Ota pääsyavain käyttöön' })).toBeVisible();
+  await expect(signInButton(page)).toHaveCount(0);
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  const old = await page.request.post('/api/v1/session', {
+    headers: { origin: new URL(baseURL ?? '').origin },
+    data: { password: 'retired' },
+  });
+  expect(old.status()).toBe(405);
+  expect(old.headers()['set-cookie']).toBeUndefined();
+  expect(await serverSessionStatus(page.request)).toBe(401);
   await expectNoAxeViolations(page);
 });
 
-test('the sixth attempt is throttled with the wait time and keeps the input', async ({ page }) => {
-  await page.goto('/login');
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    await submitPassword(page, `wrong password ${String(attempt)}`);
-    await expect(page.getByRole('alert')).toHaveText('Salasana on väärä.');
-  }
-  // Also the correct password waits: the limit is global (ADR 0003).
-  await submitPassword(page, TEST_PASSWORD);
-  const alert = page.getByRole('alert');
-  await expect(alert).toContainText('Liian monta kirjautumisyritystä.');
-  await expect(alert).toContainText(/Yritä uudelleen 1?\d sekunnin kuluttua\./);
-  await expect(passwordField(page)).toHaveValue(TEST_PASSWORD);
-  await expect(page).toHaveURL(/\/login/);
-  await expectNoAxeViolations(page);
-});
-
-test('the server unavailable state keeps the input', async ({ page }) => {
-  await page.goto('/login');
-  await page.route('**/api/v1/session', (route) =>
-    route.request().method() === 'POST'
-      ? route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' })
-      : route.fallback(),
+test('a failed passkey start reports the error and lets the owner try again', async ({ page }) => {
+  await enroll(page);
+  await page.route('**/api/v1/passkey/start', (route) =>
+    route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }),
   );
-  await submitPassword(page, TEST_PASSWORD);
-  await expect(page.getByRole('alert')).toContainText('Kirjautuminen ei onnistunut.');
-  await expect(passwordField(page)).toHaveValue(TEST_PASSWORD);
+  await signInButton(page).click();
+  await expect(page.getByRole('alert')).toContainText('Palveluun ei saatu yhteyttä');
+  await expect(signInButton(page)).toBeEnabled();
   await expectNoAxeViolations(page);
+  await page.unroute('**/api/v1/passkey/start');
+  await signInButton(page).click();
+  await expect(page).toHaveURL(/\/auto$/u);
 });
 
-test('an expired session leads to the login page and back to the page', async ({ page, context, baseURL }) => {
-  await loginByApi(page, baseURL ?? '');
+test('an expired session leads to the login page and back to the page', async ({ page, context }) => {
+  await enroll(page);
+  await signInButton(page).click();
+  await expect(page).toHaveURL(/\/auto$/u);
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 
@@ -284,7 +259,7 @@ test('an expired session leads to the login page and back to the page', async ({
   expect(dead).toBeDefined();
   expect(await serverSessionStatus(page.request)).toBe(401);
 
-  await submitPassword(page, TEST_PASSWORD);
+  await signInButton(page).click();
   await expect(page).toHaveURL(/\/auto$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
   // The login replaced the dead cookie with a new one.
@@ -293,8 +268,9 @@ test('an expired session leads to the login page and back to the page', async ({
 });
 
 test('a login with a hostile redirect stays on this origin', async ({ page, baseURL }) => {
+  await enroll(page);
   await page.goto('/login?redirect=%2F%2Fevil.example%2Fpath');
-  await submitPassword(page, TEST_PASSWORD);
+  await signInButton(page).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
   expect(new URL(page.url()).origin).toBe(new URL(baseURL ?? '').origin);
 });
@@ -302,9 +278,9 @@ test('a login with a hostile redirect stays on this origin', async ({ page, base
 test.describe('requests from another origin', () => {
   const attacker = 'https://attacker.test';
 
-  test('a cross-site request starts no password check and keeps the session', async ({ page, context, baseURL }) => {
+  test('a cross-site passkey request keeps the session', async ({ page, context, baseURL }) => {
     // The victim has a session.
-    await loginByApi(page, baseURL ?? '');
+    await openSession(page);
     const victim = await sessionCookie(context);
     expect(victim).toBeDefined();
     const before = await authStats(page.request);
@@ -312,7 +288,7 @@ test.describe('requests from another origin', () => {
     // A page of another site sends the only state-changing request that a
     // browser allows without a CORS preflight: a "simple" POST with a text
     // body. The browser adds `Origin: https://attacker.test`.
-    const target = `${baseURL ?? ''}/api/v1/session`;
+    const target = `${baseURL ?? ''}/api/v1/passkey/start`;
     await page.route(`${attacker}/**`, (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>attacker</title>' }),
     );
@@ -324,20 +300,17 @@ test.describe('requests from another origin', () => {
       page.waitForEvent('requestfailed', isTarget).catch(() => undefined),
       page.waitForEvent('requestfinished', isTarget).catch(() => undefined),
     ]);
-    await page.evaluate(
-      async ({ url, password }) => {
-        // The page can never read the response: the server sends
-        // `Cross-Origin-Resource-Policy: same-origin`, so the fetch rejects.
-        await fetch(url, {
-          method: 'POST',
-          mode: 'no-cors',
-          credentials: 'include',
-          headers: { 'content-type': 'text/plain' },
-          body: JSON.stringify({ password }),
-        }).catch(() => undefined);
-      },
-      { url: target, password: TEST_PASSWORD },
-    );
+    await page.evaluate(async (url) => {
+      // The page can never read the response: the server sends
+      // `Cross-Origin-Resource-Policy: same-origin`, so the fetch rejects.
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        credentials: 'include',
+        headers: { 'content-type': 'text/plain' },
+        body: '{}',
+      }).catch(() => undefined);
+    }, target);
     await settled;
 
     // Chromium failed the request with net::ERR_FAILED before it reached
@@ -345,16 +318,15 @@ test.describe('requests from another origin', () => {
     // public site to localhost), so this test does not show the origin rule
     // of the server; the unit tests of crates/server/src/auth/origin.rs do.
     // A Chromium that sends the request gets the refusal of the origin rule.
-    // In both cases, no password check starts and the session stays.
+    // In both cases the session stays.
     const after = await authStats(page.request);
-    expect(after.verifications).toBe(before.verifications);
     expect(after.refused_origin - before.refused_origin).toBeLessThanOrEqual(1);
     expect((await sessionCookie(context))?.value).toBe(victim?.value);
     expect(await serverSessionStatus(page.request)).toBe(200);
   });
 
-  test('a forged logout with the cookie and another Origin keeps the session', async ({ page, context, baseURL }) => {
-    await loginByApi(page, baseURL ?? '');
+  test('a forged logout with the cookie and another Origin keeps the session', async ({ page, context }) => {
+    await openSession(page);
     const forged = await page.request.delete('/api/v1/session', { headers: { origin: attacker } });
     expect(forged.status()).toBe(403);
     expect(await serverSessionStatus(page.request)).toBe(200);
@@ -365,26 +337,25 @@ test.describe('requests from another origin', () => {
 test('the login page has no axe violation, no CSP violation, and no foreign request', async ({ page, baseURL }) => {
   await recordCspViolations(page);
   const foreign = recordForeignRequests(page, baseURL ?? '');
-  await page.goto('/login');
+  await enroll(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Kirjaudu sisään' })).toBeVisible();
   expect(await cspViolations(page)).toEqual([]);
   await expectNoAxeViolations(page);
   expect(foreign).toEqual([]);
-  // The field with the accessible name "Salasana" is the password field.
-  await expect(page.getByLabel('Salasana', { exact: true })).toHaveAttribute('type', 'password');
-  await expect(page.getByLabel('Salasana', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Käytä salasanaa' })).toHaveCount(0);
 });
 
 test('the keyboard alone logs in and logs out', async ({ page }) => {
-  await page.goto('/login');
+  await enroll(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Kirjaudu sisään' })).toBeVisible();
 
-  const field = passwordField(page);
+  const field = signInButton(page);
   for (let presses = 0; presses < 10 && !(await isFocused(field)); presses += 1) {
     await page.keyboard.press('Tab');
   }
   await expect(field).toBeFocused();
-  await page.keyboard.type(TEST_PASSWORD);
+  await expectVisibleFocus(page);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Model Y' })).toBeVisible();
 

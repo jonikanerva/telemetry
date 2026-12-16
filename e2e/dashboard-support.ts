@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { loginByApi, resetAuth } from './auth-support.js';
+import { openSession, resetAuth } from './auth-support.js';
 import { expect, recordCspViolations, cspViolations, WCAG_AA_TAGS } from './support.js';
 
 export async function scenario(page: Page, baseURL: string | undefined, value: string) {
@@ -20,7 +20,7 @@ export async function dashboard(
   await page.context().route('https://tiles.openfreemap.org/**', async (route) => {
     await route.abort();
   });
-  await loginByApi(page, baseURL ?? '');
+  await openSession(page);
 }
 export async function accessible(page: Page) {
   expect(await cspViolations(page)).toEqual([]);

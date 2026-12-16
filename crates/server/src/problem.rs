@@ -155,9 +155,7 @@ impl ProblemCode {
     /// The default `Retry-After` of a code with the status 429 or 503, and
     /// `None` for every other code.
     ///
-    /// The values are provisional choices of the scaffold; no requirement
-    /// sets them. The login throttle (`login_throttled`) gives its real
-    /// wait with [`Problem::with_retry_after`].
+    /// The passkey and QR request limits share a conservative retry delay.
     #[must_use]
     pub const fn default_retry_after(self) -> Option<RetryAfter> {
         match self {

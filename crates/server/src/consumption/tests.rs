@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::body::{Body, to_bytes};
-use axum::http::header::{CONTENT_TYPE, COOKIE, SET_COOKIE};
+use axum::http::header::{CONTENT_TYPE, COOKIE};
 use axum::http::{Request, StatusCode};
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -83,8 +83,6 @@ async fn send(
     use crate::auth::clock::ShiftableClock;
     use crate::auth::origin::PublicOrigin;
     use crate::auth::store::SessionLimits;
-    use crate::auth::tests::{FakeVerifier, PASSWORD};
-    use crate::auth::throttle::ThrottleLimits;
 
     let source = Arc::new(Fixed {
         answer,
@@ -96,9 +94,7 @@ async fn send(
     let auth = crate::auth::State::from_parts(crate::auth::Parts {
         origin: PublicOrigin::parse(ORIGIN).unwrap(),
         clock: Arc::new(ShiftableClock::new(at(NOW))),
-        verifier: Arc::new(FakeVerifier::default()),
         sessions: SessionLimits::OWNER,
-        throttle: ThrottleLimits::DEFAULT,
         agent: None,
     });
     let (battery, _, snapshot, calendar) = crate::battery::unit_test_state();
@@ -113,21 +109,7 @@ async fn send(
     let router = app::router(state, &files);
     let mut request = Request::builder().uri(uri);
     if login {
-        let response = router
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/v1/session")
-                    .header("origin", ORIGIN)
-                    .header(CONTENT_TYPE, "application/json")
-                    .body(Body::from(json!({ "password": PASSWORD }).to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let cookie = response.headers()[SET_COOKIE].to_str().unwrap();
-        let pair = cookie.split(';').next().unwrap().to_owned();
+        let pair = crate::auth::tests::passkey::login_cookie(&router, "").await;
         request = request.header(COOKIE, pair);
     }
     let response = router

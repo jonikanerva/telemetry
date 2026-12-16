@@ -78,12 +78,7 @@ impl Channel {
     /// # Errors
     /// Stops the service if the listening socket fails.
     pub async fn run(self) -> io::Result<()> {
-        let service = self
-            .auth
-            .0
-            .passkeys
-            .as_ref()
-            .ok_or_else(|| io::Error::other("disabled"))?;
+        let service = &self.auth.0.passkeys;
         loop {
             let (mut client, _) = self.listener.accept().await?;
             let Ok(peer) = client.peer_cred() else {
@@ -131,13 +126,7 @@ mod tests {
         .await
         .unwrap();
         assert!(SessionToken::from_hex(code.trim()).is_some());
-        assert!(
-            auth.0
-                .passkeys
-                .as_ref()
-                .unwrap()
-                .accepts(code.trim(), auth.now())
-        );
+        assert!(auth.0.passkeys.accepts(code.trim(), auth.now()));
         fs::remove_file(path).unwrap();
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());

@@ -80,8 +80,6 @@ export function passkeyMessage(error: unknown): string {
         return 'Pyyntö on vanhentunut tai tunnistautuminen epäonnistui.';
       case 'invalid_request':
         return 'Tarkista avaimen nimi ja kokeile uudelleen.';
-      case 'not_found':
-        return 'Pääsyavaimia ei ole vielä otettu käyttöön.';
       default:
         break;
     }

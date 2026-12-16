@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, CreatePairData, CreatePairErrors, CreatePairResponses, FinishPasskeyData, FinishPasskeyErrors, FinishPasskeyResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetRoutePreviewsData, GetRoutePreviewsErrors, GetRoutePreviewsResponses, GetSecurityData, GetSecurityErrors, GetSecurityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutEverywhereData, LogoutEverywhereErrors, LogoutEverywhereResponses, LogoutResponses, ManagePasskeyData, ManagePasskeyErrors, ManagePasskeyResponses, PollPairData, PollPairErrors, PollPairResponses, RecoverPasskeyData, RecoverPasskeyErrors, RecoverPasskeyResponses, RegisterPasskeyData, RegisterPasskeyErrors, RegisterPasskeyResponses, StartPasskeyData, StartPasskeyErrors, StartPasskeyResponses } from './types.gen.js';
-import { zCompareDrivesBody, zCompareDrivesResponse, zCreatePairBody, zCreatePairResponse, zFinishPasskeyBody, zFinishPasskeyResponse, zGetActivityQuery, zGetActivityResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetRoutePreviewsBody, zGetRoutePreviewsResponse, zGetSecurityResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutEverywhereResponse, zLogoutResponse, zManagePasskeyBody, zManagePasskeyResponse, zPollPairBody, zPollPairResponse, zRecoverPasskeyBody, zRecoverPasskeyResponse, zRegisterPasskeyBody, zRegisterPasskeyResponse, zStartPasskeyBody, zStartPasskeyResponse } from './zod.gen.js';
+import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, CreatePairData, CreatePairErrors, CreatePairResponses, FinishPasskeyData, FinishPasskeyErrors, FinishPasskeyResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetRoutePreviewsData, GetRoutePreviewsErrors, GetRoutePreviewsResponses, GetSecurityData, GetSecurityErrors, GetSecurityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LogoutData, LogoutErrors, LogoutEverywhereData, LogoutEverywhereErrors, LogoutEverywhereResponses, LogoutResponses, ManagePasskeyData, ManagePasskeyErrors, ManagePasskeyResponses, PollPairData, PollPairErrors, PollPairResponses, RecoverPasskeyData, RecoverPasskeyErrors, RecoverPasskeyResponses, RegisterPasskeyData, RegisterPasskeyErrors, RegisterPasskeyResponses, StartPasskeyData, StartPasskeyErrors, StartPasskeyResponses } from './types.gen.js';
+import { zCompareDrivesBody, zCompareDrivesResponse, zCreatePairBody, zCreatePairResponse, zFinishPasskeyBody, zFinishPasskeyResponse, zGetActivityQuery, zGetActivityResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetRoutePreviewsBody, zGetRoutePreviewsResponse, zGetSecurityResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLogoutEverywhereResponse, zLogoutResponse, zManagePasskeyBody, zManagePasskeyResponse, zPollPairBody, zPollPairResponse, zRecoverPasskeyBody, zRecoverPasskeyResponse, zRegisterPasskeyBody, zRegisterPasskeyResponse, zStartPasskeyBody, zStartPasskeyResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -390,27 +390,6 @@ export const getSession = <ThrowOnError extends boolean = false>(options?: Optio
     responseTransformer: async (data) => await zGetSessionResponse.parseAsync(data),
     url: '/api/v1/session',
     ...options
-});
-
-/**
- * Logs in with the password and starts a new session.
- *
- * The response sets the session cookie. A session cookie of the request
- * ends first, so a login never keeps a token that the client chose.
- */
-export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
-    requestValidator: async (data) => await z.object({
-        body: zLoginBody,
-        path: z.never().optional(),
-        query: z.never().optional()
-    }).parseAsync(data),
-    responseTransformer: async (data) => await zLoginResponse.parseAsync(data),
-    url: '/api/v1/session',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
 });
 
 /**

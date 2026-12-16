@@ -1,6 +1,6 @@
 //! Web authentication. Only the listed ceremonies and session resource
 //! run before authentication. Agent tokens cannot enter any of them.
-//! ADR 0024 describes the transition from password to passkey sessions.
+//! Only a verified passkey can start or approve a session (ADR 0024).
 
 pub mod agent;
 pub mod clock;
@@ -8,29 +8,25 @@ pub mod cookie;
 mod ledger;
 pub mod origin;
 mod passkeys;
-pub mod password;
 pub mod recovery;
 pub mod responses;
 pub mod store;
 #[cfg(feature = "test-server")]
 pub mod test_routes;
-pub mod throttle;
+mod throttle;
 pub mod token;
 
 use std::fmt;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::body::{Body, HttpBody as _};
 use axum::extract::{FromRef, MatchedPath, Request, State as Extract};
-use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, SET_COOKIE};
+use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
-use serde_json::Value;
-use tracing::{info, warn};
+use tracing::info;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -38,9 +34,7 @@ use utoipa_axum::routes;
 use self::clock::{Clock, Now, SystemClock};
 use self::ledger::{Book, Ledger};
 use self::origin::PublicOrigin;
-use self::password::{Argon2Verifier, StoredHash, Verification, Verifier};
 use self::store::{Deadlines, Removal, SessionLimits};
-use self::throttle::{LoginThrottle, ThrottleLimits};
 use crate::app::AppState;
 use crate::battery::postgres::DatabaseOptions;
 use crate::config::{ConfigError, Vars};
@@ -63,16 +57,11 @@ pub const PUBLIC_ROUTES: [&str; 8] = [
 /// Connection of the isolated login role. Never used for vehicle data.
 pub const AUTH_DATABASE_URL: &str = "WEB_AUTH_DATABASE_URL";
 
-/// The largest login body in bytes.
-pub const LOGIN_BODY_LIMIT: usize = 4 * 1024;
-
 /// The configuration of the session API.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The Argon2id hash of the password, from `WEB_PASSWORD_HASH`.
-    pub password_hash: Option<StoredHash>,
     /// Separate, least-privilege connection for the login records.
-    pub database: Option<DatabaseOptions>,
+    pub database: DatabaseOptions,
     /// The public origin, from `WEB_PUBLIC_ORIGIN`.
     pub origin: PublicOrigin,
     /// The digest of the agent token, from the optional
@@ -81,9 +70,7 @@ pub struct Config {
 }
 
 impl Config {
-    /// Reads and validates `WEB_PASSWORD_HASH`, `WEB_PUBLIC_ORIGIN`, and
-    /// the optional `WEB_AGENT_TOKEN_SHA256`. An error names the variable
-    /// and a static reason, never the value.
+    /// Validate the isolated login store, public origin, and optional agent digest.
     ///
     /// # Errors
     ///
@@ -91,26 +78,18 @@ impl Config {
     pub fn from_vars(vars: &Vars<'_>) -> Result<Self, ConfigError> {
         let database = vars
             .get(AUTH_DATABASE_URL)
-            .map(|value| {
-                value
-                    .to_str()
-                    .and_then(|url| DatabaseOptions::with_schema(url, ledger::SCHEMA))
-                    .ok_or(ConfigError::Invalid {
-                        name: AUTH_DATABASE_URL,
-                        reason: "expected a PostgreSQL URL",
-                    })
-            })
-            .transpose()?;
-        let hash = vars.get(password::HASH_VARIABLE);
-        let password_hash = if database.is_some() && hash.is_none() {
-            None
-        } else {
-            Some(StoredHash::from_variable(hash)?)
-        };
+            .ok_or(ConfigError::Missing {
+                name: AUTH_DATABASE_URL,
+            })?
+            .to_str()
+            .and_then(|url| DatabaseOptions::with_schema(url, ledger::SCHEMA))
+            .ok_or(ConfigError::Invalid {
+                name: AUTH_DATABASE_URL,
+                reason: "expected a PostgreSQL URL",
+            })?;
         let origin = PublicOrigin::from_variable(vars.get(origin::ORIGIN_VARIABLE))?;
         let agent_token = agent::TokenDigest::from_variable(vars.get(agent::TOKEN_HASH_VARIABLE))?;
         Ok(Self {
-            password_hash,
             database,
             origin,
             agent_token,
@@ -118,8 +97,7 @@ impl Config {
     }
 }
 
-/// The state of the session API: one store, one throttle, and one
-/// verifier for the process. Clones share them.
+/// One login store and passkey service shared across requests.
 #[derive(Clone)]
 pub struct State(Arc<Inner>);
 
@@ -127,9 +105,7 @@ struct Inner {
     origin: PublicOrigin,
     clock: Arc<dyn Clock>,
     ledger: Ledger,
-    passkeys: Option<passkeys::Service>,
-    throttle: LoginThrottle,
-    verifier: Option<Arc<dyn Verifier>>,
+    passkeys: passkeys::Service,
     agent: Option<agent::TokenDigest>,
     #[cfg(feature = "test-server")]
     test_clock: Option<Arc<clock::ShiftableClock>>,
@@ -148,52 +124,43 @@ impl fmt::Debug for State {
     }
 }
 
-/// The parts of a [`State`].
-pub struct Parts {
+/// In-memory session fixtures for router tests.
+#[cfg(test)]
+pub(crate) struct Parts {
     /// The public origin.
     pub origin: PublicOrigin,
     /// The clock of the rules.
     pub clock: Arc<dyn Clock>,
-    /// The password check.
-    pub verifier: Arc<dyn Verifier>,
     /// The session limits.
     pub sessions: SessionLimits,
-    /// The throttle limits.
-    pub throttle: ThrottleLimits,
     /// The digest of the agent token, or `None` for no agent access.
     pub agent: Option<agent::TokenDigest>,
 }
 
 impl State {
-    /// The state of `serve`: the system clock, the Argon2id verifier, and
-    /// the limits of the owner decision.
+    /// Production always uses the dedicated login store.
     #[must_use]
     pub fn new(config: &Config) -> Self {
-        Self::configured(config, Arc::new(SystemClock), false)
+        Self::configured(
+            config.origin.clone(),
+            Arc::new(SystemClock),
+            Ledger::new(Some(config.database.clone()), SessionLimits::OWNER),
+            config.agent_token.clone(),
+        )
     }
 
-    fn configured(config: &Config, clock: Arc<dyn Clock>, testing: bool) -> Self {
-        let now = clock.now();
-        let enabled = config.database.is_some() || testing;
+    fn configured(
+        origin: PublicOrigin,
+        clock: Arc<dyn Clock>,
+        ledger: Ledger,
+        agent: Option<agent::TokenDigest>,
+    ) -> Self {
         Self(Arc::new(Inner {
-            origin: config.origin.clone(),
-            // Never attach the test-only recovery endpoint to a real login store.
-            ledger: Ledger::new(
-                if testing {
-                    None
-                } else {
-                    config.database.clone()
-                },
-                SessionLimits::OWNER,
-            ),
-            passkeys: enabled.then(|| passkeys::Service::new(&config.origin, now)),
+            passkeys: passkeys::Service::new(&origin, clock.now()),
+            origin,
             clock,
-            throttle: LoginThrottle::new(ThrottleLimits::DEFAULT, now.mono),
-            verifier: config
-                .password_hash
-                .clone()
-                .map(|hash| Arc::new(Argon2Verifier::new(hash)) as Arc<dyn Verifier>),
-            agent: config.agent_token.clone(),
+            ledger,
+            agent,
             #[cfg(feature = "test-server")]
             test_clock: None,
             #[cfg(feature = "test-server")]
@@ -201,23 +168,17 @@ impl State {
         }))
     }
 
-    /// The test adapters use the same paths with in-memory storage.
-    #[must_use]
-    pub fn from_parts(parts: Parts) -> Self {
-        let now = parts.clock.now();
-        Self(Arc::new(Inner {
-            passkeys: Some(passkeys::Service::new(&parts.origin, now)),
-            origin: parts.origin,
-            ledger: Ledger::new(None, parts.sessions),
-            throttle: LoginThrottle::new(parts.throttle, now.mono),
-            clock: parts.clock,
-            verifier: Some(parts.verifier),
-            agent: parts.agent,
-            #[cfg(feature = "test-server")]
-            test_clock: None,
-            #[cfg(feature = "test-server")]
-            test_stats: test_routes::Stats::default(),
-        }))
+    #[cfg(test)]
+    pub(crate) fn from_parts(parts: Parts) -> Self {
+        Self::configured(
+            parts.origin,
+            parts.clock,
+            Ledger::fixture(
+                parts.sessions,
+                serde_json::from_value(tests::passkey::record()).unwrap(),
+            ),
+            parts.agent,
+        )
     }
 
     /// Load the bounded session and credential set before serving traffic.
@@ -246,14 +207,18 @@ impl FromRef<AppState> for State {
     }
 }
 
-/// The state of `serve-test` (feature `test-server`): the real verifier
-/// with the hash of the configuration, the owner limits, and a clock that
-/// the test-only route `POST /test-only/auth/advance` moves forward.
+/// The test server uses an isolated memory store and a controllable clock.
+/// Never attach the test-only recovery endpoint to the persistent store.
 #[cfg(feature = "test-server")]
 #[must_use]
 pub fn test_state(config: &Config) -> State {
     let test_clock = Arc::new(clock::ShiftableClock::new(jiff::Timestamp::now()));
-    let mut state = State::configured(config, test_clock.clone(), true);
+    let mut state = State::configured(
+        config.origin.clone(),
+        test_clock.clone(),
+        Ledger::new(None, SessionLimits::OWNER),
+        config.agent_token.clone(),
+    );
     if let Some(inner) = Arc::get_mut(&mut state.0) {
         inner.test_clock = Some(test_clock);
     }
@@ -263,7 +228,7 @@ pub fn test_state(config: &Config) -> State {
 /// The state of the unit tests of the router (`crate::app`).
 #[cfg(test)]
 pub(crate) fn unit_test_state() -> State {
-    tests::state_with(Arc::new(tests::FakeVerifier::default()))
+    tests::state()
 }
 
 /// The response body of a valid session.
@@ -285,32 +250,11 @@ impl Session {
     }
 }
 
-/// The body of `POST /api/v1/session`.
-#[derive(Debug, ToSchema)]
-#[expect(
-    dead_code,
-    reason = "the type documents the body; the handler parses the JSON value"
-)]
-pub struct LoginRequest {
-    /// The password: 1 to 1024 bytes of UTF-8.
-    #[schema(min_length = 1, max_length = 1024, format = Password)]
-    password: String,
-}
-
-/// A password from a login body. It never reaches a log.
-struct Password(String);
-
-impl fmt::Debug for Password {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Password([redacted])")
-    }
-}
-
 /// The routes of the session API.
 #[must_use]
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(get_session, login, logout))
+        .routes(routes!(get_session, logout))
         .merge(passkeys::router())
 }
 
@@ -417,89 +361,6 @@ async fn get_session(Extract(auth): Extract<State>, headers: HeaderMap) -> Respo
     }
 }
 
-/// Logs in with the password and starts a new session.
-///
-/// The response sets the session cookie. A session cookie of the request
-/// ends first, so a login never keeps a token that the client chose.
-#[utoipa::path(
-    post,
-    path = "/session",
-    operation_id = "login",
-    tag = "session",
-    request_body(content = LoginRequest, content_type = "application/json"),
-    responses(
-        (status = 200, description = "The password is correct. The response sets the session cookie.", body = Session,
-            headers(("Set-Cookie" = String, description = "The session cookie."))),
-        (status = 400, description = "The body is not a valid login request, or the request carries more than one session cookie.", body = Problem, content_type = "application/problem+json"),
-        (status = 404, description = "Password sign-in is disabled.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "The password is not correct, or the request carries an agent token, which this route does not accept.", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The request did not come from the application origin.", body = Problem, content_type = "application/problem+json"),
-        (status = 413, description = "The request body is larger than the limit.", body = Problem, content_type = "application/problem+json"),
-        (status = 415, description = "The body is not JSON.", body = Problem, content_type = "application/problem+json"),
-        (status = 429, description = "Too many login attempts. Retry-After tells when to try again.", body = Problem, content_type = "application/problem+json"),
-        (status = 500, description = "An unexpected error occurred.", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "The request took too long.", body = Problem, content_type = "application/problem+json"),
-    ),
-)]
-async fn login(Extract(auth): Extract<State>, request: Request) -> Response {
-    let Some(verifier) = auth.0.verifier.clone() else {
-        return Problem::new(ProblemCode::NotFound).into_response();
-    };
-    let (parts, body) = request.into_parts();
-    let headers = parts.headers;
-    let password = match read_login(&headers, body).await {
-        Ok(password) => password,
-        Err(code) => {
-            info!(reason = code.as_str(), "login_rejected");
-            return Problem::new(code).into_response();
-        }
-    };
-    let permit = match auth.0.throttle.admit(auth.now().mono) {
-        Ok(permit) => permit,
-        Err(refusal) => {
-            info!(reason = refusal.reason(), "login_throttled");
-            let problem = Problem::new(ProblemCode::LoginThrottled);
-            let problem = match refusal.retry_after() {
-                Some(retry) => problem.with_retry_after(retry),
-                None => problem,
-            };
-            return problem.into_response();
-        }
-    };
-    #[cfg(feature = "test-server")]
-    auth.0.test_stats.count_verification();
-    // The task owns the permit until the verification ends, also when the
-    // client leaves and this future is dropped (web profile §9).
-    let verification = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        verifier.verify(password.0.as_bytes())
-    })
-    .await;
-    match verification {
-        Ok(Verification::Match) => {
-            let result = auth
-                .0
-                .ledger
-                .change(auth.0.clock.as_ref(), |book, now| {
-                    issue(book, &headers, now)
-                })
-                .await;
-            match result {
-                Ok(created) => signed_in(created),
-                Err(code) => Problem::new(code).into_response(),
-            }
-        }
-        Ok(Verification::Mismatch) => {
-            info!(reason = "invalid_credentials", "login_failed");
-            Problem::new(ProblemCode::InvalidCredentials).into_response()
-        }
-        Err(_) => {
-            warn!(reason = "verification_task", "login_failed_internal");
-            Problem::new(ProblemCode::InternalError).into_response()
-        }
-    }
-}
-
 struct Issued {
     session: Session,
     header: axum::http::HeaderValue,
@@ -518,87 +379,6 @@ fn issue(book: &mut Book, headers: &HeaderMap, now: Now) -> ledger::Result<Issue
         header,
         evicted: created.removed.contains(&Removal::Evicted),
     })
-}
-
-fn signed_in(created: Issued) -> Response {
-    if created.evicted {
-        info!(reason = "limit", "session_evicted");
-    }
-    info!("login_succeeded");
-    let mut response = Json(created.session).into_response();
-    response.headers_mut().insert(SET_COOKIE, created.header);
-    response
-}
-
-/// Checks the login request in this order: content type (before any read
-/// of the body), declared length, the read of at most
-/// [`LOGIN_BODY_LIMIT`] bytes (also for a body without `Content-Length`),
-/// JSON form, password length. A failure costs no throttle token.
-async fn read_login(headers: &HeaderMap, body: Body) -> Result<Password, ProblemCode> {
-    if !is_json(headers) {
-        return Err(ProblemCode::UnsupportedMediaType);
-    }
-    let declared_too_large = headers
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|length| {
-            usize::try_from(length).map_or(true, |length| length > LOGIN_BODY_LIMIT)
-        });
-    if declared_too_large {
-        return Err(ProblemCode::PayloadTooLarge);
-    }
-    let body = read_limited(body, LOGIN_BODY_LIMIT).await?;
-    // Decode through `Value`: a derived `Deserialize` would also accept a
-    // JSON array in field order (web profile §2.3).
-    let value: Value = serde_json::from_slice(&body).map_err(|_| ProblemCode::InvalidRequest)?;
-    let Value::Object(object) = value else {
-        return Err(ProblemCode::InvalidRequest);
-    };
-    if object.len() != 1 {
-        return Err(ProblemCode::InvalidRequest);
-    }
-    match object.get("password") {
-        Some(Value::String(password)) if password::PASSWORD_BYTES.contains(&password.len()) => {
-            Ok(Password(password.clone()))
-        }
-        _ => Err(ProblemCode::InvalidRequest),
-    }
-}
-
-/// Reads the body frame by frame and stops at the first byte above
-/// `limit`, so the server never holds more than `limit` bytes of it. A
-/// body above the limit is 413; a failed read is 400.
-async fn read_limited(mut body: Body, limit: usize) -> Result<Vec<u8>, ProblemCode> {
-    let mut bytes = Vec::new();
-    loop {
-        let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
-        match frame {
-            None => return Ok(bytes),
-            Some(Err(_)) => return Err(ProblemCode::InvalidRequest),
-            Some(Ok(frame)) => {
-                if let Ok(data) = frame.into_data() {
-                    if data.len() > limit.saturating_sub(bytes.len()) {
-                        return Err(ProblemCode::PayloadTooLarge);
-                    }
-                    bytes.extend_from_slice(&data);
-                }
-            }
-        }
-    }
-}
-
-/// One `Content-Type` of `application/json`, with optional parameters.
-fn is_json(headers: &HeaderMap) -> bool {
-    let mut values = headers.get_all(CONTENT_TYPE).iter();
-    match (values.next(), values.next()) {
-        (Some(value), None) => value.to_str().is_ok_and(|text| {
-            text.split(';')
-                .next()
-                .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
-        }),
-        _ => false,
-    }
 }
 
 /// Logs out: ends the session of the request and removes the cookie.
