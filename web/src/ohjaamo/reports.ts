@@ -1,7 +1,7 @@
 import type { ActivityDay } from 'telemetry-web-api-client';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { dayRanges, keys, type Days } from './Shared.js';
-import { adjust, calendarLabel, dates, driveWh, isDrive, type Journal } from './data.js';
+import { adjust, calendarLabel, dates, driveWh, energyUsed, isDrive, type Journal } from './data.js';
 
 export function usePeriod(fallback: Days | 0 | 1, allowToday = false) {
   const search = useSearch({ strict: false });
@@ -22,15 +22,23 @@ export function windowSummary(data: Journal, count: number) {
   const start = adjust(data.end, 1 - count);
   const rows = data.days.filter((d) => d.date >= start);
   const first = Date.parse(rows[0]?.from ?? data.latest);
-  // A pair spanning midnight belongs to the day of its closing observation,
-  // but a calculation cannot import consumption from before the selection.
-  const parts = rows.flatMap((d) => d.usage).filter((part) => Date.parse(part.from) >= first);
+  // The drive's first reading may precede the gear change. Retain the
+  // evidence of an excluded interval even if it measured exactly zero.
+  const clippedDrives = new Set<string>();
+  let total = 0,
+    measured = false;
   const byEvent = new Map<string, number>();
   const drivingStarts = new Set<string>();
   let moving: number | null = null,
     idle: number | null = null,
     other: number | null = null;
-  for (const { allocation, kwh } of parts) {
+  for (const { allocation, kwh, from } of rows.flatMap((d) => d.usage)) {
+    if (Date.parse(from) < first) {
+      if (allocation.kind === 'drive') clippedDrives.add(allocation.start);
+      continue;
+    }
+    measured = true;
+    total += kwh;
     if (allocation.kind === 'unknown') {
       other = (other ?? 0) + kwh;
     } else {
@@ -42,22 +50,28 @@ export function windowSummary(data: Journal, count: number) {
       }
     }
   }
-  const total = parts.reduce((sum, part) => sum + part.kwh, 0);
-  const measured = parts.length > 0;
   // The range limits energy pairs, not the drive that owns each pair.
   // Never divide a partial drive's measured use by whole-trip kilometres.
   const drives = data.items.filter((t) => isDrive(t) && drivingStarts.has(t.event.start));
   const until = Date.parse(rows.at(-1)?.to ?? data.latest);
-  const matched =
-    drives.length === drivingStarts.size &&
-    drives.every(
-      (t) =>
-        Date.parse(t.event.start) >= first &&
-        t.event.end !== null &&
-        Date.parse(t.event.end) <= until &&
-        !t.event.data_loss &&
-        driveWh(t) !== null,
-    );
+  for (const drive of drives) {
+    const e = drive.event;
+    const observed = byEvent.get(e.start);
+    const whole = energyUsed(drive);
+    if (
+      Date.parse(e.start) < first ||
+      e.end === null ||
+      Date.parse(e.end) > until ||
+      e.data_loss ||
+      driveWh(drive) === null ||
+      whole === null ||
+      observed === undefined ||
+      Math.abs(whole - observed) > 0.00001
+    ) {
+      clippedDrives.add(e.start);
+    }
+  }
+  const matched = drives.length === drivingStarts.size && drives.every((d) => !clippedDrives.has(d.event.start));
   const km = matched && drives.length > 0 ? drives.reduce((n, r) => n + (r.event.values.distance_km ?? 0), 0) : null;
   const incomplete = rows.some((d) => d.incomplete) || data.truncated;
   const partial =
@@ -84,6 +98,7 @@ export function windowSummary(data: Journal, count: number) {
     drives,
     start,
     byEvent,
+    clippedDrives,
   };
 }
 export function costOf(rows: readonly ActivityDay[]) {

@@ -118,6 +118,8 @@ export function usageValues(j: Journal, n: number, since: SinceChargeView | unde
     distance,
     count: n ? trips.length : sinceDrives.length,
     rideAmount,
+    hasPartialDrive: (entry: ActivityItem) =>
+      n ? rolling.clippedDrives.has(entry.event.start) : Date.parse(entry.event.start) < floor,
     stayAmount,
   };
 }
@@ -142,7 +144,7 @@ function Ranked({ stats, part }: { readonly stats: ReturnType<typeof usageValues
           at: r.event.start,
           amount: rideAmount(r),
           index,
-          caption: Date.parse(r.event.start) < floor ? 'Osa ajosta jaksolla' : show(r.event.values.distance_km, 'km'),
+          caption: stats.hasPartialDrive(r) ? 'Osittainen mittaus' : show(r.event.values.distance_km, 'km'),
         }))
       : stays.map((s, index) => ({
           id: s.start,

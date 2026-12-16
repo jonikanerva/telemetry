@@ -381,3 +381,67 @@ it('ranks an opening-midnight drive by its in-range energy but withholds unmatch
   expect(current.distance).toBeNull();
   expect(windowSummary(journal, 7)).toMatchObject({ batteryPer100: null, gridPer100: null, per100: null });
 });
+
+describe('energy measured before the rolling window opens', () => {
+  function earlyDrive(firstPair: string, initialKwh = 1) {
+    const first = '2026-11-30T22:00:00Z'; // 1 December, midnight in Helsinki
+    const early = item('drive', 0, 24, 78, 71, -(initialKwh + 4));
+    early.event.start = '2026-11-30T22:01:00Z';
+    early.event.end = '2026-11-30T22:25:00Z';
+    const later = item('drive', 55, 70, 69, 63, -4);
+    later.event.start = '2026-12-01T05:30:00Z';
+    later.event.end = '2026-12-01T05:45:00Z';
+    later.event.values.distance_km = 20;
+    const days = Array.from({ length: 7 }, (_, i) => dateRow('2026-12-0' + String(i + 1)));
+    const opening = days[0];
+    if (!opening) throw new Error('test data');
+    opening.from = first;
+    opening.home = {
+      grid_kwh: 10,
+      matched_grid_kwh: 10,
+      matched_gain_kwh: 9,
+      priced_kwh: 10,
+      euros: 1,
+      incomplete: false,
+    };
+    opening.usage = [
+      { allocation: { kind: 'drive', start: early.event.start }, from: firstPair, kwh: initialKwh },
+      { allocation: { kind: 'drive', start: early.event.start }, from: '2026-11-30T22:03:00Z', kwh: 4 },
+      { allocation: { kind: 'parked', start: early.event.end }, from: early.event.end, kwh: 1 },
+      { allocation: { kind: 'drive', start: later.event.start }, from: later.event.start, kwh: 4 },
+    ];
+    const journal = {
+      ...report([early, later], days),
+      from: '2026-12-01',
+      end: '2026-12-07',
+      latest: '2026-12-07T06:00:00Z',
+    };
+    return { usage: usageValues(journal, 7, undefined), summary: windowSummary(journal, 7) };
+  }
+
+  it.each([1, 0])(
+    'retains the in-range energy but withholds distance if the first pair (%s kWh) is excluded',
+    (initialKwh) => {
+      const { usage, summary } = earlyDrive('2026-11-30T21:59:00Z', initialKwh);
+      expect(usage.count).toBe(2);
+      expect(usage.trips.map(usage.rideAmount)).toEqual([4, 4]);
+      expect(usage.trips.map(usage.hasPartialDrive)).toEqual([false, true]);
+      expect(usage.all.drive).toBe(8);
+      expect(usage.total).toBe(9);
+      expect(usage.km).toBeNull();
+      expect(usage.distance).toBeNull();
+      expect(summary).toMatchObject({ batteryPer100: null, gridPer100: null, per100: null });
+    },
+  );
+
+  it('keeps both whole distances when even the pre-departure pair is in range', () => {
+    const { usage, summary } = earlyDrive('2026-11-30T22:00:00Z');
+    expect(usage.trips.map(usage.rideAmount)).toEqual([4, 5]);
+    expect(usage.trips.map(usage.hasPartialDrive)).toEqual([false, false]);
+    expect(usage.km).toBe(45);
+    expect(usage.distance).toBeCloseTo(5);
+    expect(summary.batteryPer100).toBeCloseTo((10 * 100) / 45);
+    expect(summary.gridPer100).toBeCloseTo((10 * 100) / 45 / 0.9);
+    expect(summary.per100).toBeCloseTo(((10 * 100) / 45 / 0.9) * 0.1);
+  });
+});
