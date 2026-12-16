@@ -7,7 +7,7 @@
 //! | Variable                 | Content |
 //! | ------------------------ | ------- |
 //! | `PORT`                   | Required. TCP port of the server, from 1 to 65535. Railway sets it. |
-//! | `WEB_STATIC_DIR`         | Required. Directory of the built SPA: `index.html` and `assets/`. |
+//! | `WEB_STATIC_DIR`         | Required. Directory of the built SPA: `index.html`, icons, and `assets/`. |
 //! | `RAILWAY_GIT_COMMIT_SHA` | Optional. The commit of the deployment, 7 to 40 lowercase hex digits. Without it, the version is `unknown`. |
 //! | `WEB_TEST_TLS_CERT`      | `serve-test` only (feature `test-server`). Required. Path of a PEM file with the certificate chain, at most 64 KiB. |
 //! | `WEB_TEST_TLS_KEY`       | `serve-test` only (feature `test-server`). Required. Path of a PEM file with the private key of the certificate, at most 64 KiB. |
@@ -192,10 +192,10 @@ impl fmt::Display for Version {
     }
 }
 
-/// The built SPA: the asset directory and the text of `index.html`.
+/// The built SPA: the static directory and the text of `index.html`.
 #[derive(Debug, Clone)]
 pub struct StaticFiles {
-    assets_dir: PathBuf,
+    dir: PathBuf,
     index_template: Arc<str>,
 }
 
@@ -216,15 +216,15 @@ impl StaticFiles {
             ));
         }
         Ok(Self {
-            assets_dir: dir.join("assets"),
+            dir: dir.to_owned(),
             index_template: Arc::from(index_template),
         })
     }
 
-    /// The directory of the files under `/assets/`.
+    /// The root directory of the built SPA.
     #[must_use]
-    pub fn assets_dir(&self) -> &Path {
-        &self.assets_dir
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// The text of `index.html` with the version in place of the
@@ -481,7 +481,7 @@ mod tests {
         let config = config(&dir, &[("RAILWAY_GIT_COMMIT_SHA", "0123abc")]).unwrap();
         assert_eq!(config.port, 8080);
         assert_eq!(config.version.as_str(), "0123abc");
-        assert_eq!(config.static_files.assets_dir(), dir.path().join("assets"));
+        assert_eq!(config.static_files.dir(), dir.path());
         assert_eq!(
             config.static_files.render_index(&config.version),
             "<meta name=\"telemetry-version\" content=\"0123abc\">"

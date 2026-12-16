@@ -39,8 +39,6 @@ export function recordForeignRequests(page: Page, baseURL: string): string[] {
   const foreign: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    // The empty favicon of index.html is a data URL; it leaves the browser
-    // with no request.
     if (url.protocol !== 'data:' && url.origin !== origin) {
       foreign.push(url.origin);
     }
