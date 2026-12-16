@@ -8,6 +8,7 @@
 //! | `/api/v1/...` | [`crate::auth::router`], [`crate::battery::router`], [`crate::calendar::router`], [`crate::consumption::router`], and [`crate::snapshot::router`] |
 //! | other `/api` and `/api/...` | 404 problem `not_found`, every method |
 //! | `GET /assets/...` | A file of `$WEB_STATIC_DIR/assets`, with a `.gz` sibling for `Accept-Encoding: gzip`; `Cache-Control: public, max-age=31536000, immutable`. A missing file is a 404 problem, never `index.html`. |
+//! | `GET /favicon.ico` and `GET /apple-touch-icon.png` | Site icons, also available before login. |
 //! | `GET /robots.txt` | `User-agent: *` and `Disallow: /` |
 //! | other `GET` and `HEAD` | `index.html` with the version, `Cache-Control: no-store` |
 //! | other methods | 405 problem `method_not_allowed` |
@@ -63,7 +64,7 @@ use axum::middleware::{Next, from_fn, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, get_service};
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tracing::{Instrument, info, info_span, warn};
 
 use crate::config::{Config, StaticFiles, Version};
@@ -242,7 +243,8 @@ pub(crate) fn build_with_api(
     // The session guard runs before every documented API handler.
     let api = auth::protect(api, state.auth.clone());
     let index: Arc<str> = Arc::from(static_files.render_index(state.version()));
-    let assets = ServeDir::new(static_files.assets_dir())
+    let dir = static_files.dir();
+    let assets = ServeDir::new(dir.join("assets"))
         .precompressed_gzip()
         .append_index_html_on_directories(false)
         .redirect_to_trailing_slash(false);
@@ -252,6 +254,14 @@ pub(crate) fn build_with_api(
         .route("/api", any(api_not_found))
         .route("/api/", any(api_not_found))
         .route("/api/{*rest}", any(api_not_found))
+        .route(
+            "/favicon.ico",
+            get_service(ServeFile::new(dir.join("favicon.ico"))),
+        )
+        .route(
+            "/apple-touch-icon.png",
+            get_service(ServeFile::new(dir.join("apple-touch-icon.png"))),
+        )
         .route("/robots.txt", get(robots))
         .nest_service(
             "/assets",

@@ -55,6 +55,20 @@ async function serverSessionStatus(request: APIRequestContext): Promise<number> 
   return response.status();
 }
 
+test('site icons are available before login', async ({ page, request }) => {
+  await page.goto('/');
+  for (const [rel, path, mime] of [
+    ['icon', '/favicon.ico', /^image\/(x-icon|vnd\.microsoft\.icon)$/],
+    ['apple-touch-icon', '/apple-touch-icon.png', /^image\/png$/],
+  ] as const) {
+    await expect(page.locator(`link[rel="${rel}"]`)).toHaveAttribute('href', path);
+    const icon = await request.get(path);
+    expect(icon.status()).toBe(200);
+    expect(icon.headers()['content-type']).toMatch(mime);
+    expect((await icon.body()).length).toBeGreaterThan(0);
+  }
+});
+
 test('login, protected page, logout, and the back button shows no data', async ({ page, context, baseURL }) => {
   await recordCspViolations(page);
   const foreign = recordForeignRequests(page, baseURL ?? '');
