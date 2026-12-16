@@ -1,6 +1,6 @@
 # Image advisories: triage of the ingest image and the web image
 
-Updated on 15 December 2026 for Tesla v0.10.2 and Debian 13.8.
+Updated on 16 December 2026 for Tesla v0.10.2 and Debian 13.8.
 The image filters record individual decisions for the Go binary and
 both uses of Debian 13. See [the expiry rules](#ignore-files-and-deployment-facts)
 and [the resolver checks](#resolver-settings). The separate Debian 12
@@ -31,19 +31,19 @@ is a version detection error.
 The 59 gating Debian 12 groups of the upstream image are not in the
 production image, because the Dockerfile copies only the binary.
 
-**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 27
-advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1,
+**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 29
+advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1 and DSA-6714-1,
 openssl DSA-6682-1, glibc DSA-6693-1). Debian published the fixes after the newest base image. The Dockerfile
 runs `apt-get upgrade`, so each Railway build installs them. A running
 service has a fix only after a build that installed it; the build log of
-the release shows this (STACK.md §15). The 59 Debian 13 groups with
+the release shows this (STACK.md §15). The 60 Debian 13 groups with
 no Debian fix carry reassessment conditions. Eleven concern libraries
 loaded in the ingest container (glibc, libstdc++, and libgcc).
 
-**Known exploited.** On 15 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
-(version 2026.12.11, 1,826 entries) matched none of 194 distinct CVEs.
+**Known exploited.** On 16 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
+(version 2026.12.15, 1,828 entries) matched none of 196 distinct CVEs.
 The counts before deduplication across sets are 71 for the upstream
-archive, 108 for the base and 66 for static C. These include the OSV
+archive, 110 for the base and 66 for static C. These include the OSV
 aliases and upstream CVE references, including lower-priority image
 findings. Absence from the catalog does not establish safety.
 
@@ -63,7 +63,7 @@ the existing expiry dates, scan scope and independent review rule.
 | Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`. This is the same image as `trixie-20261123-slim`, the newest dated tag. Debian 13.8. |
 | Scanner | osv-scanner 2.7.1 (commit `02f96a4`), through `mise run vuln` |
 | Call-graph check | govulncheck v1.11.0, vulnerability database of 2026-12-11 |
-| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.11 |
+| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.15 |
 
 Counts of the scan without ignore files:
 
@@ -72,7 +72,7 @@ Counts of the scan without ignore files:
   standard library and x/net. The remaining 77 Debian 12 rows cover
   59 gating groups. The scanner counts gcc-12 against four files and
   hides 12 additional low-priority rows.
-- `debian:trixie-slim` has 96 rows across 86 gating groups. Five
+- `debian:trixie-slim` has 99 rows across 89 gating groups. Five
   util-linux groups each occur at three versions. The scanner hides
   another 28 low-priority rows.
 
@@ -249,7 +249,7 @@ check ("Ignore files and deployment facts").
   rule apply.
 - **Needs action:** a fix is due. No ignore entry is allowed.
 
-The KEV column shows "no" when the catalog version 2026.12.11 does not
+The KEV column shows "no" when the catalog version 2026.12.15 does not
 list the CVE. The catalog lists only CVE IDs, so an advisory without a CVE
 ID cannot be in it. Severity is the GitHub advisory rating with the score
 that osv-scanner shows. "not rated" means that OSV has no severity for the
@@ -515,7 +515,7 @@ scanner result):
 | libsodium 1.0.22 | `77e1ce5` (tag `1.0.22-RELEASE`) | 0 | Not linked (see above). |
 
 An empty OSV answer does not prove that no vulnerability exists. The 66
-CVE IDs of these records are not in the CISA KEV catalog 2026.12.11. The
+CVE IDs of these records are not in the CISA KEV catalog 2026.12.15. The
 OpenSSL and curl records are not compared one by one, because the code is
 not reachable in this deployment; the dispatcher check of the deployment
 test guards this decision. Compare them before any change enables the `kafka`
@@ -547,13 +547,14 @@ The production image is `debian:trixie-slim` with `ca-certificates` and
 | -------------- | ------ | ------------- | -------- |
 | libzstd | DEBIAN-CVE-2026-124851, DSA-6657-1 (24 November 2026) | 1.5.7+dfsg-1+deb13u1 | `trixie-security` Packages index of 26 November 2026 lists `libzstd1` 1.5.7+dfsg-1+deb13u1. |
 | shadow | DEBIAN-CVE-2026-135901, DSA-6661-1 (25 November 2026) | 1:4.17.4-2+deb13u1 | The same index lists `passwd` and `login.defs` 1:4.17.4-2+deb13u1. |
+| shadow | [DEBIAN-CVE-2026-150246](https://security-tracker.debian.org/tracker/CVE-2026-150246), DSA-6714-1 | 1:4.17.5-0+deb13u1 | The 16 December `trixie-security` amd64 index lists this version for both `passwd` and `login.defs`. The two OSV records agree on the fixed version. |
 | openssl | DEBIAN-CVE-2026-35190, -84785, -84786, -88822, -88823, -95691, -95692, -107493, -107494, -107496, -120666, -121482, -124709, DSA-6682-1 (4 December 2026) | 3.5.10-1~deb13u1 | `trixie-security` Packages index of 6 December 2026 lists `libssl3t64`, `openssl`, and `openssl-provider-legacy` 3.5.10-1~deb13u1. The OSV `Debian:13` ranges of the 13 DEBIAN-CVE groups have the `fixed` event 3.5.10-1~deb13u1. The running services do not load the Debian OpenSSL (see below). |
 | glibc | DEBIAN-CVE-2026-84243, -100290, -115819, -121757, -121758, -124024, -126765, -136270, DSA-6693-1 (8 December 2026) | 2.41-12+deb13u6 | `trixie-security` Packages index of 9 December 2026 (Release file 03:17 UTC; SHA-256 of `Packages.xz` checked against it) lists `libc6` and `libc-bin` 2.41-12+deb13u6. The OSV `Debian:13` ranges of the 8 DEBIAN-CVE groups and of DSA-6693-1 have the `fixed` event 2.41-12+deb13u6. The base image has 2.41-12+deb13u5. A local build of both Dockerfiles for linux/amd64 on 9 December 2026 installed 2.41-12+deb13u6 (`/var/lib/dpkg/status` of the built images). |
 
 No newer base image contains these fixes: `trixie-slim` has the same
 digest as `trixie-20261123-slim` (index digest `sha256:8aa5a7bf…`
 on 9 December 2026), and the advisories are from 24 and
-25 November and 4 and 8 December. The base image lists `trixie-security` in
+25 November and 4, 8, and 15 December. The base image lists `trixie-security` in
 `/etc/apt/sources.list.d/debian.sources`. The Dockerfile therefore runs
 `apt-get upgrade` after `apt-get update`.
 
@@ -564,18 +565,20 @@ build, but holds back every security fix until the next pin update. The
 built image is not scanned (STACK.md §13). The post-release check reads
 the build log (STACK.md §15).
 
-The scan reads the `FROM` image, not the built image, so these 27 groups
+The scan reads the `FROM` image, not the built image, so these 29 groups
 stay in the scan result. Their ignore entries have the reason "fixed in
 the build".
 
 ### No Debian fix: accepted as a group
 
-On 15 December 2026, 59 groups had no Debian 13 fix. The acceptance
-depends on the individual conditions below. The package indexes for
-trixie, trixie-updates and trixie-security still provide the four sets
-of fixes listed above. Both deployed services had the corresponding
-versions of libc6, libc-bin, passwd, libzstd1 and libssl3t64. Recheck the
-new builds and processes after deployment.
+On 16 December 2026, 60 groups had no Debian 13 fix. The acceptance
+depends on the individual conditions below. On 16 December the
+`trixie-security` Release file (13:51 UTC) matched the SHA-256 digest
+`2197ec46290cdc4d5cb8419d0037cb8ca17027a92c0d3e52468b52fcf0a1d758`
+of `main/binary-amd64/Packages.xz`. The new shadow advisory concerns
+account administration commands. Neither service invokes them. Check
+the installed version in each service's next build log. A running
+container may predate the fix.
 
 Loaded by the ingest processes (11 groups). The Rust binary loads glibc
 and libgcc_s. The Tesla binary also loads libstdc++. CI checks the Rust
@@ -623,7 +626,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (43 groups). Besides its shell builtins, the entrypoint runs
+packages (44 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -638,9 +641,17 @@ named above. The `chmod` and `install` steps run at build time.
 | pam | DEBIAN-CVE-2025-8941 (7.8), DEBIAN-CVE-2026-54411 (6.9) |
 | perl | DEBIAN-CVE-2026-9538 (7.5), -15534 (5.7), -40558 (5.3), -82560 (7.5), -139841, -139842, -139843, -139845, -148636 (7.5), -151128, -151129 (omitted scores are unrated) |
 | shadow | DEBIAN-CVE-2024-56433 (3.6) |
-| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (4.8), -145577 (2.0) |
+| sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (4.8), -145577 (2.0), -152923 (unrated) |
 | systemd | DEBIAN-CVE-2026-15059 (5.5), -16742 (6.7) |
 | tar | DEBIAN-CVE-2026-5704 (5.5), -18477 (4.4), -18508 (4.4) |
+
+[CVE-2026-152923](https://security-tracker.debian.org/tracker/CVE-2026-152923)
+affects SQLite FTS5. On 16 December the Debian tracker lists it as open
+in trixie and OSV lists no fixed version for `3.46.1-7+deb13u2`. Only
+`libsqlite3-0` is present in the base. The entrypoint and the services
+do not load or execute it. Both applications use PostgreSQL. Reassess
+on a change to the runtime linkage or commands, a Debian fix, a KEV
+listing, or expiry. The web decision uses W2 and W3 below.
 
 The Go server does not use the Debian OpenSSL: it uses Go `crypto/tls`,
 and `libssl` is not in its `NEEDED` list. The binary carries its own
@@ -779,9 +790,9 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
-| Fixed in the build (27) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
+| Fixed in the build (29) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (43) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (44) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (3) | Accepted, not affected | The server does not import the listed functions (W4, W5). |
 | glibc resolver (1) | Conditional acceptance | [Resolver settings](#resolver-settings) and W5. |
@@ -822,7 +833,7 @@ Limits of the glibc decisions:
 - The three earlier glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 86
+`osv-scanner-web-debian.toml` holds one entry for each of these 89
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -836,9 +847,9 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 11 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 86 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 89 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 86 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 89 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
   2027-01-25. The 11 glibc and gcc-14 decisions rest on W3, W4,
   W5 and the resolver settings.
@@ -912,13 +923,13 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 15 December 2026:
+1. `mise run vuln` (needs the network). Expected on 16 December 2026:
    exit 0; "Filtered 15 vulnerabilities" for the upstream image and
-   "Filtered 184 vulnerabilities" for each of the two Debian scans
+   "Filtered 189 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 15 December 2026: 90 and 96 in the summary lines.
+   writes. Expected on 16 December 2026: 90 and 99 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
@@ -927,8 +938,8 @@ days (ADR 0005).
    collect the CVE IDs, aliases, and `upstream` CVE IDs of the osv-scanner JSON
    output and of the OSV records of the ignore entries, add the CVE IDs
    of the OSV commit queries for the static C libraries (66 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog (194 distinct
-   IDs on 15 December 2026).
+   intersect with `.vulnerabilities[].cveID` of the catalog (196 distinct
+   IDs on 16 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for

@@ -339,6 +339,16 @@ id = "DSA-6661-1"
 effectiveUntil = 2027-01-25
 reason = "Fixed in the build: apt-get upgrade installs the fixed version from trixie-security. See docs/security/image-advisories.md#debian-13-base"
 
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-150246"
+effectiveUntil = 2027-01-25
+reason = "Fixed in the build. ingest/Dockerfile runs apt-get upgrade. The trixie-security index of 2026-12-16 supplies passwd and login.defs 1:4.17.5-0+deb13u1. See docs/security/image-advisories.md#debian-13-base"
+
+[[IgnoredVulns]]
+id = "DSA-6714-1"
+effectiveUntil = 2027-01-25
+reason = "Fixed in the build. ingest/Dockerfile runs apt-get upgrade. The trixie-security index of 2026-12-16 supplies passwd and login.defs 1:4.17.5-0+deb13u1. See docs/security/image-advisories.md#debian-13-base"
+
 
 # --- sqlite3 ---
 [[IgnoredVulns]]
@@ -415,6 +425,11 @@ reason = "Accepted: no fix in Debian 13 on 2026-12-07. The running service does 
 id = "DEBIAN-CVE-2026-145577"
 effectiveUntil = 2027-01-25
 reason = "Accepted: no fix in Debian 13 on 2026-12-07. The running service does not execute or load this package. See docs/security/image-advisories.md#debian-13-base"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-152923"
+effectiveUntil = 2027-01-25
+reason = "On disk only. No Debian 13 fix on 2026-12-16. Neither the entrypoint nor either server uses the SQLite library. See docs/security/image-advisories.md#debian-13-base"
 
 
 # --- systemd ---

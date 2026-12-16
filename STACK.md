@@ -503,9 +503,11 @@ three high advisories (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
 GHSA-2883-xcg3-v3hh). It sets `cross-spawn` 7.1.2 for
 `@hey-api/shared@0.5.0`, which pins cross-spawn 7.0.6 with three
 Windows-only advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
-GHSA-w3gc-668g-rf8f). `contract-check` proves that the generated client
-does not change. Remove each override when a generator release depends on
-js-yaml 4.3.2 or later, or on cross-spawn 7.1.1 or later.
+GHSA-w3gc-668g-rf8f). The same helper pins semver 7.8.4. Its scoped
+override selects 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+`contract-check` verifies that the generated client stays the same.
+Remove each override when the generator selects at least js-yaml 4.3.2,
+cross-spawn 7.1.1, or semver 7.8.6, respectively.
 
 Facts of the dependency tree:
 
