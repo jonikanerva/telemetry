@@ -160,6 +160,11 @@
   letter-spacing: -0.008em;
   line-height: 1.25;
 }
+.stop-place small,
+.event-label small,
+.single-stop .drive-heading p {
+  text-wrap: balance;
+}
 .stop-live {
   font-size: 14px;
   font-weight: 520;
@@ -454,19 +459,14 @@
   font-size: 16px;
   gap: 8px;
 }
-.stop-activities b {
-  font-weight: 530;
-  color: #e3eff7;
+.heating-breakdown strong small {
+  display: block;
+  color: var(--trim);
+  font: 450 14px/1.3 var(--bodyfont);
+  letter-spacing: 0;
 }
 .stop-activities .ico {
   color: var(--aqua);
-}
-.heating-breakdown > p {
-  margin: 0;
-  padding: 0 25px 17px 84px;
-  background: #0c1825a6;
-  color: var(--muted);
-  font-size: 14px;
 }
 .context-stop {
   padding: 19px 25px;
@@ -612,8 +612,7 @@
     gap: 16px;
   }
   .stop-charge-values,
-  .stop-activities,
-  .heating-breakdown > p {
+  .stop-activities {
     padding-left: 76px;
   }
   .stop-consumption {
@@ -798,8 +797,7 @@
     gap: 10px;
   }
   .stop-charge-values,
-  .stop-activities,
-  .heating-breakdown > p {
+  .stop-activities {
     padding-left: 60px;
     padding-right: 24px;
   }
@@ -898,8 +896,7 @@
     font-size: 17px;
   }
   .stop-charge-values,
-  .stop-activities,
-  .heating-breakdown > p {
+  .stop-activities {
     padding-left: 18px;
     padding-right: 18px;
   }
@@ -1158,9 +1155,6 @@
     display: flex;
     gap: 8px;
   }
-  .stop-activities b {
-    margin-left: auto;
-  }
   .context-stop {
     padding: 15px;
     gap: 10px;
@@ -1173,7 +1167,6 @@
   .context-stop .ico {
     display: none;
   }
-  .heating-breakdown > p,
   .stop-activities {
     padding-inline: 15px;
   }

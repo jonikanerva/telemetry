@@ -5,9 +5,8 @@ import { api, unwrap, type ActivityItem, type RouteShape, type TadDrive } from '
 import { tadShare } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
 import { Glyph } from './Glyph.js';
-import { clockDate, day, driveWh, duration, periodTime, show, tadFor, time, tripName } from './data.js';
+import { archiveDate, clockDate, day, driveWh, duration, periodTime, show, tadFor, time, tripName } from './data.js';
 import { useOpen } from './detail.js';
-import { formatDate } from '../format/format.js';
 
 export function pctStyle(percent: number): CSSProperties & { '--pct': string } {
   return { '--pct': String(Math.min(Math.max(0, percent), 100)) + '%' };
@@ -113,7 +112,7 @@ function Batch({
     const label = home
       ? clockDate(day(e.start), today) + ' ' + periodTime(e.start, e.end)
       : assist
-        ? formatDate(Date.parse(e.start)) + ' · ' + time(e.start)
+        ? archiveDate(day(e.start), today) + ' · ' + time(e.start)
         : periodTime(e.start, e.end);
     const a = v.soc_start_percent?.value,
       b = v.soc_end_percent?.value;

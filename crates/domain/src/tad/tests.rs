@@ -233,6 +233,97 @@ fn unpaired_publications_do_not_hide_a_measured_interval() {
 }
 
 #[test]
+fn a_shorter_unassisted_window_cannot_hide_observed_assistance() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let values = [
+        (5, 0, 100.0),
+        (5, 10, 103.0),
+        (ASSISTED, 1, 21.0),
+        (ASSISTED, 4, 22.0),
+        (TOTAL, 4, 40.0),
+        (ASSISTED, 9, 22.0),
+        (TOTAL, 9, 41.0),
+    ];
+    let result = drive(&values, &gears, &Limited::default());
+    assert_eq!(
+        result.evidence,
+        Evidence::Observed {
+            from: at(1),
+            to: at(9),
+            assisted_km: MILE_IN_KM,
+            total_km: None,
+            share_percent: None
+        }
+    );
+    assert!((result.minimum_share_percent.unwrap() - 100.0 / 3.0).abs() < 1e-10);
+}
+
+#[test]
+fn two_verified_parked_pairs_cover_a_trip_without_a_mid_drive_sample() {
+    let gears = consumption::gear_input(
+        None,
+        vec![
+            (at(10), Gear::Park),
+            (at(0), Gear::Moving),
+            (at(-20), Gear::Park),
+        ],
+        3,
+    );
+    let values = [
+        (5, 0, 100.0),
+        (5, 10, 102.0),
+        (ASSISTED, -5, 39.0),
+        (TOTAL, -5, 40.0),
+        (5, -5, 100.0),
+        (ASSISTED, 20, 40.0),
+        (TOTAL, 20, 42.0),
+        (5, 20, 102.0),
+    ];
+    let tested = |rows: &[_]| drive(rows, &gears, &Limited::default()).evidence;
+    assert_eq!(
+        tested(&values),
+        Evidence::Observed {
+            from: at(-5),
+            to: at(20),
+            assisted_km: MILE_IN_KM,
+            total_km: Some(2.0 * MILE_IN_KM),
+            share_percent: Some(50.0)
+        }
+    );
+    assert_eq!(tested(&values[..7]), Evidence::Missing);
+    let mut moved = gears;
+    moved.readings.push((at(16), Gear::Moving));
+    moved.readings.push((at(17), Gear::Park));
+    assert_eq!(
+        drive(&values, &moved, &Limited::default()).evidence,
+        Evidence::Missing
+    );
+}
+
+#[test]
+fn one_odometer_step_survives_decimal_roundoff_but_a_larger_change_does_not() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let report_after = |value| {
+        drive(
+            &[
+                (5, 0, 1.0),
+                (5, 10, 3.0),
+                (ASSISTED, 2, 0.5),
+                (TOTAL, 2, 1.0),
+                (ASSISTED, 20, 1.5),
+                (TOTAL, 20, 2.0),
+                (5, 20, value),
+            ],
+            &gears,
+            &Limited::default(),
+        )
+        .evidence
+    };
+    assert!(matches!(report_after(3.1), Evidence::Observed { .. }));
+    assert_eq!(report_after(3.100_000_001), Evidence::Missing);
+}
+
+#[test]
 fn one_paired_sample_after_a_verified_parked_pair_proves_part_of_a_short_drive() {
     let gears = consumption::gear_input(
         None,

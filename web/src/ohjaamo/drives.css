@@ -160,21 +160,17 @@
   gap: 15px;
   justify-content: space-between;
   padding: 0 2px 12px;
+  flex-wrap: wrap;
 }
 #app .day-caption h2 {
   font: 550 21px/1.3 var(--bodyfont);
   letter-spacing: -0.033em;
 }
-.day-caption h2 span,
 .day-caption > span,
 .stat-period,
 .stats-header span {
   color: var(--trim);
   font-weight: 410;
-}
-.day-caption h2 span {
-  margin-left: 5px;
-  font-size: 17px;
 }
 .day-caption > span {
   gap: 10px;
@@ -674,22 +670,12 @@ body:has(.enlarged) {
   flex-wrap: wrap;
 }
 .before-events span {
-  color: var(--trim);
-}
-.before-events b {
   color: var(--ink);
+  gap: 8px;
   font-weight: 470;
 }
-.before-events i {
-  height: 8px;
-  width: 8px;
-  border-radius: 50%;
-  background: #ffbf6a;
-}
-.before-body p {
-  margin: 17px 0 0;
-  font-size: 15px;
-  color: var(--trim);
+.before-events .ico {
+  color: var(--accent);
 }
 
 /* Keep the time selector handy while the archive grows. */
@@ -949,7 +935,6 @@ body:has(.enlarged) {
   #app .day-caption h2 {
     font-size: 19px;
   }
-  .day-caption h2 span,
   .day-caption > span {
     font-size: 15px;
   }
@@ -1325,10 +1310,6 @@ body:has(.enlarged) {
   #app .day-caption h2 {
     font-size: 17px;
   }
-  .day-caption h2 span {
-    margin-left: 2px;
-    font-size: 14px;
-  }
   .day-caption > span {
     font-size: 14px;
     gap: 5px;
@@ -1570,9 +1551,6 @@ body:has(.enlarged) {
   }
   .before-events {
     gap: 9px;
-  }
-  .before-body p {
-    font-size: 14px;
   }
 }
 @media (max-width: 370px) {

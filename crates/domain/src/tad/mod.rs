@@ -186,8 +186,26 @@ fn evidence(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) 
     }
 }
 
+// A shorter paired interval can improve coverage but must never hide
+// a higher share already demonstrated against the whole drive distance.
+fn prefer_interval(wide: Evidence, paired: Evidence, distance: Option<Change>) -> Evidence {
+    let Evidence::Observed {
+        share_percent: Some(share),
+        ..
+    } = paired
+    else {
+        return wide;
+    };
+    if let Evidence::Observed { assisted_km, .. } = wide
+        && distance.is_some_and(|d| assisted_km > d.miles * MILE_IN_KM * (share / 100.0))
+    {
+        return wide;
+    }
+    paired
+}
+
 // Independent assisted publications can fall just before or after a run
-// of paired samples. Prefer the longest directly comparable interval.
+// of paired samples. Inspect the longest directly comparable interval.
 fn measured(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) -> Evidence {
     let all = evidence(assisted, totals, distance);
     if !matches!(all, Evidence::Observed { total_km: None, .. }) {
@@ -203,13 +221,11 @@ fn measured(assisted: &[Reading], totals: &[Reading], distance: Option<Change>) 
         start: first.at,
         end: last.at,
     };
-    match evidence(inside(assisted, span), inside(totals, span), distance) {
-        Evidence::Observed {
-            share_percent: None,
-            ..
-        } => all,
-        paired => paired,
+    let paired = evidence(inside(assisted, span), inside(totals, span), distance);
+    if paired == Evidence::Inconsistent {
+        return paired;
     }
+    prefer_interval(all, paired, distance)
 }
 
 struct History<'a> {
@@ -262,7 +278,10 @@ impl History<'_> {
         self.odometer
             .between(ValueField::Odometer, start, end)
             .iter()
-            .all(|(_, value)| (value - miles).abs() <= 0.1)
+            .all(|&(_, value)| {
+                !Change::between(value.min(miles), value.max(miles))
+                    .exceeds(Change::between(0.0, 0.1))
+            })
     }
 
     fn observe(
@@ -273,23 +292,20 @@ impl History<'_> {
     ) -> Evidence {
         let during = inside(self.assisted, span);
         let inner = measured(during, inside(self.totals, span), distance);
-        let (Some(first), Some(last)) = (during.first(), during.last()) else {
-            return inner;
-        };
         if !matches!(inner, Evidence::Observed { .. } | Evidence::Missing) {
             return inner;
         }
         let from = self.assisted.partition_point(|r| r.at < span.start);
         let until = self.assisted.partition_point(|r| r.at <= span.end);
         let mut covered = span;
-        if first.at != span.start
+        if during.first().is_none_or(|first| first.at != span.start)
             && let Some(start) = pair.start.filter(|r| r.at == span.start)
             && let Some(prev) = self.assisted.get(..from).and_then(|r| r.last())
             && self.parked_pair(prev, span.start, start.value)
         {
             covered.start = prev.at;
         }
-        if last.at != span.end
+        if during.last().is_none_or(|last| last.at != span.end)
             && let Some(end) = pair.end.filter(|r| r.at == span.end)
             && let Some(next) = self.assisted.get(until)
             && self.parked_pair(next, span.end, end.value)
@@ -304,22 +320,12 @@ impl History<'_> {
             inside(self.totals, covered),
             distance,
         );
-        match (inner, extended) {
-            (
-                _,
-                Evidence::Observed {
-                    share_percent: Some(_),
-                    ..
-                },
-            ) => extended,
-            (
-                Evidence::Observed {
-                    share_percent: Some(_),
-                    ..
-                },
-                _,
-            ) => inner,
-            (_, Evidence::Observed { .. }) => extended,
+        match extended {
+            Evidence::Observed {
+                share_percent: Some(_),
+                ..
+            } => extended,
+            Evidence::Observed { .. } => prefer_interval(extended, inner, distance),
             _ => inner,
         }
     }

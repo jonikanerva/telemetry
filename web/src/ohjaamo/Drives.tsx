@@ -17,8 +17,7 @@ import {
   hasPreheat,
   energyUsed,
   tripName,
-  clockDate,
-  calendarLabel,
+  archiveDate,
   show,
 } from './data.js';
 
@@ -128,10 +127,7 @@ export function History() {
           return (
             <section key={key}>
               <div className="day-caption">
-                <h2>
-                  {clockDate(key, archive.today)}
-                  {clockDate(key, archive.today) !== calendarLabel(key) && <span> {calendarLabel(key)}</span>}
-                </h2>
+                <h2>{archiveDate(key, archive.today)}</h2>
                 <span>
                   {show(total.distance, 'km')}
                   <i />

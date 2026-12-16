@@ -34,7 +34,7 @@ export function probeTime(times: readonly number[], intervals: readonly Dot[], a
   return interval && interval.value !== null ? interval.at : null;
 }
 
-export type Track = { title: string; color: string; dots: readonly Dot[] };
+export type Track = { title: string; color: string; dots: readonly Dot[]; extend?: boolean };
 type Props = {
   readonly title: string;
   readonly tracks: readonly Track[];
@@ -127,10 +127,12 @@ function trace(track: Track, x: (v: number) => number, y: (v: number) => number,
     if (join && highlight && d.charging === true && prior && prior.value !== null) {
       up += 'M' + String(x(prior.at)) + ' ' + String(y(prior.value)) + 'L' + xx + ' ' + yy;
     }
-    line += (join ? 'L' : 'M') + xx + ' ' + yy + 'h0';
+    if (!line && track.extend) line = 'M0 ' + yy + 'H' + xx;
+    else line += (join ? 'L' : 'M') + xx + ' ' + yy + 'h0';
     if (d.end !== undefined) line += 'H' + String(x(d.end));
     prior = d;
   }
+  if (line && track.extend) line += 'H' + String(w);
   return (
     <g
       key={track.title}

@@ -14,6 +14,7 @@ for (const size of sizes) {
       await expect(rows.first().locator('.stop-used')).toContainText('1 %');
       const home = rows.filter({ hasText: '10,9 → 7,3 kW' });
       await expect(home).toHaveCount(1);
+      await expect(home).toContainText('Maanantai 23.11. 18:30 – Tiistai 24.11. 8:00');
       await expect(home.locator('.stop-used')).toContainText('2 %');
       await expect(home).toContainText('0,64 €');
       await expect(home.locator('.stop-up').first()).toBeVisible();
@@ -21,6 +22,7 @@ for (const size of sizes) {
       await accessible(page);
       await home.click();
       await expect(page).toHaveURL(/\/parkissa\/jakso$/);
+      await expect(page).toHaveTitle('Parkissa · Tesla');
       await expect(page.locator('.stop-number')).toContainText('2 %');
       await expect(page.locator('.stop-counter').first()).toContainText('1,5 kWh');
       await expect(page.locator('.stop-counter').last()).toContainText('≈ 8 km');
@@ -55,7 +57,8 @@ for (const size of sizes) {
         const activity = heating.locator('.stop-activities > span').filter({ hasText: name });
         await expect(activity.locator('svg')).toBeVisible();
       }
-      await expect(heating).toContainText('Muutos koskee koko akkua');
+      await expect(heating).not.toContainText('Muutos koskee koko akkua');
+      await expect(heating.locator('.stop-activities')).not.toContainText(/\d+:\d+/);
       await page.screenshot({ fullPage: true, path: info.outputPath('parking.png') });
       await accessible(page);
       await page.getByRole('button', { name: 'Uudempi pysäköinti' }).click();
@@ -152,7 +155,9 @@ test('opening either calendar month resolves one complete stay, on either side o
     await expect(page.locator('.charge-breakdown')).toHaveCount(1);
     await expect(page.locator('.stop-number')).toContainText('3 %');
     await expect(page.locator('.stop-counter').first()).toContainText('2,25 kWh');
-    await expect(page.locator('.drive-heading')).toContainText('20:00 – 1.');
+    await expect(page.locator('.drive-heading')).toContainText(
+      entry === '30.9.' ? '20:00 – Torstai 1.10.' : '20:00 – Sunnuntai 1.11.',
+    );
     await page.goBack();
     await expect(stay).toBeFocused();
   }

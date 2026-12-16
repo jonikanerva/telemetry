@@ -267,9 +267,12 @@ uses the reported `RatedRange` in miles converted to kilometres.
 Select a recent drive or an **Ajot** row. Travel between adjacent
 drives with the arrow buttons. The five views cover speed, charge
 level, battery use, temperature, and the 30 minutes before departure.
+Speed and temperature lines connect successive readings. Temperature
+extends the first and last readings to the drive edges. These visual
+estimates never add observations to the cursor, map, or calculations.
 The pre-departure interval starts no earlier than the previous return
-to Park. Active heater and defrost reports show activity only.
-The energy change covers the whole battery.
+to Park. Icons mark observed active functions. The energy change is
+the net battery change over the measured portion of that interval.
 
 The dashboard sends the journal's complete UTC `start` and `end`
 instants, including fractions, in the JSON body of `POST /api/v1/drive`.
@@ -314,15 +317,17 @@ paired readings and a positive total change. A separate assisted sample
 outside that interval cannot hide a valid pair. A partial label means
 the measured interval covers only part of the trip.
 
-With at least one assisted reading in the drive, a paired reading from
-the adjoining parking period can extend the interval. Require Park
+A paired reading from the adjoining parking period can extend the
+interval. Two verified parking pairs can bracket a short trip even
+without an assisted reading between the shifts. Require Park
 throughout, no recorded loss, a shift odometer reading, and a separate
 odometer observation within 30 seconds of the pair. All intervening
 odometer readings must agree within one step (0.1 mile). Look up to 24
 hours on each side. Never cross another departure. Without a matching
 total, a positive observed assisted change and both shift odometer
 readings give a lower bound against the recorded drive distance.
-The UI rounds that bound down and marks it with ≥.
+The UI rounds that bound down and marks it with ≥. A shorter paired
+interval cannot replace a higher proven minimum with a lower share.
 
 The journal odometer estimate bounds positive changes. A decrease,
 invalid counter, double zero, inconsistent distance, recorded loss, or

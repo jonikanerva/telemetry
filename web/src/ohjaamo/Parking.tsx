@@ -2,7 +2,7 @@ import './parking.css';
 import './power.css';
 import { useQuery } from '@tanstack/react-query';
 import type { CalendarSeries, ChargeDetail, Gaps } from 'telemetry-web-api-client';
-import { formatClock, formatDayMonth, formatFixed, formatSigned, formatDate } from '../format/format.js';
+import { formatClock, formatFixed, formatSigned } from '../format/format.js';
 import { Glyph } from './Glyph.js';
 import { useArchive, usePinned, More } from './Archive.js';
 import { DetailHeader, LostSelection, useDetail, useOpen } from './detail.js';
@@ -18,8 +18,8 @@ import {
   show,
   euros,
   duration,
-  periodTime,
-  clockDate,
+  archiveDate,
+  archiveTime,
   reach,
 } from './data.js';
 import {
@@ -37,9 +37,6 @@ import {
   type Stay,
 } from './stays.js';
 
-function stayTime(s: Stay, today: string) {
-  return clockDate(day(s.start), today) + ' ' + periodTime(s.start, s.end);
-}
 function amount(c: ChargeDetail) {
   if (c.cost.state !== 'estimate') return '–';
   return (c.cost.complete ? '' : 'Osasumma ') + euros(c.cost.euros);
@@ -180,7 +177,7 @@ export function Parking() {
                         )}
                         <span className="stop-compact-duration">{length}</span>
                       </b>
-                      <small>{stayTime(s, archive.today)}</small>
+                      <small>{archiveTime(s.start, s.end, archive.today)}</small>
                     </span>
                   </span>
                   <span className="stop-length">{length}</span>
@@ -236,7 +233,7 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
         </span>
         <span className="event-label">
           <b>{label}</b>
-          <small>{formatDayMonth(Date.parse(e.start)) + ' ' + periodTime(e.start, e.end)}</small>
+          <small>{archiveTime(e.start, e.end)}</small>
         </span>
         <span className="event-duration">
           {e.end ? duration(e.start, e.end) : e.state === 'end_unknown' ? 'Loppu ei tiedossa' : 'Kesken'}
@@ -345,7 +342,7 @@ function Climate({
           <div className="event-label">
             <b>{e.label}</b>
             <small>
-              {formatDayMonth(Date.parse(e.at))} {time(e.at)}
+              {archiveDate(day(e.at))} {time(e.at)}
             </small>
           </div>
         </div>
@@ -367,18 +364,24 @@ function Climate({
                 <Glyph name={e.icon} key={e.label + e.at} />
               ))}
             </span>
-            <strong>{delta === null ? '–' : formatSigned(delta, 2) + ' kWh'}</strong>
+            <strong>
+              {delta !== null && (
+                <>
+                  <small>Akun muutos</small>
+                  {formatSigned(delta, 2)} kWh
+                </>
+              )}
+            </strong>
             <Glyph name="down" className="deco-down" />
           </summary>
           <div className="stop-activities">
             {before.map((e) => (
-              <span key={e.label + e.at}>
+              <span key={e.label + e.at} title={'Ensimmäinen havainto klo ' + time(e.at)}>
                 <Glyph name={e.icon} size={18} />
-                {e.label} <b>{time(e.at)}</b>
+                {e.label}
               </span>
             ))}
           </div>
-          <p>Muutos koskee koko akkua. Yksittäisten toimintojen kulutusta ei tunneta.</p>
         </details>
       )}
     </>
@@ -510,9 +513,7 @@ export function StayDetail() {
       <DetailHeader
         selection={selection}
         title={stayName(s)}
-        subtitle={
-          formatDate(Date.parse(s.start)) + ' · ' + periodTime(s.start, s.end) + ' · ' + duration(s.start, s.until)
-        }
+        subtitle={archiveTime(s.start, s.end, undefined, true) + ' · ' + duration(s.start, s.until)}
       />
       <StayInfo key={s.start} s={s} />
     </article>

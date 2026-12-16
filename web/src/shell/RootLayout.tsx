@@ -70,9 +70,9 @@ function Sidebar() {
       '/energia/akku': t.battery,
     };
     const title = extra[path] ?? sections.find(([to]) => path === to || path.startsWith(to + '/'))?.[1];
-    document.title = title ? title + ' · Ohjaamo' : 'Ohjaamo';
+    document.title = title ? title + ' · Tesla' : 'Tesla';
     return () => {
-      document.title = 'Ohjaamo';
+      document.title = 'Tesla';
     };
   }, [path]);
   return (

@@ -12,11 +12,11 @@ import {
 import { Route } from '../route/Route.js';
 import { tadShare } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
-import { formatDate, formatDuration } from '../format/format.js';
+import { formatDuration, formatSigned } from '../format/format.js';
 import { channels, crosses, type Field } from '../inspection/trace.js';
 import { Glyph } from './Glyph.js';
 import { DetailHeader, LostSelection, useDetail } from './detail.js';
-import { periodTime, show, tadFor, time, tripName, place, day, tadQuery } from './data.js';
+import { archiveTime, periodTime, show, tadFor, tripName, place, day, tadQuery } from './data.js';
 import { Plot, type Track, type Dot } from './Plot.js';
 import { pctStyle } from './TripRow.js';
 import { Feedback } from './Shared.js';
@@ -28,13 +28,14 @@ function span(pair: DrivePair, unit: string) {
   return pair.start && pair.end ? show(pair.start.value) + ' → ' + show(pair.end.value, unit) : '–';
 }
 function Before({ view }: { readonly view: DriveView }) {
-  const events = [
-    { name: 'Ilmastointi', at: view.hvac_at },
-    { name: 'Akun lämmitys', at: view.heater_at },
-    { name: 'Sulatus', at: view.defrost_at },
-  ]
-    .filter((e) => e.at)
-    .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+  const events = (
+    [
+      { name: 'Ilmastointi', icon: 'air', observed: view.hvac_at },
+      { name: 'Sulatus', icon: 'defrost', observed: view.defrost_at },
+      { name: 'Akun lämmitys', icon: 'warm', observed: view.heater_at },
+      { name: 'Lataus', icon: 'charge', observed: view.charging_observed },
+    ] as const
+  ).filter((e) => e.observed);
   return (
     <div className="before-body">
       <div className="before-values">
@@ -48,21 +49,21 @@ function Before({ view }: { readonly view: DriveView }) {
         </div>
         <div className="value">
           <span>Akun muutos</span>
-          <b>{show(view.before_energy_change_kwh, 'kWh', 2)}</b>
+          <b>
+            {view.before_energy_change_kwh === null ? '–' : formatSigned(view.before_energy_change_kwh, 2) + ' kWh'}
+          </b>
         </div>
       </div>
-      <div className="before-events">
-        {events.length
-          ? events.map((e) => (
-              <span key={e.name}>
-                <i />
-                {e.at && time(e.at)}
-                <b>{e.name}</b>
-              </span>
-            ))
-          : 'Ei havaittua esilämmitystä.'}
-      </div>
-      <p>{view.charging_observed ? 'Lataus havaittu. ' : ''}Muutos koskee koko akkua.</p>
+      {events.length > 0 && (
+        <div className="before-events" role="group" aria-label="Havaitut toiminnot">
+          {events.map((e) => (
+            <span key={e.name}>
+              <Glyph name={e.icon} size={19} />
+              {e.name}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -95,6 +96,12 @@ function Graph({
   if (mode === 'Ennen lähtöä') return <Before view={view} />;
   const track = (field: Field, title: string, color = 'var(--accent)'): Track => {
     const points = view.during[field];
+    if (mode === 'Lämpötilat' || mode === 'Nopeus') {
+      // These are visual joins. Only real samples can drive the map,
+      // keyboard steps, hover readout, and statistics.
+      const dots = points.flatMap((p) => (p.value === null ? [] : [{ at: Date.parse(p.at), value: p.value }]));
+      return { title, color, dots, extend: mode === 'Lämpötilat' };
+    }
     const dots = points.map((p, i) => {
       const at = Date.parse(p.at),
         prior = points[i - 1];
@@ -299,7 +306,7 @@ export function DriveDetail() {
       <DetailHeader
         selection={selection}
         title={tripName(item)}
-        subtitle={formatDate(Date.parse(item.event.start)) + ' · ' + periodTime(item.event.start, item.event.end)}
+        subtitle={archiveTime(item.event.start, item.event.end, undefined, true)}
       />
       <DriveRead key={item.event.start} item={item} tad={tadFor(selection.tad, item)} />
     </article>

@@ -29,7 +29,7 @@ for (const [path, title] of pages) {
       const active = page.locator('.navigation a[aria-current="page"]');
       await expect(active).toHaveCount(1);
       await expect(active).toHaveAttribute('href', path);
-      await expect(page).toHaveTitle((path === '/auto' ? 'Auto' : title) + ' · Ohjaamo');
+      await expect(page).toHaveTitle((path === '/auto' ? 'Auto' : title) + ' · Tesla');
     }
   });
 }
@@ -94,6 +94,7 @@ for (const size of sizes) {
     }) => {
       await dashboard(page, baseURL, 'ohjaamo');
       await page.goto('/ajot');
+      await expect(page.locator('.day-caption h2').first()).toHaveText('Tiistai 24.11.');
       const rows = page.locator('.journey-row');
       await expect(rows).toHaveCount(3);
       await page.getByRole('button', { name: 'Näytä vanhempia ajoja' }).click();
