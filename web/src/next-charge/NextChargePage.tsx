@@ -72,8 +72,11 @@ function Calculator({
   const reached = index === 0;
   const quote = answer?.recommendation;
   const offer = !reached && quote?.state === 'offer' ? quote : null;
-  const stale = plan.battery?.fresh !== true;
-  const rating = offer && !stale ? bands[offer.band] : null;
+  const rating = offer ? bands[offer.band] : null;
+  const lastLevel =
+    plan.battery && !plan.battery.fresh
+      ? 'Viimeisin lukema ' + formatDateTimeNear(Date.parse(plan.battery.at), Date.parse(plan.generated_at))
+      : undefined;
   const finish = offer ? Math.ceil(Date.parse(offer.to) / 60000) * 60000 : 0;
   const duration = offer ? finish / 60000 - Math.floor(Date.parse(offer.from) / 60000) : null;
   const timing = duration === null ? null : Math.max(1, duration) * 60000;
@@ -91,6 +94,8 @@ function Calculator({
       className={'battery-endpoint ' + (now ? 'now' : 'offer')}
       role="group"
       aria-label={now ? 'Nykyinen varaus' : 'Valittu varaustaso'}
+      aria-description={now ? lastLevel : undefined}
+      title={now ? lastLevel : undefined}
     >
       <div className="reading-pair">
         <b>
@@ -108,30 +113,20 @@ function Calculator({
     <section className="charging-view" data-band={tone} style={style} aria-labelledby="calc-title">
       <header className="charge-top">
         <h1 id="calc-title">{dashboard.charge}</h1>
-        {stale && plan.battery && (
-          <button type="button" className="stale-plan" onClick={retry}>
-            Viimeisin lukema {formatDateTimeNear(Date.parse(plan.battery.at), Date.parse(plan.generated_at))} ·{' '}
-            {fi.refresh}
-          </button>
-        )}
       </header>
       <div className="decision" id="answer" aria-live="polite" aria-atomic="true">
         <div className="price-outcome">
           <div className="price-grade">
-            {rating ? (
-              rating[0] === 'best' ? (
-                <span className="best-icon" aria-hidden="true">
-                  🤑
-                </span>
-              ) : (
-                <i className="price-light" aria-hidden="true" />
-              )
+            {reached ? (
+              <Glyph name="batteryFull" size={26} />
+            ) : rating?.[0] === 'best' ? (
+              <span className="best-icon" aria-hidden="true">
+                🤑
+              </span>
+            ) : rating ? (
+              <i className="price-light" aria-hidden="true" />
             ) : null}
-            {reached
-              ? stale
-                ? 'Viimeisin varaus'
-                : 'Tavoite saavutettu'
-              : (rating?.[1] ?? (offer ? 'Arvio' : 'Hinta puuttuu'))}
+            {reached ? 'Tavoite saavutettu' : (rating?.[1] ?? 'Hinta puuttuu')}
           </div>
           <div className="price-big">
             {reached ? '0,00' : offer ? formatFixed(offer.euros, 2) : '–'}

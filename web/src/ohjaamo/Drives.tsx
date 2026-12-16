@@ -4,7 +4,7 @@ import type { ActivityItem } from 'telemetry-web-api-client';
 import { formatDuration, formatNumber } from '../format/format.js';
 import { dashboard as t } from './labels.js';
 import { TripRows, pctStyle } from './TripRow.js';
-import { More, useArchive } from './Archive.js';
+import { More, useArchive, usePinned } from './Archive.js';
 import { Feedback } from './Shared.js';
 import { Glyph } from './Glyph.js';
 import {
@@ -17,8 +17,7 @@ import {
   hasPreheat,
   energyUsed,
   tripName,
-  clockDate,
-  calendarLabel,
+  archiveDate,
   show,
 } from './data.js';
 
@@ -36,9 +35,10 @@ function Drives({
   readonly tools: ReactNode;
   readonly children: ReactNode;
 }) {
+  const pinned = usePinned(35);
   return (
     <section className="rides-page">
-      <header className="ride-page-top">
+      <header className="ride-page-top" data-pinned={pinned}>
         <div className="ride-heading">
           <h1>{t.drives}</h1>
           {summary}
@@ -127,10 +127,7 @@ export function History() {
           return (
             <section key={key}>
               <div className="day-caption">
-                <h2>
-                  {clockDate(key, archive.today)}
-                  {clockDate(key, archive.today) !== calendarLabel(key) && <span> {calendarLabel(key)}</span>}
-                </h2>
+                <h2>{archiveDate(key, archive.today)}</h2>
                 <span>
                   {show(total.distance, 'km')}
                   <i />
@@ -322,7 +319,7 @@ export function Statistics() {
         </section>
         <section>
           <h3>
-            <Glyph name="warm" /> Esilämmitys talvella
+            <Glyph name="air" /> Esilämmitys talvella
           </h3>
           <Bars
             groups={[

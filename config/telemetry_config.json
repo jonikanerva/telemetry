@@ -93,6 +93,9 @@
     "Version": {
       "interval_seconds": 1
     },
+    "SelfDrivingSoftwareVersion": {
+      "interval_seconds": 3600
+    },
     "SoftwareUpdateInProgress": {
       "interval_seconds": 1
     },
@@ -498,8 +501,8 @@
       "interval_seconds": 1
     },
     "MilesSinceReset": {
-      "interval_seconds": 60,
-      "minimum_delta": 1
+      "interval_seconds": 30,
+      "include_fields": ["SelfDrivingMilesSinceReset"]
     },
     "SelfDrivingMilesSinceReset": {
       "interval_seconds": 60,

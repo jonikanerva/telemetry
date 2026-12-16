@@ -12,7 +12,12 @@ export const tyres = [
   ['TpmsPressureRr', wheels.rear_right],
 ] as const;
 
-type Format = 'bar' | '%' | 'min' | 'version' | 'flags' | 'state' | 'sentry' | 'yesNo';
+// Tesla reports tyre pressure in bar. Round only for the display.
+export function pressurePsi(bar: number) {
+  return bar * 14.503773773;
+}
+
+type Format = 'PSI' | '%' | 'min' | 'version' | 'flags' | 'state' | 'sentry' | 'yesNo';
 
 function warning(flags: Record<string, boolean>): string {
   const affected: string[] = Object.entries(wheels).flatMap(([key, name]) => (flags[key] === true ? [name] : []));
@@ -47,7 +52,8 @@ export function readingText(value: SignalValue | undefined, format: Format): str
       break;
     case 'integer':
     case 'number':
-      if (format === 'bar' || format === '%' || format === 'min') return `${formatNumber(value.value, 2)} ${format}`;
+      if (format === 'PSI') return `${formatNumber(pressurePsi(value.value), 0)} PSI`;
+      if (format === '%' || format === 'min') return `${formatNumber(value.value, 2)} ${format}`;
       break;
   }
   return fi.technical.unknown;

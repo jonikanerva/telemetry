@@ -50,8 +50,10 @@ test('a sparse battery report keeps loss markers, independent temperature eviden
   await expect(page.locator('.capacity-stats')).toBeVisible();
   const graph = page.getByRole('slider');
   await expect(graph).toBeVisible();
-  const d = await graph.locator('g path').first().getAttribute('d');
+  const d = await graph.locator('path.series-line').getAttribute('d');
   expect(d?.match(/M/g)?.length).toBeGreaterThan(1);
+  const fill = await graph.locator('.charge-area path').first().getAttribute('d');
+  expect(fill?.match(/M/g)?.length).toBe(d?.match(/L/g)?.length);
   await expect(page.locator('.battery-more')).not.toContainText('0 %');
   await accessible(page);
 });

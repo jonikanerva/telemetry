@@ -2,11 +2,11 @@ import './rows.css';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap, type ActivityItem, type RouteShape, type TadDrive } from 'telemetry-web-api-client';
+import { tadShare } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
 import { Glyph } from './Glyph.js';
-import { clockDate, day, driveWh, duration, periodTime, show, tadFor, time, tripName } from './data.js';
+import { archiveDate, clockDate, day, driveWh, duration, periodTime, show, tadFor, time, tripName } from './data.js';
 import { useOpen } from './detail.js';
-import { formatDate } from '../format/format.js';
 
 export function pctStyle(percent: number): CSSProperties & { '--pct': string } {
   return { '--pct': String(Math.min(Math.max(0, percent), 100)) + '%' };
@@ -107,11 +107,12 @@ function Batch({
     const evidence = tadFor(tad, item);
     const known = evidence?.kind === 'observed' ? evidence : null;
     const share = known?.share_percent;
+    const observed = tadShare(evidence) ?? (known && !assist ? show(known.assisted_km, 'km') : '–');
     const title = tripName(item);
     const label = home
       ? clockDate(day(e.start), today) + ' ' + periodTime(e.start, e.end)
       : assist
-        ? formatDate(Date.parse(e.start)) + ' · ' + time(e.start)
+        ? archiveDate(day(e.start), today) + ' · ' + time(e.start)
         : periodTime(e.start, e.end);
     const a = v.soc_start_percent?.value,
       b = v.soc_end_percent?.value;
@@ -165,8 +166,18 @@ function Batch({
         )}
         {!home && !assist && <span className="trip-eff">{show(driveWh(item), 'Wh/km', 0)}</span>}
         <span className={home ? 'r-tad' : 'trip-share'}>
-          <span title={evidence && evidence.kind !== 'observed' ? fi.tad.reasons[evidence.kind] : undefined}>
-            TAD {show(share, '%', 0)}
+          <span
+            className={home ? 'tad' : undefined}
+            title={
+              evidence && evidence.kind !== 'observed'
+                ? fi.tad.reasons[evidence.kind]
+                : known?.minimum_share_percent != null
+                  ? fi.tad.minimum
+                  : undefined
+            }
+          >
+            {home && <Glyph name="wheel" size={17} />}
+            TAD {observed}
           </span>
           {known?.partial ? <small>osasta ajoa</small> : share != null ? <i style={pctStyle(share)} /> : null}
         </span>

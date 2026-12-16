@@ -1702,10 +1702,15 @@ export type TadDrive = {
 export type TadEvidence = {
     assisted_km: number;
     /**
-     * First and last assisted readings within the drive, inclusive.
+     * Observed counter interval. A verified parked pair may bracket either boundary.
      */
     from: Instant;
     kind: 'observed';
+    /**
+     * Observed assisted distance as a minimum share of the whole
+     * odometer distance. Only present without an exact counter ratio.
+     */
+    minimum_share_percent: number | null;
     partial: boolean;
     /**
      * Null without a positive matching total.
@@ -1736,6 +1741,10 @@ export type TadView = {
     gaps: Gaps;
     generated_at: Instant;
     latest: TadCounters | null;
+    /**
+     * Latest `SelfDrivingSoftwareVersion` reported by the car, independent of drive history.
+     */
+    software_version: string | null;
     status: BatteryStatus | null;
     truncated: boolean;
 };

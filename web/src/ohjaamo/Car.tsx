@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { VehicleSnapshot, Signal } from 'telemetry-web-api-client';
 import { batteryQuery } from '../battery/battery-query.js';
-import { tyres, readingText } from '../vehicle/readings.js';
+import { tyres, pressurePsi, readingText } from '../vehicle/readings.js';
 import { Glyph } from './Glyph.js';
 import { Feedback } from './Shared.js';
 import { TripRows } from './TripRow.js';
@@ -148,7 +148,7 @@ function TireReadings({ signals }: { readonly signals: VehicleSnapshot['signals'
   const flags = [signals.TpmsHardWarnings, signals.TpmsSoftWarnings];
   return (
     <div className="b-pressure">
-      <span>Rengaspaineet · bar</span>
+      <span>Rengaspaineet · PSI</span>
       <div className="pressure">
         <svg className="axle" viewBox="0 0 46 64" fill="none" aria-hidden="true">
           <g stroke="currentColor" strokeWidth="1.6">
@@ -164,12 +164,15 @@ function TireReadings({ signals }: { readonly signals: VehicleSnapshot['signals'
             ))}
           </g>
         </svg>
-        {tyres.map(([key, title]) => (
-          <b key={key} title={title}>
-            <span className="visually-hidden">{title} </span>
-            {show(numeric(signals[key]))}
-          </b>
-        ))}
+        {tyres.map(([key, title]) => {
+          const bar = numeric(signals[key]);
+          return (
+            <b key={key} title={title}>
+              <span className="visually-hidden">{title} </span>
+              {bar === null ? '–' : show(pressurePsi(bar), '', 0)}
+            </b>
+          );
+        })}
       </div>
       {flags
         .filter((s) => s?.value.kind === 'flags' && Object.values(s.value.flags).some(Boolean))
@@ -219,6 +222,8 @@ export function Car() {
   const battery = useQuery(batteryQuery('24h'));
   const view = snapshot.data,
     s = view?.signals;
+  const tadVersion = extra.data?.softwareVersion;
+  const carVersion = installed(s?.Version ?? null);
   const odo = numeric(s?.Odometer);
   const own = reach(
     level !== null && current.data?.capacity != null ? (current.data.capacity * level) / 100 : null,
@@ -254,6 +259,7 @@ export function Car() {
       ) : view.vehicle.last_received_at === null ? (
         <Feedback kind="empty" />
       ) : null}
+      {extra.isError && <Feedback kind="partial">TAD-tietoja ei saatu.</Feedback>}
       <div className="cockpit">
         <Dial level={level} own={own} rated={tesla} limit={numeric(s?.ChargeLimitSoc)} />
         <Juniper />
@@ -285,13 +291,19 @@ export function Car() {
           <TireReadings signals={view.signals} />
         </div>
       </div>
-      {(installed(view.signals.Version) || flag(s?.SoftwareUpdateAvailable)) && (
+      {(carVersion || tadVersion || flag(s?.SoftwareUpdateAvailable)) && (
         <div className="b-versions">
           <div className="versions">
-            {installed(view.signals.Version) && (
+            {carVersion && (
               <div>
                 <span>Auto</span>
-                <b>{installed(view.signals.Version)}</b>
+                <b>{carVersion}</b>
+              </div>
+            )}
+            {tadVersion && (
+              <div>
+                <span>TAD</span>
+                <b>{tadVersion}</b>
               </div>
             )}
             {flag(s?.SoftwareUpdateAvailable) && (

@@ -1,4 +1,5 @@
 import './drives.css';
+import { useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { archiveBounds, monthAt, useToday } from './data.js';
@@ -19,6 +20,16 @@ const months = [
   'Marraskuu',
   'Joulukuu',
 ];
+function observeScroll(update: () => void) {
+  window.addEventListener('scroll', update, { passive: true });
+  return () => {
+    window.removeEventListener('scroll', update);
+  };
+}
+export function usePinned(offset: number) {
+  return useSyncExternalStore(observeScroll, () => window.scrollY > offset);
+}
+
 export function useArchive(path: '/parkissa' | '/ajot') {
   const client = useQueryClient();
   const search = useSearch({ strict: false });

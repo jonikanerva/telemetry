@@ -73,6 +73,19 @@ export function clockDate(date: string, today: string) {
 export function calendarLabel(date: string, year = false) {
   return String(Number(date.slice(8))) + '.' + String(Number(date.slice(5, 7))) + '.' + (year ? date.slice(0, 4) : '');
 }
+// The day key is already a Helsinki calendar date. Use UTC for calendar
+// arithmetic so the browser's own timezone cannot move it to yesterday.
+const weekday = new Intl.DateTimeFormat('fi-FI', { weekday: 'long', timeZone: 'UTC' });
+export function archiveDate(date: string, today?: string, year = false) {
+  const name = weekday.format(Date.parse(date + 'T00:00:00Z'));
+  const prefix = date === today ? t.today + ' ' : today && date === adjust(today, -1) ? t.yesterday + ' ' : '';
+  return prefix + name.charAt(0).toUpperCase() + name.slice(1) + ' ' + calendarLabel(date, year);
+}
+export function archiveTime(start: string, end: string | null, today?: string, year = false) {
+  const first = archiveDate(day(start), today, year) + (year ? ' · ' : ' ') + time(start);
+  if (!end) return first + ' alkaen';
+  return first + ' – ' + (day(start) === day(end) ? '' : archiveDate(day(end), today) + ' ') + time(end);
+}
 export function dates(start: string, end: string) {
   return calendarLabel(start, start.slice(0, 4) !== end.slice(0, 4)) + '–' + calendarLabel(end, true);
 }
@@ -352,6 +365,7 @@ export function useExtras(
     queryFn: async ({ signal }) => {
       const tad: TadDrive[] = [],
         charges: ChargeDetail[] = [];
+      let softwareVersion: string | null = null;
       let latest = null as import('telemetry-web-api-client').TadView['latest'];
       let cut = false;
       for (const date of dates) {
@@ -359,7 +373,10 @@ export function useExtras(
         const query = { end: date, days: '30' } as const;
         if (kind === 'tad') {
           const data = await client.query(tadQuery(query));
-          if (date === end) latest = data.latest;
+          if (date === end) {
+            latest = data.latest;
+            softwareVersion = data.software_version;
+          }
           cut ||= data.truncated;
           tad.push(...data.drives);
         } else {
@@ -368,7 +385,7 @@ export function useExtras(
           charges.push(...data.sessions);
         }
       }
-      return { tad, charges, latest, cut };
+      return { tad, charges, latest, softwareVersion, cut };
     },
   });
 }

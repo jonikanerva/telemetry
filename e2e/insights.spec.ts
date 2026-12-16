@@ -9,10 +9,11 @@ test('the main view keeps warnings attributable to a wheel and does not invent s
   const external = recordForeignRequests(page, baseURL ?? '');
   await page.goto('/auto');
   const panel = page.locator('.b-pressure');
+  await expect(panel).toContainText('Rengaspaineet · PSI');
   await expect(panel).toContainText('Painevaroitus · Oikea eturengas');
   await expect(panel.locator('b')).toHaveText([
-    /Vasen eturengas.*2,8/,
-    /Oikea eturengas.*2,8/,
+    /Vasen eturengas.*41/,
+    /Oikea eturengas.*40/,
     /Vasen takarengas.*–/,
     /Oikea takarengas.*–/,
   ]);
@@ -25,6 +26,24 @@ test('the main view keeps warnings attributable to a wheel and does not invent s
     await accessible(page);
   }
   expect(external).toEqual([]);
+});
+test('a failed TAD read is visible on Auto and the rail can restore the version and trip shares', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/tad?**', (r) => r.fulfill({ status: 200, json: { malformed: true } }));
+  await page.goto('/auto');
+  const warning = page.getByText('TAD-tietoja ei saatu.');
+  await expect(warning).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('.versions')).toContainText('2026.40.1');
+  await expect(page.locator('.versions')).not.toContainText('14.2.1');
+  await expect(page.locator('.row-trip')).toHaveCount(3);
+  await page.unroute('**/api/v1/tad?**');
+  await page.locator('.rail-time').click();
+  await expect(page.locator('.versions')).toContainText('14.2.1');
+  await expect(page.locator('.row-trip').first()).toContainText('TAD 100 %');
+  await expect(warning).toHaveCount(0);
 });
 test('a calendar read contains evidence but no positions, and the protected shape batch is bounded', async ({
   page,

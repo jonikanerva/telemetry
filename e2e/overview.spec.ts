@@ -29,7 +29,7 @@ for (const [path, title] of pages) {
       const active = page.locator('.navigation a[aria-current="page"]');
       await expect(active).toHaveCount(1);
       await expect(active).toHaveAttribute('href', path);
-      await expect(page).toHaveTitle((path === '/auto' ? 'Auto' : title) + ' · Ohjaamo');
+      await expect(page).toHaveTitle((path === '/auto' ? 'Auto' : title) + ' · Tesla');
     }
   });
 }
@@ -56,6 +56,8 @@ for (const size of sizes) {
       await expect(page.locator('.odometer')).toContainText('12 801 km');
       await expect(page.locator('.pressure b')).toHaveCount(4);
       await expect(page.locator('.versions')).toContainText('2026.40.1');
+      await expect(page.locator('.versions > div').filter({ hasText: 'TAD' }).locator('b')).toHaveText('14.2.1');
+      await expect(page.locator('.versions')).not.toContainText('Kartat');
       await expect(page.locator('.navigation a')).toHaveText(['Auto', 'Ajot', 'Parkissa', 'Energia', 'Lataus']);
       await expect(page.locator('.rail-time')).toContainText('13:55');
       await expect(page.getByRole('button', { name: 'Kirjaudu ulos' })).toHaveCount(0);
@@ -69,6 +71,8 @@ for (const size of sizes) {
       await expect(page.locator('.row-trip')).toHaveCount(3);
       await expect(page.locator('.row-trip').first()).toContainText('Työpaikka → Koti');
       await expect(page.locator('.row-trip').first()).toContainText('29 km');
+      await expect(page.locator('.row-trip').first()).toContainText('TAD 100 %');
+      await expect(page.locator('.row-trip').first()).toContainText('osasta ajoa');
       await expect(page.getByRole('img', { name: 'Ajoreitin muoto' })).toHaveCount(3);
       expect(batches).toHaveLength(1);
       expect(foreign).toEqual([]);
@@ -90,6 +94,7 @@ for (const size of sizes) {
     }) => {
       await dashboard(page, baseURL, 'ohjaamo');
       await page.goto('/ajot');
+      await expect(page.locator('.day-caption h2').first()).toHaveText('Tiistai 24.11.');
       const rows = page.locator('.journey-row');
       await expect(rows).toHaveCount(3);
       await page.getByRole('button', { name: 'Näytä vanhempia ajoja' }).click();

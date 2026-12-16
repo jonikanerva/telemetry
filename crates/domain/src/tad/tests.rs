@@ -36,6 +36,11 @@ fn reset_counters_require_a_positive_total_and_allow_zero_assistance() {
 }
 
 fn report(values: &[(i32, i64, f64)], gaps: &Limited<Gap>) -> Evidence {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    drive(values, &gears, gaps).evidence
+}
+
+fn drive(values: &[(i32, i64, f64)], gears: &GearInput, gaps: &Limited<Gap>) -> Drive {
     let rows: Vec<_> = values
         .iter()
         .map(|&(field, minute, value)| {
@@ -56,7 +61,7 @@ fn report(values: &[(i32, i64, f64)], gaps: &Limited<Gap>) -> Evidence {
         start: at(0),
         end: at(10),
     };
-    drives(&[span], &rows, gaps).items[0].evidence
+    drives(&[span], gears, &rows, gaps).items.pop().unwrap()
 }
 
 fn observed(values: &[(i32, i64, f64)]) -> Evidence {
@@ -179,7 +184,7 @@ fn real_excesses_and_counter_decreases_stay_invalid() {
 }
 
 #[test]
-fn missing_is_not_zero_and_outside_samples_never_count() {
+fn missing_is_not_zero_and_unverified_outside_samples_never_count() {
     assert_eq!(observed(&[]), Evidence::Missing);
     assert_eq!(
         observed(&[(ASSISTED, -1, 4.0), (ASSISTED, 5, 5.0), (ASSISTED, 11, 6.0)]),
@@ -200,6 +205,256 @@ fn missing_is_not_zero_and_outside_samples_never_count() {
             share_percent: None
         }
     );
+}
+
+#[test]
+fn unpaired_publications_do_not_hide_a_measured_interval() {
+    let values = [
+        (ASSISTED, 1, 5.0),
+        (ASSISTED, 2, 6.0),
+        (TOTAL, 2, 12.0),
+        (ASSISTED, 7, 9.0),
+        (TOTAL, 7, 15.0),
+        (ASSISTED, 8, 10.0),
+    ];
+    assert_eq!(
+        observed(&values),
+        Evidence::Observed {
+            from: at(2),
+            to: at(7),
+            assisted_km: 3.0 * MILE_IN_KM,
+            total_km: Some(3.0 * MILE_IN_KM),
+            share_percent: Some(100.0)
+        }
+    );
+    let mut broken = values.to_vec();
+    broken.push((ASSISTED, 9, 0.0));
+    assert_eq!(observed(&broken), Evidence::Inconsistent);
+}
+
+#[test]
+fn incomplete_odometer_edges_cannot_displace_a_paired_percentage() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    for (first, last) in [(1, 10), (0, 9), (-1, 10)] {
+        let values = [
+            (5, first, 100.0),
+            (5, last, 103.0),
+            (ASSISTED, 1, 10.0),
+            (ASSISTED, 4, 11.0),
+            (TOTAL, 4, 18.0),
+            (ASSISTED, 9, 12.0),
+            (TOTAL, 9, 20.0),
+        ];
+        let result = drive(&values, &gears, &Limited::default());
+        assert_eq!(
+            result.evidence,
+            Evidence::Observed {
+                from: at(4),
+                to: at(9),
+                assisted_km: MILE_IN_KM,
+                total_km: Some(2.0 * MILE_IN_KM),
+                share_percent: Some(50.0),
+            }
+        );
+        assert_eq!(result.minimum_share_percent, None);
+    }
+}
+
+#[test]
+fn a_shorter_unassisted_window_cannot_hide_observed_assistance() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let values = [
+        (5, 0, 100.0),
+        (5, 10, 103.0),
+        (ASSISTED, 1, 21.0),
+        (ASSISTED, 4, 22.0),
+        (TOTAL, 4, 40.0),
+        (ASSISTED, 9, 22.0),
+        (TOTAL, 9, 41.0),
+    ];
+    let result = drive(&values, &gears, &Limited::default());
+    assert_eq!(
+        result.evidence,
+        Evidence::Observed {
+            from: at(1),
+            to: at(9),
+            assisted_km: MILE_IN_KM,
+            total_km: None,
+            share_percent: None
+        }
+    );
+    assert!((result.minimum_share_percent.unwrap() - 100.0 / 3.0).abs() < 1e-10);
+}
+
+#[test]
+fn two_verified_parked_pairs_cover_a_trip_without_a_mid_drive_sample() {
+    let gears = consumption::gear_input(
+        None,
+        vec![
+            (at(10), Gear::Park),
+            (at(0), Gear::Moving),
+            (at(-20), Gear::Park),
+        ],
+        3,
+    );
+    let values = [
+        (5, 0, 100.0),
+        (5, 10, 102.0),
+        (ASSISTED, -5, 39.0),
+        (TOTAL, -5, 40.0),
+        (5, -5, 100.0),
+        (ASSISTED, 20, 40.0),
+        (TOTAL, 20, 42.0),
+        (5, 20, 102.0),
+    ];
+    let tested = |rows: &[_]| drive(rows, &gears, &Limited::default()).evidence;
+    assert_eq!(
+        tested(&values),
+        Evidence::Observed {
+            from: at(-5),
+            to: at(20),
+            assisted_km: MILE_IN_KM,
+            total_km: Some(2.0 * MILE_IN_KM),
+            share_percent: Some(50.0)
+        }
+    );
+    assert_eq!(tested(&values[..7]), Evidence::Missing);
+    let mut moved = gears;
+    moved.readings.push((at(16), Gear::Moving));
+    moved.readings.push((at(17), Gear::Park));
+    assert_eq!(
+        drive(&values, &moved, &Limited::default()).evidence,
+        Evidence::Missing
+    );
+}
+
+#[test]
+fn one_odometer_step_survives_decimal_roundoff_but_a_larger_change_does_not() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let report_after = |value| {
+        drive(
+            &[
+                (5, 0, 1.0),
+                (5, 10, 3.0),
+                (ASSISTED, 2, 0.5),
+                (TOTAL, 2, 1.0),
+                (ASSISTED, 20, 1.5),
+                (TOTAL, 20, 2.0),
+                (5, 20, value),
+            ],
+            &gears,
+            &Limited::default(),
+        )
+        .evidence
+    };
+    assert!(matches!(report_after(3.1), Evidence::Observed { .. }));
+    assert_eq!(report_after(3.100_000_001), Evidence::Missing);
+}
+
+#[test]
+fn one_paired_sample_after_a_verified_parked_pair_proves_part_of_a_short_drive() {
+    let gears = consumption::gear_input(
+        None,
+        vec![
+            (at(10), Gear::Park),
+            (at(0), Gear::Moving),
+            (at(-20), Gear::Park),
+        ],
+        3,
+    );
+    let mut values = vec![
+        (5, 0, 100.0),
+        (5, 10, 102.0),
+        (ASSISTED, -5, 39.0),
+        (TOTAL, -5, 40.0),
+        (ASSISTED, 5, 40.0),
+        (TOTAL, 5, 41.0),
+    ];
+    let missing = |rows: &[_]| drive(rows, &gears, &Limited::default()).evidence;
+    assert_eq!(missing(&values), Evidence::Missing);
+    values.push((5, -5, 100.0));
+    assert_eq!(
+        missing(&values),
+        Evidence::Observed {
+            from: at(-5),
+            to: at(5),
+            assisted_km: MILE_IN_KM,
+            total_km: Some(MILE_IN_KM),
+            share_percent: Some(100.0)
+        }
+    );
+    let gap = Gap {
+        kind: GapKind::QueueFull,
+        from: at(-4),
+        to: at(-3),
+        count: GapCount {
+            value: 1,
+            of: CountUnit::Records,
+        },
+    };
+    assert_eq!(
+        drive(
+            &values,
+            &gears,
+            &Limited {
+                items: vec![gap],
+                truncated: false
+            }
+        )
+        .evidence,
+        Evidence::Missing
+    );
+    values.push((5, -2, 100.5));
+    assert_eq!(missing(&values), Evidence::Missing);
+}
+
+#[test]
+fn a_stationary_reconnect_can_bound_the_last_drive_but_a_new_departure_cannot() {
+    let values = [
+        (5, 0, 100.0),
+        (5, 10, 102.0),
+        (ASSISTED, 5, 21.0),
+        (TOTAL, 6, 40.0),
+        (ASSISTED, 60, 21.5),
+        (TOTAL, 60, 41.0),
+        (5, 60, 102.05),
+    ];
+    let mut gears =
+        consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let tested = drive(&values, &gears, &Limited::default());
+    assert!(matches!(
+        tested.evidence,
+        Evidence::Observed {
+            share_percent: None,
+            ..
+        }
+    ));
+    assert_eq!(tested.minimum_share_percent, Some(25.0));
+    gears.readings.push((at(60), Gear::Moving));
+    assert_eq!(
+        drive(&values, &gears, &Limited::default()).evidence,
+        Evidence::Missing
+    );
+}
+
+#[test]
+fn unpaired_miles_give_a_floor_only_with_two_shift_odometer_readings() {
+    let gears = consumption::gear_input(None, vec![(at(10), Gear::Park), (at(0), Gear::Moving)], 2);
+    let mut values = [
+        (5, 0, 100.0),
+        (5, 10, 104.0),
+        (ASSISTED, 1, 10.0),
+        (ASSISTED, 7, 13.0),
+        (TOTAL, 2, 30.0),
+        (TOTAL, 8, 33.0),
+    ];
+    let minimum = |rows: &[_]| drive(rows, &gears, &Limited::default()).minimum_share_percent;
+    assert_eq!(minimum(&values), Some(75.0));
+    values[0].1 = -1;
+    assert_eq!(minimum(&values), None);
+    values[0].1 = 0;
+    values[1].1 = 9;
+    assert_eq!(minimum(&values), None);
 }
 
 #[test]

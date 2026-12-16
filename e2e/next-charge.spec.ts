@@ -72,15 +72,19 @@ for (const [size, width, height] of [
       await accessible(page);
       await slider.press('ArrowLeft');
       await expect(answer).toContainText('Todella halpaa');
+      await expect(answer.locator('.best-icon')).toHaveText('🤑');
       await expect(answer).toContainText('0,49 €');
       await expect(answer).toContainText('6,50 c/kWh');
       await slider.press('Home');
       await expect(answer).toContainText('Ei ladattavaa');
+      await expect(answer.locator('.price-grade svg')).toBeVisible();
       await expect(answer).toContainText('0,00 €');
       const last = page.getByRole('button', { name: '100 %', exact: true });
       if (size === 'desktop') await last.click();
       else await last.tap();
       await expect(answer).toContainText('4,14 €');
+      await expect(answer.locator('.price-grade')).toHaveText('Keskihintaista');
+      await expect(view).toHaveAttribute('data-band', 'normal');
       await expect(slider).toHaveAttribute('aria-valuetext', '100 %');
       await slider.press('ArrowLeft');
       await expect(answer).toContainText('Julkaistut hinnat eivät riitä');
@@ -126,7 +130,7 @@ for (const [value, minutes] of [
     }
   });
 }
-test('a sleeping car gets an estimate for the stated last level, with no price grade, and it expires', async ({
+test('a sleeping car keeps the valid price grade and a single refresh control until the quote expires', async ({
   page,
   baseURL,
 }) => {
@@ -135,9 +139,19 @@ test('a sleeping car gets an estimate for the stated last level, with no price g
   await scenario(page, baseURL, 'charge-stale');
   await page.goto('/lataus');
   await expect(page.locator('#answer')).toContainText('1,18 €');
-  await expect(page.locator('.stale-plan')).toContainText('Viimeisin lukema tänään klo 22:00');
-  await expect(page.locator('.price-light')).toHaveCount(0);
-  await expect(page.locator('.price-grade')).toHaveText('Arvio');
+  await expect(page.locator('.charge-top')).toHaveText('Lataus');
+  await expect(page.locator('.charge-top button')).toHaveCount(0);
+  await expect(page.locator('.battery-endpoint.now')).toHaveAccessibleDescription('Viimeisin lukema tänään klo 22:00');
+  await expect(page.locator('.rail-time')).toBeVisible();
+  await expect(page.locator('.price-light')).toBeVisible();
+  await expect(page.locator('.price-grade')).toHaveText('Halpaa');
+  await page.getByRole('slider').press('ArrowLeft');
+  await expect(page.locator('.price-grade')).toHaveText('🤑Todella halpaa');
+  await page.getByRole('slider').press('End');
+  await expect(page.locator('#answer')).toContainText('15,26 c/kWh');
+  await expect(page.locator('.price-grade')).toHaveText('Kallista');
+  await expect(page.locator('.charging-view')).toHaveAttribute('data-band', 'high');
+  await expect(page.locator('.price-light')).toHaveCSS('background-color', 'rgb(255, 133, 138)');
   await page.clock.fastForward(301000);
   await expect(page.getByText('Vertailu on vanhentunut.', { exact: false })).toBeVisible();
   await expect(page.locator('#answer')).toHaveCount(0);

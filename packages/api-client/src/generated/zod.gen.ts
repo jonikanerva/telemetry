@@ -1031,6 +1031,7 @@ export const zTadEvidence = z.union([
         assisted_km: z.number().gte(0),
         from: zInstant,
         kind: z.enum(['observed']),
+        minimum_share_percent: z.number().gte(0).lte(100).nullable(),
         partial: z.boolean(),
         share_percent: z.number().gte(0).lte(100).nullable(),
         to: zInstant,
@@ -1065,6 +1066,7 @@ export const zTadView = z.object({
     gaps: zGaps,
     generated_at: zInstant,
     latest: zTadCounters.nullable(),
+    software_version: z.string().max(64).nullable(),
     status: zBatteryStatus.nullable(),
     truncated: z.boolean()
 });

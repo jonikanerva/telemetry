@@ -14,6 +14,7 @@ for (const size of sizes) {
       await expect(rows.first().locator('.stop-used')).toContainText('1 %');
       const home = rows.filter({ hasText: '10,9 → 7,3 kW' });
       await expect(home).toHaveCount(1);
+      await expect(home).toContainText('Maanantai 23.11. 18:30 – Tiistai 24.11. 8:00');
       await expect(home.locator('.stop-used')).toContainText('2 %');
       await expect(home).toContainText('0,64 €');
       await expect(home.locator('.stop-up').first()).toBeVisible();
@@ -21,6 +22,7 @@ for (const size of sizes) {
       await accessible(page);
       await home.click();
       await expect(page).toHaveURL(/\/parkissa\/jakso$/);
+      await expect(page).toHaveTitle('Parkissa · Tesla');
       await expect(page.locator('.stop-number')).toContainText('2 %');
       await expect(page.locator('.stop-counter').first()).toContainText('1,5 kWh');
       await expect(page.locator('.stop-counter').last()).toContainText('≈ 8 km');
@@ -51,8 +53,12 @@ for (const size of sizes) {
       await expect(probe.locator('.plot-probe')).toContainText('7,3 kW');
       const heating = page.locator('.heating-breakdown');
       await heating.locator('summary').click();
-      for (const name of ['Sulatus', 'Ilmastointi', 'Akun lämmitys']) await expect(heating).toContainText(name);
-      await expect(heating).toContainText('Muutos koskee koko akkua');
+      for (const name of ['Sulatus', 'Ilmastointi', 'Akun lämmitys']) {
+        const activity = heating.locator('.stop-activities > span').filter({ hasText: name });
+        await expect(activity.locator('svg')).toBeVisible();
+      }
+      await expect(heating).not.toContainText('Muutos koskee koko akkua');
+      await expect(heating.locator('.stop-activities')).not.toContainText(/\d+:\d+/);
       await page.screenshot({ fullPage: true, path: info.outputPath('parking.png') });
       await accessible(page);
       await page.getByRole('button', { name: 'Uudempi pysäköinti' }).click();
@@ -104,7 +110,20 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
     await scenario(page, baseURL, name);
     await page.reload();
     await expect(recent).toContainText(label);
-    if (name === 'charge-partial') await expect(recent).toContainText('0,04');
+    if (name === 'charge-partial') {
+      await expect(recent).toContainText('0,04');
+      const bar = page.locator('.cost-bar.charged').first();
+      await expect(bar.locator('i')).toHaveCSS('background-image', /rgb\(172, 215, 255\).*rgb\(88, 144, 209\)/);
+      await bar.click();
+      await expect(page.locator('.cost-readout')).toContainText('10,00');
+      await expect(page.locator('.cost-readout')).not.toContainText('Osasumma');
+      // Only the price before midnight is available. The week spans both days.
+      await page.locator('.cost-range').nth(2).click();
+      await expect(page.locator('.cost-bar.charged')).toHaveCount(1);
+      await expect(bar).not.toHaveClass(/unknown/);
+      await bar.click();
+      await expect(page.locator('.cost-readout')).toContainText('Osasumma');
+    }
     await expect(recent.locator('.cost-euros')).not.toContainText('0,00');
     await expect(page.locator('.cost-readout')).not.toContainText('15,00');
   }
@@ -136,7 +155,9 @@ test('opening either calendar month resolves one complete stay, on either side o
     await expect(page.locator('.charge-breakdown')).toHaveCount(1);
     await expect(page.locator('.stop-number')).toContainText('3 %');
     await expect(page.locator('.stop-counter').first()).toContainText('2,25 kWh');
-    await expect(page.locator('.drive-heading')).toContainText('20:00 – 1.');
+    await expect(page.locator('.drive-heading')).toContainText(
+      entry === '30.9.' ? '20:00 – Torstai 1.10.' : '20:00 – Sunnuntai 1.11.',
+    );
     await page.goBack();
     await expect(stay).toBeFocused();
   }

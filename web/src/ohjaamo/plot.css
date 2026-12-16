@@ -54,8 +54,30 @@
 }
 .plot-guide {
   background: transparent;
-  border-left: 1px dashed #ffbf78;
-  opacity: 0.8;
+  border-left: 1px dashed #9ec9ff94;
+}
+.plot-guide .ico {
+  display: block;
+  width: 25px;
+  height: 25px;
+  padding: 4px;
+  transform: translate(-50%, -50%);
+  color: #b1d7fe;
+  border: 1px solid #a6cef84a;
+  border-radius: 8px;
+  background: #1a3043;
+}
+.plot-end {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #aeffed;
+  border: 3px solid #17323c;
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 0 0 7px #88efd518;
 }
 .plot-probe > span {
   display: flex;

@@ -8,7 +8,18 @@ import type {
   SinceChargeView,
 } from 'telemetry-web-api-client';
 import { stops, selectedIndex } from '../next-charge/goal.js';
-import { archiveBounds, collect, reach, day, show, periodTime, isShort, type Journal } from './data.js';
+import {
+  archiveBounds,
+  archiveDate,
+  archiveTime,
+  collect,
+  reach,
+  day,
+  show,
+  periodTime,
+  isShort,
+  type Journal,
+} from './data.js';
 import { costGroups, costOf, windowSummary } from './reports.js';
 import { energySearch, historySearch } from './search.js';
 import { usageValues } from './Usage.js';
@@ -16,6 +27,16 @@ import { probeTime } from './Plot.js';
 import { buildStays, chargeText, power, powerDrop, parkingDots, liveUse } from './stays.js';
 
 const at = (minute: number) => new Date(Date.parse('2026-11-24T04:30:00Z') + minute * 60000).toISOString();
+it('prefixes Helsinki dates with a weekday and keeps relative terms across midnight', () => {
+  const today = '2026-12-16';
+  expect(archiveDate(today, today)).toBe('Tänään Keskiviikko 16.12.');
+  expect(archiveDate('2026-12-15', today)).toBe('Eilen Tiistai 15.12.');
+  expect(archiveDate('2026-12-14', today)).toBe('Maanantai 14.12.');
+  expect(archiveTime('2026-12-15T21:40:00Z', '2026-12-15T22:32:00Z', today)).toBe(
+    'Eilen Tiistai 15.12. 23:40 – Tänään Keskiviikko 16.12. 0:32',
+  );
+  expect(archiveTime('2026-12-15T22:00:00Z', null, today)).toBe('Tänään Keskiviikko 16.12. 0:00 alkaen');
+});
 function item(
   kind: ActivityItem['event']['kind'],
   begin: number,

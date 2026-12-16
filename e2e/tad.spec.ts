@@ -23,7 +23,8 @@ for (const size of sizes) {
       await expect(entries.nth(0)).toContainText('60 %');
       await expect(entries.nth(1)).toContainText('3,2 km');
       await expect(entries.nth(1)).toContainText('osasta ajoa');
-      for (const i of [1, 2, 3]) await expect(entries.nth(i)).not.toContainText('%');
+      await expect(entries.nth(1)).toContainText('TAD ≥ 20 %');
+      for (const i of [2, 3]) await expect(entries.nth(i)).not.toContainText('%');
       await accessible(page);
       await entries.first().click();
       await expect(page.locator('.drive-tad')).toContainText('60 %');

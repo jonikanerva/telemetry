@@ -944,18 +944,12 @@
     min-height: 26px;
   }
 }
-.stale-plan,
 .no-quote {
   min-height: 36px;
   color: var(--amber);
   font-size: 15px;
   white-space: normal;
-}
-.no-quote {
   line-height: 1.15;
-}
-.charge-top .stale-plan {
-  text-align: right;
 }
 .charging-view .target-taps button {
   padding-inline: 1px;
@@ -983,9 +977,6 @@
     font-size: 12px;
     white-space: normal;
     overflow-wrap: normal;
-  }
-  .charge-top .stale-plan {
-    text-align: left;
   }
 }
 @media (prefers-reduced-motion: reduce) {

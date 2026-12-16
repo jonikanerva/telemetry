@@ -282,7 +282,7 @@ impl crate::calendar::CalendarSource for FakeSource {
         Box::pin(async move {
             use crate::calendar::{
                 journal,
-                tad::{Rows, bounds},
+                tad::{Rows, SOFTWARE_VERSION, bounds, version},
             };
             use telemetry_web_domain::{
                 battery::{derive_gaps, gaps::events_between, status},
@@ -314,6 +314,16 @@ impl crate::calendar::CalendarSource for FakeSource {
             );
             let gears = gear_input(before.map(|(_, gear)| gear), readings, MAX_GEAR_ROWS);
             let spans = tad::completed(&period, &gears);
+            let software_version = scenario
+                .signals
+                .iter()
+                .filter(|s| {
+                    s.vehicle_id == id
+                        && s.field == SOFTWARE_VERSION
+                        && s.created_at.timestamp() < period.now
+                })
+                .max_by_key(|s| s.created_at.timestamp())
+                .and_then(|s| version(s.value_type, s.text_value.as_deref()));
             let (start, stop) = bounds(&period, &spans);
             let events = events_between(
                 start,
@@ -348,12 +358,13 @@ impl crate::calendar::CalendarSource for FakeSource {
                     tad::counters(at, &a.value, &total.value)
                 });
             rows.retain(|(_, r)| (lookback_start(start)..stop).contains(&r.times.created_at));
-            let mut drives = tad::drives(&spans, &rows, &gaps);
+            let mut drives = tad::drives(&spans, &gears, &rows, &gaps);
             drives.truncated |= gears.truncated;
             Ok(Rows {
                 generated_at: period.now,
                 status: status(&battery.window, &battery.tiles, battery.connectivity),
                 latest,
+                software_version,
                 drives,
                 gaps,
             })

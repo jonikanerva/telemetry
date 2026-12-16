@@ -3029,6 +3029,14 @@ async fn tad_pairs_exact_instants_and_keeps_whole_drives_across_midnight() {
     let rows = Rows {
         vehicles: 1,
         signals: vec![
+            Signal {
+                text_value: Some("14.2.1".to_owned()),
+                ..bare(278, at(latest), 1)
+            },
+            Signal {
+                text_value: Some("14.2.2".to_owned()),
+                ..bare(278, at(NOW), 1)
+            },
             row(10, start, 9, 5.0),
             row(5, start, 5, 100.0),
             row(258, start, 5, 80.0),
@@ -3052,6 +3060,7 @@ async fn tad_pairs_exact_instants_and_keeps_whole_drives_across_midnight() {
     with_rows(&rows, async move |mut conn: PgConnection, _| {
         for date in ["2026-11-26", "2026-11-27"] {
             let view = read(&mut conn, &calendar_period(date)).await.unwrap();
+            assert_eq!(view.software_version.as_deref(), Some("14.2.1"));
             let pair = view.latest.unwrap();
             assert_eq!(pair.at, at(latest));
             assert_eq!(

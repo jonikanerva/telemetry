@@ -15,6 +15,7 @@ for (const size of sizes) {
       expect(response.headers()['cache-control']).toBe('no-store');
       expect(response.request().method()).toBe('POST');
       await expect(page).toHaveURL(/\/ajot\/ajo$/);
+      await expect(page).toHaveTitle('Ajot · Tesla');
       const summary = page.getByRole('region', { name: 'Ajon yhteenveto' });
       await expect(summary).toContainText('621 Wh/km');
       await expect(summary).toContainText('65 → 63 %');
@@ -23,6 +24,9 @@ for (const size of sizes) {
       await expect(page.locator('.early-notice')).toContainText('ennen lähtöä');
       await expect(page.locator('.chart-caption')).toContainText('48 km/h');
       const slider = page.getByRole('slider');
+      const speed = await slider.locator('.series-line').getAttribute('d');
+      expect(speed?.match(/M/g)).toHaveLength(1);
+      expect(speed?.match(/L/g)).toHaveLength(8);
       await slider.press('Home');
       await expect(slider).toHaveAttribute('aria-valuetext', /11:00.*0 km\/h/);
       await slider.press('ArrowRight');
@@ -37,10 +41,26 @@ for (const size of sizes) {
       await page.getByRole('button', { name: 'Lämpötilat' }).click();
       await expect(page.locator('.chart-caption')).toContainText('Sisällä');
       await expect(page.locator('.chart-caption')).toContainText('Akku, ylin');
+      const temperatures = slider.locator('.series-line');
+      await expect(temperatures).toHaveCount(4);
+      for (const line of await temperatures.all()) {
+        await expect(line).toHaveAttribute('d', /^M0 [^M]+H1000$/);
+      }
+      await expect(temperatures.nth(1)).toHaveAttribute('d', /L/);
+      // Extending a line never invents a measurement at the end of the drive.
+      await slider.press('End');
+      await expect(slider).toHaveAttribute('aria-valuetext', /^11:01/);
       await page.getByRole('button', { name: 'Ennen lähtöä' }).click();
-      await expect(page.locator('.before-body')).toContainText('Muutos koskee koko akkua');
-      await expect(page.locator('.before-body')).toContainText('Sulatus');
-      await expect(page.locator('.before-body')).toContainText('Akun lämmitys');
+      const before = page.locator('.before-body');
+      await expect(before).toContainText('10:30 – 11:00');
+      await expect(before).toContainText('8 → 19 °C');
+      await expect(before).toContainText('1 kWh');
+      await expect(before).not.toContainText('Muutos koskee');
+      await expect(before.locator('.before-events')).not.toContainText(/\d+:\d+/);
+      await expect(before.locator('.before-events i')).toHaveCount(0);
+      for (const name of ['Ilmastointi', 'Sulatus', 'Akun lämmitys', 'Lataus']) {
+        await expect(before.getByText(name, { exact: true }).locator('svg')).toBeVisible();
+      }
       await accessible(page);
       await page.getByRole('button', { name: 'Uudempi ajo' }).click();
       await expect(page.locator('.route-sparse')).toBeVisible();
