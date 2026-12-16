@@ -11,7 +11,7 @@ const maxGapMs = 30000;
 
 // Keep each badge near its own point. On a loop both may need the same
 // side of the points, so reserve the first badge before placing the last.
-export function endpoints(points: readonly XY[], width: number, height: number) {
+export function endpoints(points: readonly XY[], width: number, height: number, labelWidth = badge.width) {
   const visible = (p: XY | undefined) => (p && p.x >= 0 && p.x < width && p.y >= 0 && p.y < height ? p : undefined);
   const first = visible(points[0]);
   const last = visible(points.at(-1));
@@ -19,18 +19,19 @@ export function endpoints(points: readonly XY[], width: number, height: number) 
   const pointSpace = 12;
   function place(point: XY | undefined, other: XY | undefined, side: -1 | 1, taken?: XY): Endpoint | undefined {
     if (!point) return undefined;
-    const margin = badge.width / 2 + inset;
-    const x = Math.min(width - margin, Math.max(margin, point.x));
+    const margin = labelWidth / 2 + inset;
+    // The zoom column and expand control occupy the right-hand edge.
+    const x = Math.min(Math.max(margin, width - margin - 64), Math.max(margin, point.x));
     for (let offset = badge.height / 2 + pointSpace; offset < height; offset += badge.height + inset) {
       for (const y of [point.y + side * offset, point.y - side * offset]) {
         if (Math.min(y, height - y) < badge.height / 2 + inset) continue;
         if (
           other &&
-          Math.abs(x - other.x) < badge.width / 2 + pointSpace &&
+          Math.abs(x - other.x) < labelWidth / 2 + pointSpace &&
           Math.abs(y - other.y) < badge.height / 2 + pointSpace
         )
           continue;
-        if (taken && Math.abs(x - taken.x) < badge.width + inset && Math.abs(y - taken.y) < badge.height + inset)
+        if (taken && Math.abs(x - taken.x) < labelWidth + inset && Math.abs(y - taken.y) < badge.height + inset)
           continue;
         return { point, label: { x, y } };
       }
@@ -65,7 +66,7 @@ export function marker(route: DriveRoute, t: number): RouteSample | null {
   return p;
 }
 
-// North-up local plane for the network-free view. The optional basemap
+// North-up local plane for the network-free view. The online basemap
 // supplies its own projection. Neither path snaps to roads.
 export function fit(fixes: readonly Fix[], width: number, height: number): XY[] {
   if (!fixes.length) return [];

@@ -487,7 +487,7 @@ at the pin.
 | vitest | 5.1.2 | root | Unit tests | MIT |
 | vite | 8.4.3 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
 | @vitejs/plugin-react | 6.3.1 | `telemetry-web-spa` (dev) | React transform | MIT |
-| maplibre-gl | 6.22.0 | `telemetry-web-spa` | Optional drive background and local map worker (ADR 0022) | BSD-3-Clause |
+| maplibre-gl | 6.22.0 | `telemetry-web-spa` | Selected drive background and local map worker (ADR 0022) | BSD-3-Clause |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
 | @tanstack/react-router | 1.171.0 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
 | @tanstack/react-query | 5.108.7 | `telemetry-web-spa` | Server state and cache | MIT |

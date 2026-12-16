@@ -1,12 +1,14 @@
 //! Session-only calendar history. The data source takes one observation
 //! time for the calendar cut and the latest vehicle status.
 
+pub mod activity;
 pub mod charging;
 pub mod comparison;
 pub mod drive;
 pub mod dto;
 pub(crate) mod journal;
 pub mod postgres;
+pub mod preview;
 pub mod route;
 pub mod since_charge;
 pub mod tad;
@@ -96,6 +98,36 @@ pub type CalendarFuture<'a, T = Rows> =
     Pin<Box<dyn Future<Output = Result<T, SourceError>> + Send + 'a>>;
 
 pub trait CalendarSource: Send + Sync + fmt::Debug {
+    fn activity<'a>(
+        &'a self,
+        request: &'a Request,
+        prices: bool,
+    ) -> CalendarFuture<'a, activity::Rows> {
+        Box::pin(async move {
+            let calendar = self.calendar(request).await?;
+            let charges = if prices {
+                Some(self.charging(request).await?)
+            } else {
+                None
+            };
+            Ok(activity::Rows { calendar, charges })
+        })
+    }
+
+    fn previews<'a>(
+        &'a self,
+        queries: &'a [drive::DriveQuery],
+        scenario: Option<&'a str>,
+    ) -> CalendarFuture<'a, Vec<preview::RouteShape>> {
+        Box::pin(async move {
+            let mut out = Vec::with_capacity(queries.len());
+            for query in queries {
+                out.push(preview::shape(&self.route(query, scenario).await?));
+            }
+            Ok(out)
+        })
+    }
+
     fn route<'a>(
         &'a self,
         query: &'a drive::DriveQuery,
@@ -134,12 +166,14 @@ impl FromRef<AppState> for State {
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_calendar))
+        .routes(routes!(activity::get_activity))
         .routes(routes!(tad::get_tad))
         .routes(routes!(charging::get_charges))
         .routes(routes!(crate::spot::plan::get_next_charge))
         .routes(routes!(since_charge::get_since_charge))
         .routes(routes!(drive::get_drive, drive::inspect_drive))
         .routes(routes!(route::get_drive_route))
+        .routes(routes!(preview::get_route_previews))
         .routes(routes!(
             comparison::get_drive_comparison,
             comparison::compare_drives

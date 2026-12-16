@@ -113,6 +113,12 @@ pub fn targets(soc: Option<Observation>, limit: Option<Observation>, model: Mode
         .chain(
             [80.0, 100.0]
                 .into_iter()
+                .chain(
+                    (1..10)
+                        .filter(|n| *n != 8)
+                        .map(|n| f64::from(n * 10))
+                        .filter(|&p| p > soc.percent),
+                )
                 .filter(|&p| last_limit != Some(p))
                 .map(|p| (p, false)),
         )
@@ -167,6 +173,9 @@ impl Band {
 
 #[derive(Debug)]
 pub struct Recommendation {
+    /// Actual end of energy delivery, excluding the reserve.
+    pub finish: Timestamp,
+    pub cents_kwh: f64,
     pub euros: f64,
     pub window_euros: f64,
     pub saving: Option<f64>,
@@ -195,8 +204,8 @@ impl Need {
             .map(|v| v.euros)
     }
 
-    /// The provider chooses the window, including its whole final tariff.
-    /// Keep its average for the badge even if the actual need stops earlier.
+    /// The provider selects the reserved window. Price the energy, rate,
+    /// and badge over just the part in which the car draws power.
     #[must_use]
     pub fn quote(
         &self,
@@ -214,14 +223,17 @@ impl Need {
         }
         let window_euros = self.grid_kwh * window.average / 100.0;
         let euros = self.cost(window.from, &window.prices)?;
+        let cents_kwh = euros * 100.0 / self.grid_kwh;
         Some(Recommendation {
+            finish: window.from.checked_add(self.duration).ok()?,
+            cents_kwh: cents_kwh.is_finite().then_some(cents_kwh)?,
             euros,
             window_euros: window_euros.is_finite().then_some(window_euros)?,
             // Do not recommend waiting for a saving below display precision.
             saving: start_now
                 .map(|cost| ((cost - euros) * 100.0).round() / 100.0)
                 .filter(|v| v.is_finite()),
-            band: Band::of(window.average),
+            band: Band::of(cents_kwh),
         })
     }
 }

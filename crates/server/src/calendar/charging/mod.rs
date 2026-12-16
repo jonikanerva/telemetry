@@ -71,38 +71,42 @@ pub async fn read(conn: &mut PgConnection, period: &Period) -> Result<Rows, Sour
         .begin_with(READ_TRANSACTION)
         .await
         .map_err(|e| statement(&e))?;
-    let (vehicles, connectivity) = read_header(&mut tx, period.now).await?;
+    let rows = read_in(&mut tx, period).await?;
+    commit(tx).await?;
+    Ok(rows)
+}
+
+pub(super) async fn read_in(conn: &mut PgConnection, period: &Period) -> Result<Rows, SourceError> {
+    let (vehicles, connectivity) = read_header(conn, period.now).await?;
     let VehicleCount::One(id) = vehicles else {
-        commit(tx).await?;
         return Rows::empty(period, vehicles);
     };
     let current = if period.to == period.now {
         let window = since_charge::window(period)?;
-        let (tiles, _) = read_tiles(&mut tx, id, window).await?;
+        let (tiles, _) = read_tiles(conn, id, window).await?;
         status(&window, &tiles, connectivity)
     } else {
         None
     };
     let (from, to) = journal::context(period);
-    let states = read_charges(&mut tx, id, from, to).await?;
-    let gears = read_gears(&mut tx, id, gear_from(states.before, from), to).await?;
+    let states = read_charges(conn, id, from, to).await?;
+    let gears = read_gears(conn, id, gear_from(states.before, from), to).await?;
     let timeline = Timeline::charges(&gears, &states, period, to);
     let (start, stop) = bounds(period, &timeline);
-    let events = read_events(&mut tx, start, stop).await?;
+    let events = read_events(conn, start, stop).await?;
     let gaps = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
     let history = if let Some((a, b)) = timeline.sample_window() {
         let exclusive = b
             .checked_add(SignedDuration::from_micros(1))
             .unwrap_or(period.now)
             .min(period.now);
-        read_history(&mut tx, id, &FIELDS, a, exclusive, |rows| {
+        read_history(conn, id, &FIELDS, a, exclusive, |rows| {
             timeline.charging(period, &states, rows, &gaps)
         })
         .await?
     } else {
         timeline.charging(period, &states, &[], &gaps)
     };
-    commit(tx).await?;
     Ok(Rows {
         generated_at: period.now,
         status: current,

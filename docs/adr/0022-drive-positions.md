@@ -1,8 +1,10 @@
-# ADR 0022: One completed drive per location read
+# ADR 0022: One verified drive per position query
 
 - Status: Accepted for #98.
 - Date: 15 December 2026.
 - Deciders: The owner chose the optional OpenFreeMap background in #98.
+  On 16 December 2026 the owner requested an automatic map when opening a
+  drive and small route silhouettes on the dashboard and in lists.
   The lead selected the access boundary. Extends ADRs 0002, 0013, and 0020.
 
 ## Scope
@@ -35,24 +37,41 @@ invalid reports. A role holder who knows multiple valid pairs can still
 call the function for each pair. The database does not identify browser
 sessions. The web service enforces that boundary.
 
-## Optional map
+## List previews
 
-The plain line requires no map requests. Activation applies to one drive.
-Explain the IP address and area disclosure before loading. Only map
-resources from `tiles.openfreemap.org` are approved. Draw the route
-locally without sending times, actual points, or credentials. Do not pan
-the map with the cursor. Keep the existing line and charts on failure.
-The tile provider may infer private places from the requested tiles.
-No browser geolocation or geocoding is needed.
+A session may submit one to eight pairs of start and end times in the
+body of `POST /api/v1/drive/previews`. The browser requests groups
+near the viewport. Each group uses one bounded, read-only transaction.
+The server calls the existing function separately for each pair.
+There is no direct column grant. A pair that the database cannot verify
+produces no line. Return only normalized x and y strokes in request
+order. Drop isolated points and omit a truncated path or one with more
+than 32 strokes. Never connect strokes across a loss, invalid reading,
+or a gap longer than 30 seconds.
+
+A recognizable route shape can still be sensitive. The response is
+session-only, uses no-store, and never goes to the agent or the map
+provider. The separate `GET /api/v1/activity` exposes bounded event
+facts, including home, work, or favorite flag evidence, to the owner
+session only. A favorite flag does not identify a particular place.
+
+## Background for the opened drive
+
+The owner selected automatic display when opening a drive. No map
+library or tile request is needed on list pages. Only map resources from
+`tiles.openfreemap.org` are approved. Draw the route locally without
+sending times, actual points, or credentials. Keep the line and charts
+on failure. The tile provider sees the browser IP address and may
+infer private places from the requested area and zoom. No browser
+geolocation or geocoding is needed.
 
 ### Browser and network boundary
 
 The dashboard sends the UTC boundaries in the JSON bodies of
-`POST /api/v1/drive` and `POST /api/v1/drive/route`. It also sends selected
-start times in the body of `POST /api/v1/drive-comparison`. This keeps
-drive identifiers out of resource timing URLs even when the owner opens
-a route from a comparison. The earlier GET operations for measurements
-and comparisons remain compatible and never return positions.
+`POST /api/v1/drive`, `POST /api/v1/drive/route`, and the preview read.
+Browser history holds an opaque reference to the selected event.
+A reload opens the list. The earlier measurement and comparison
+operations remain compatible and never return positions.
 
 The normal session and origin checks run before each POST read. The route
 response keeps recorded losses and null fixes. Break the line on either and on
@@ -64,12 +83,18 @@ of ADR 0010. Only the same-origin `tiles.worker-<hash>.js` asset gets
 a policy permitting connections to `https://tiles.openfreemap.org`.
 The worker receives map resource URLs, never the positions, and accepts
 only this origin. It refuses redirects, credentials, query strings, and
-fragments, omits the referrer, and uses no-store. Closing the map
+fragments, omits the referrer, and uses no-store. Leaving the drive
 terminates the worker. MapLibre and its renderer are hosted with the SPA
 and loaded on demand. The map can be removed without changing the route
 endpoint or the network-free drawing.
 
 ## Release and recovery
+
+The dashboard update is web-only. Check the existing privileges below
+and restore the previous web build to reverse this update. It does not
+change any grant, migration, or ingest watch path.
+
+The original rollout of the function used these steps.
 
 1. Release the additive migration through the normal ingest pre-deploy
    step. The previous application can run with it. The production web

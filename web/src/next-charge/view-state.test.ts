@@ -32,8 +32,8 @@ describe('next home charge', () => {
     expect(planLifetime({ ...time, valid_until: '2026-03-29T04:00:00Z' }, start)).toBe(300000);
   });
   it('uses the service window and distinguishes tomorrow on the Helsinki clock', () => {
-    expect(timeRange(offer)).toBe('tänään 23.45–huomenna 00.30');
-    expect(headline(plan)).toBe('Aloita tänään klo 23.45');
+    expect(timeRange(offer)).toBe('tänään 23:45–huomenna 0:30');
+    expect(headline(plan)).toBe('Aloita tänään klo 23:45');
     expect(observation(reading)).toContain('3 min sitten');
     expect(savings(offer)).toBe('Säästö 0,11 €');
     expect(savings({ ...offer, saving_euros: null })).toBe(fi.planNoNow);
@@ -45,7 +45,7 @@ describe('next home charge', () => {
   it('keeps the fixed 80% comparison separate from a missing limit even while asleep', () => {
     const fixed = { ...target, car_limit: false };
     const previous = { ...plan, limit: null, targets: [fixed] };
-    expect(reference(previous)).toBe('Vertailu 80 % · tänään klo 23.45 · 0,45 €');
+    expect(reference(previous)).toBe('Vertailu 80 % · tänään klo 23:45 · 0,45 €');
     expect(reference(plan)).toBeNull();
     expect(reference({ ...previous, battery: { ...plan.battery, fresh: false } })).toBe(reference(previous));
     expect(reference({ ...previous, battery: null })).toBeNull();

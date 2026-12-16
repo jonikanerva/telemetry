@@ -21,6 +21,36 @@ use telemetry_web_domain::inspection;
 use telemetry_web_domain::journal::Timeline;
 
 impl CalendarSource for PostgresSource {
+    fn activity<'a>(
+        &'a self,
+        request: &'a Request,
+        prices: bool,
+    ) -> CalendarFuture<'a, super::activity::Rows> {
+        Box::pin(self.read_at(async move |now| {
+            let period = request.period(now)?;
+            let mut conn = self.connect().await?;
+            let result = read_activity(&mut conn, period, prices).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
+    fn previews<'a>(
+        &'a self,
+        queries: &'a [drive::DriveQuery],
+        _scenario: Option<&'a str>,
+    ) -> CalendarFuture<'a, Vec<super::preview::RouteShape>> {
+        Box::pin(self.read_at(async move |now| {
+            for query in queries {
+                query.bounds(now)?;
+            }
+            let mut conn = self.connect().await?;
+            let result = read_previews(&mut conn, queries, now).await;
+            close(conn, result.is_ok()).await;
+            result
+        }))
+    }
+
     fn route<'a>(
         &'a self,
         query: &'a drive::DriveQuery,
@@ -103,19 +133,57 @@ pub async fn read_calendar(conn: &mut PgConnection, period: Period) -> Result<Ro
         .begin_with(READ_TRANSACTION)
         .await
         .map_err(|error| statement(&error))?;
-    let (vehicles, connectivity) = read_header(&mut tx, period.now).await?;
+    let rows = calendar_in(&mut tx, period, false).await?;
+    commit(tx).await?;
+    Ok(rows)
+}
+
+/// Both halves of a priced page see the same data and observation cut.
+///
+/// # Errors
+/// A database or stored-data failure fails the page.
+pub async fn read_activity(
+    conn: &mut PgConnection,
+    period: Period,
+    prices: bool,
+) -> Result<super::activity::Rows, SourceError> {
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|e| statement(&e))?;
+    let calendar = calendar_in(&mut tx, period, true).await?;
+    let charges = if prices
+        && calendar
+            .journal
+            .items
+            .iter()
+            .any(|e| e.kind == telemetry_web_domain::journal::Kind::Charge)
+    {
+        Some(super::charging::read_in(&mut tx, &calendar.period).await?)
+    } else {
+        None
+    };
+    commit(tx).await?;
+    Ok(super::activity::Rows { calendar, charges })
+}
+
+async fn calendar_in(
+    conn: &mut PgConnection,
+    period: Period,
+    activity: bool,
+) -> Result<Rows, SourceError> {
+    let (vehicles, connectivity) = read_header(conn, period.now).await?;
     let VehicleCount::One(vehicle_id) = vehicles else {
-        commit(tx).await?;
         return Rows::empty(period, vehicles);
     };
-    let (signals, mut values) = read_signals(&mut tx, vehicle_id, &period).await?;
-    let events = read_events(&mut tx, period.from, period.to).await?;
+    let (signals, mut values) = read_signals(conn, vehicle_id, &period, activity).await?;
+    let events = read_events(conn, period.from, period.to).await?;
     let (from, to) = journal::context(&period);
-    let charges = read_charges(&mut tx, vehicle_id, from, to).await?;
-    let gears = read_gears(&mut tx, vehicle_id, gear_from(charges.before, from), to).await?;
+    let charges = read_charges(conn, vehicle_id, from, to).await?;
+    let gears = read_gears(conn, vehicle_id, gear_from(charges.before, from), to).await?;
     let mut timeline = Timeline::new(&gears, &charges, period.from, period.to, to);
     let context = if let Some((start, end)) = journal::extended_window(&timeline, &period) {
-        Some(read_events(&mut tx, start, end).await?)
+        Some(read_events(conn, start, end).await?)
     } else {
         None
     };
@@ -142,7 +210,7 @@ pub async fn read_calendar(conn: &mut PgConnection, period: Period) -> Result<Ro
             }
         }
         let extra = read_samples(
-            &mut tx,
+            conn,
             vehicle_id,
             &windows,
             &ValueField::ALL,
@@ -154,7 +222,6 @@ pub async fn read_calendar(conn: &mut PgConnection, period: Period) -> Result<Ro
             timeline.limit_values(cut);
         }
     }
-    commit(tx).await?;
     let journal = journal::derive(&period, &timeline, &values, &events, context.as_ref())?;
     Ok(Rows {
         period,
@@ -169,7 +236,12 @@ async fn read_signals(
     conn: &mut PgConnection,
     vehicle_id: i16,
     period: &Period,
+    activity: bool,
 ) -> Result<(Signals, Vec<DriveSample>), SourceError> {
+    let mut fields = FIELDS.to_vec();
+    if activity {
+        fields.extend(telemetry_web_domain::calendar::activity::EXTRA_FIELDS);
+    }
     // One row before the start, the newest history plus one extra to
     // detect truncation, and the newest subsequent row for current status.
     // Keep one character beyond MAX_NUMBER_TEXT to reject long text.
@@ -205,7 +277,7 @@ async fn read_signals(
         ) AS s
         "#,
         vehicle_id,
-        &FIELDS,
+        &fields,
         period.from.to_sqlx() as _,
         period.to.to_sqlx() as _,
         period.now.to_sqlx() as _,
@@ -337,6 +409,31 @@ pub(super) async fn read_history<T>(
     Ok(derive(&samples))
 }
 
+/// Return bounded shapes in request order from one read-only transaction.
+///
+/// # Errors
+/// Invalid drive bounds, too many drives or a failed database read.
+pub async fn read_previews(
+    conn: &mut PgConnection,
+    queries: &[drive::DriveQuery],
+    now: jiff::Timestamp,
+) -> Result<Vec<super::preview::RouteShape>, SourceError> {
+    if !(1..=super::preview::MAX_DRIVES).contains(&queries.len()) {
+        return Err(SourceError::InvalidRequest);
+    }
+    let mut tx = conn
+        .begin_with(READ_TRANSACTION)
+        .await
+        .map_err(|e| statement(&e))?;
+    let mut shapes = Vec::with_capacity(queries.len());
+    for query in queries {
+        let route = route_in(&mut tx, query, now).await?;
+        shapes.push(super::preview::shape(&route));
+    }
+    commit(tx).await?;
+    Ok(shapes)
+}
+
 /// Read positions only through the restricted function of ADR 0022.
 ///
 /// # Errors
@@ -347,23 +444,33 @@ pub async fn read_route(
     query: &drive::DriveQuery,
     now: jiff::Timestamp,
 ) -> Result<super::route::DriveRoute, SourceError> {
-    let (_, to) = query.bounds(now)?;
-    let start = query.start.timestamp();
+    query.bounds(now)?;
     let mut tx = conn
         .begin_with(READ_TRANSACTION)
         .await
         .map_err(|error| statement(&error))?;
+    let result = route_in(&mut tx, query, now).await?;
+    commit(tx).await?;
+    Ok(result)
+}
+
+async fn route_in(
+    conn: &mut PgConnection,
+    query: &drive::DriveQuery,
+    now: jiff::Timestamp,
+) -> Result<super::route::DriveRoute, SourceError> {
+    let (_, to) = query.bounds(now)?;
+    let start = query.start.timestamp();
     let rows = sqlx::query!(
         r#"SELECT measured_at AS "at!: jiff_sqlx::Timestamp", latitude, longitude
            FROM drive_positions($1,$2) ORDER BY measured_at"#,
         start.to_sqlx() as _,
         query.end.timestamp().to_sqlx() as _,
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *conn)
     .await
     .map_err(|error| statement(&error))?;
-    let events = read_events(&mut tx, start, to).await?;
-    commit(tx).await?;
+    let events = read_events(conn, start, to).await?;
     super::route::view(
         rows.into_iter()
             .map(|r| (r.at.to_jiff(), r.latitude.zip(r.longitude))),

@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
-import { zCompareDrivesBody, zCompareDrivesResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
+import type { CompareDrivesData, CompareDrivesErrors, CompareDrivesResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBatteryData, GetBatteryErrors, GetBatteryHistoryData, GetBatteryHistoryErrors, GetBatteryHistoryResponses, GetBatteryResponses, GetCalendarData, GetCalendarErrors, GetCalendarResponses, GetChargesData, GetChargesErrors, GetChargesResponses, GetConsumptionData, GetConsumptionErrors, GetConsumptionResponses, GetDriveComparisonData, GetDriveComparisonErrors, GetDriveComparisonResponses, GetDriveData, GetDriveErrors, GetDriveResponses, GetDriveRouteData, GetDriveRouteErrors, GetDriveRouteResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetNextChargeData, GetNextChargeErrors, GetNextChargeResponses, GetRoutePreviewsData, GetRoutePreviewsErrors, GetRoutePreviewsResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinceChargeData, GetSinceChargeErrors, GetSinceChargeResponses, GetSnapshotData, GetSnapshotErrors, GetSnapshotResponses, GetTadData, GetTadErrors, GetTadResponses, InspectDriveData, InspectDriveErrors, InspectDriveResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses } from './types.gen.js';
+import { zCompareDrivesBody, zCompareDrivesResponse, zGetActivityQuery, zGetActivityResponse, zGetBatteryHistoryQuery, zGetBatteryHistoryResponse, zGetBatteryQuery, zGetBatteryResponse, zGetCalendarQuery, zGetCalendarResponse, zGetChargesQuery, zGetChargesResponse, zGetConsumptionQuery, zGetConsumptionResponse, zGetDriveComparisonQuery, zGetDriveComparisonResponse, zGetDriveQuery, zGetDriveResponse, zGetDriveRouteBody, zGetDriveRouteResponse, zGetHealthResponse, zGetNextChargeResponse, zGetRoutePreviewsBody, zGetRoutePreviewsResponse, zGetSessionResponse, zGetSinceChargeQuery, zGetSinceChargeResponse, zGetSnapshotResponse, zGetTadQuery, zGetTadResponse, zInspectDriveBody, zInspectDriveResponse, zLoginBody, zLoginResponse, zLogoutResponse } from './zod.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -20,6 +20,20 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Compact, paged local-day evidence for the authenticated dashboard.
+ */
+export const getActivity = <ThrowOnError extends boolean = false>(options: Options<GetActivityData, ThrowOnError>): RequestResult<GetActivityResponses, GetActivityErrors, ThrowOnError> => (options.client ?? client).get<GetActivityResponses, GetActivityErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zGetActivityQuery
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetActivityResponse.parseAsync(data),
+    url: '/api/v1/activity',
+    ...options
+});
 
 /**
  * Returns the battery view of one range.
@@ -170,6 +184,24 @@ export const compareDrives = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
+ * Relative line previews for up to eight completed drives. Session only.
+ */
+export const getRoutePreviews = <ThrowOnError extends boolean = false>(options: Options<GetRoutePreviewsData, ThrowOnError>): RequestResult<GetRoutePreviewsResponses, GetRoutePreviewsErrors, ThrowOnError> => (options.client ?? client).post<GetRoutePreviewsResponses, GetRoutePreviewsErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zGetRoutePreviewsBody,
+        path: z.never().optional(),
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseTransformer: async (data) => await zGetRoutePreviewsResponse.parseAsync(data),
+    url: '/api/v1/drive/previews',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Read positions for one completed drive. Browser session and same origin only.
  */
 export const getDriveRoute = <ThrowOnError extends boolean = false>(options: Options<GetDriveRouteData, ThrowOnError>): RequestResult<GetDriveRouteResponses, GetDriveRouteErrors, ThrowOnError> => (options.client ?? client).post<GetDriveRouteResponses, GetDriveRouteErrors, ThrowOnError>({
@@ -188,7 +220,7 @@ export const getDriveRoute = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Compare the configured limit, 80% and 100% using only published prices.
+ * Price the limit and all reachable ten-percent targets using published prices.
  * A browser session is required. This operation never controls the car.
  */
 export const getNextCharge = <ThrowOnError extends boolean = false>(options?: Options<GetNextChargeData, ThrowOnError>): RequestResult<GetNextChargeResponses, GetNextChargeErrors, ThrowOnError> => (options?.client ?? client).get<GetNextChargeResponses, GetNextChargeErrors, ThrowOnError>({

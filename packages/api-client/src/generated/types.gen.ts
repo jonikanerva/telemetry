@@ -4,6 +4,47 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ActivityDay = {
+    date: string;
+    driving_kwh: number;
+    from: Instant;
+    home: DailyCharge | null;
+    incomplete: boolean;
+    /**
+     * Distinguish no same-day measurements from measured zero changes.
+     */
+    measured: boolean;
+    overnight: OvernightUse | null;
+    parked_kwh: number;
+    to: Instant;
+    unassigned_kwh: number;
+};
+
+export type ActivityItem = {
+    defrost_at: Instant | null;
+    destination: KnownPlace | null;
+    event: CalendarEvent;
+    heater_at: Instant | null;
+    hvac_at: Instant | null;
+    mean_outside_c: number | null;
+    origin: KnownPlace | null;
+    precondition_at: Instant | null;
+    sentry_at: Instant | null;
+};
+
+export type ActivityPage = {
+    days: Array<ActivityDay>;
+    earlier: boolean;
+    gaps: Gaps;
+    generated_at: Instant;
+    items: Array<ActivityItem>;
+    truncated: boolean;
+    /**
+     * Fitted energy per full display-level span. Absent without sufficient evidence.
+     */
+    usable_kwh: number | null;
+};
+
 /**
  * The series of the range.
  */
@@ -517,6 +558,9 @@ export type ChargeWindow = {
 } | {
     state: 'unavailable';
 } | {
+    /**
+     * All-in average over the actual charge only.
+     */
     average_cents_kwh: number;
     band: PriceBand;
     end_tomorrow: boolean;
@@ -526,6 +570,9 @@ export type ChargeWindow = {
     start_now: boolean;
     start_tomorrow: boolean;
     state: 'offer';
+    /**
+     * Estimated finish. The search reserve is not charging time.
+     */
     to: Instant;
     /**
      * Same energy priced at the average of the full reserved window.
@@ -721,6 +768,21 @@ export type ConsumptionView = {
  * What a gap count counts.
  */
 export type CountUnit = 'records' | 'messages';
+
+export type DailyCharge = {
+    euros: number;
+    /**
+     * Observed input at confirmed AC home sessions.
+     */
+    grid_kwh: number;
+    incomplete: boolean;
+    matched_gain_kwh: number;
+    /**
+     * Pairs with matched endpoints only.
+     */
+    matched_grid_kwh: number;
+    priced_kwh: number;
+};
 
 export type DcComparison = {
     first: Array<DcPoint>;
@@ -1055,6 +1117,8 @@ export type HealthStatus = 'ok';
  */
 export type Instant = string;
 
+export type KnownPlace = 'home' | 'work' | 'favorite';
+
 /**
  * The last charge session: a group of charging intervals. The next
  * interval joins the group when the pause between the two is at most 1
@@ -1188,6 +1252,13 @@ export type NextCharge = {
  */
 export type NotShownReason = 'not_finite' | 'integer_out_of_range' | 'location' | 'unexpected_form';
 
+export type OvernightUse = {
+    driving_kwh: number;
+    from: Instant;
+    parked_kwh: number;
+    unassigned_kwh: number;
+};
+
 export type ParkingObservation = {
     /**
      * Last minus first, in percentage points.
@@ -1234,6 +1305,10 @@ export type Point = {
 export type Position = {
     latitude: number;
     longitude: number;
+};
+
+export type PreviewSelection = {
+    drives: Array<DriveQuery>;
 };
 
 export type PriceBand = 'very_cheap' | 'cheap' | 'medium' | 'expensive';
@@ -1329,6 +1404,11 @@ export type Reading = {
     unit: Unit;
 };
 
+export type RelativePoint = {
+    x: number;
+    y: number;
+};
+
 /**
  * The starts of the ingest process in the range. A start states only
  * that the process started there, not that data was lost.
@@ -1344,9 +1424,20 @@ export type Restarts = {
     truncated: boolean;
 };
 
+export type RoutePreviews = {
+    /**
+     * Same order as the requested drives. No line if evidence is missing.
+     */
+    shapes: Array<RouteShape>;
+};
+
 export type RouteSample = {
     at: Instant;
     position: Position | null;
+};
+
+export type RouteShape = {
+    segments: Array<Array<RelativePoint>>;
 };
 
 /**
@@ -1704,6 +1795,54 @@ export type VehicleSnapshot = {
      */
     vehicle: Vehicle;
 };
+
+export type GetActivityData = {
+    body?: never;
+    path?: never;
+    query: {
+        end: string;
+        days: '1' | '7' | '30';
+        /**
+         * Price reads are needed only on the cost tab.
+         */
+        prices: boolean;
+    };
+    url: '/api/v1/activity';
+};
+
+export type GetActivityErrors = {
+    /**
+     * Invalid selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Stored data or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetActivityError = GetActivityErrors[keyof GetActivityErrors];
+
+export type GetActivityResponses = {
+    /**
+     * Event summaries and daily energy without position samples.
+     */
+    200: ActivityPage;
+};
+
+export type GetActivityResponse = GetActivityResponses[keyof GetActivityResponses];
 
 export type GetBatteryData = {
     body?: never;
@@ -2143,6 +2282,55 @@ export type CompareDrivesResponses = {
 };
 
 export type CompareDrivesResponse = CompareDrivesResponses[keyof CompareDrivesResponses];
+
+export type GetRoutePreviewsData = {
+    body: PreviewSelection;
+    path?: never;
+    query?: never;
+    url: '/api/v1/drive/previews';
+};
+
+export type GetRoutePreviewsErrors = {
+    /**
+     * Invalid selection.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session, or it carries an agent token, which this route does not accept.
+     */
+    401: Problem;
+    /**
+     * The request did not come from the application origin.
+     */
+    403: Problem;
+    /**
+     * Request too large.
+     */
+    413: Problem;
+    /**
+     * Expected a JSON body.
+     */
+    415: Problem;
+    /**
+     * Stored data or internal failure.
+     */
+    500: Problem;
+    /**
+     * Database unavailable, busy, or timed out.
+     */
+    503: Problem;
+};
+
+export type GetRoutePreviewsError = GetRoutePreviewsErrors[keyof GetRoutePreviewsErrors];
+
+export type GetRoutePreviewsResponses = {
+    /**
+     * Relative shapes in request order.
+     */
+    200: RoutePreviews;
+};
+
+export type GetRoutePreviewsResponse = GetRoutePreviewsResponses[keyof GetRoutePreviewsResponses];
 
 export type GetDriveRouteData = {
     body: DriveQuery;

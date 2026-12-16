@@ -1,0 +1,44 @@
+.trace {
+  width: 108px;
+  display: block;
+  height: auto;
+  overflow: visible;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.trace.large {
+  display: block;
+  width: min(78%, 525px);
+  margin: auto;
+}
+.change,
+.tad {
+  gap: 5px;
+  white-space: nowrap;
+  line-height: 1.22;
+}
+.change svg {
+  color: var(--muted);
+}
+.tad svg {
+  color: var(--accent);
+}
+.change,
+.tad {
+  display: inline-flex;
+  align-items: center;
+}
+.no-route {
+  opacity: 0.52;
+}
+.no-route .ico {
+  width: 24px;
+  height: 24px;
+}
+.subnav a[aria-current='page'] {
+  background: #76efcf1c;
+  color: #a6f7e3;
+}
+.r-tad small {
+  font-size: 13px;
+}

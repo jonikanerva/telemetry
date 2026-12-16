@@ -212,21 +212,65 @@ names the variable and the reason, never the value.
 To change the password, repeat the steps. To end every session without a
 password change, redeploy or restart the service.
 
+## Ohjaamo
+
+The single-car dashboard has five bookmarkable, session-protected routes.
+Opening the root goes to **Auto**. Login restores the requested route.
+
+| Page | Path | Purpose |
+| --- | --- | --- |
+| Auto | [`/auto`](https://tesla.calmdonut.com/auto) | Latest observations and three recent trips. Select the battery gauge to open its history. |
+| Ajot | [`/ajot`](https://tesla.calmdonut.com/ajot) | Trip archive, [TAD](https://tesla.calmdonut.com/ajot/tad), and [statistics](https://tesla.calmdonut.com/ajot/tilastot). |
+| Parkissa | [`/parkissa`](https://tesla.calmdonut.com/parkissa) | Current and past stays, their charges, and idle use. |
+| Energia | [`/energia`](https://tesla.calmdonut.com/energia) | Home costs, [driving efficiency](https://tesla.calmdonut.com/energia/ajokulutus), [energy use](https://tesla.calmdonut.com/energia/energiankaytto), and [battery history](https://tesla.calmdonut.com/energia/akku). |
+| Lataus | [`/lataus`](https://tesla.calmdonut.com/lataus) | A touch-friendly estimate for the parked car. |
+
+Select the last update in the navigation rail to refresh. To sign out,
+open [`/ulos`](https://tesla.calmdonut.com/ulos) and select **Kirjaudu ulos**.
+Visiting a page never ends the session. A web deployment ends existing
+sessions. The next login returns to the bookmark.
+
+The initial archive holds 30 Helsinki dates. Extend it in 30-day steps
+or choose a calendar month. The app preserves filters and the return
+position when a detail closes. A detail uses an opaque history reference.
+The selected event exists only in memory. A reload opens the list.
+The short-drive toggle reveals trips under one kilometre and sub-minute
+moves without a distance. List filters never delete observations.
+
+`GET /api/v1/activity?end=YYYY-MM-DD&days=30&prices=false` returns the
+event facts and daily energy for a session. Set `prices=true` for the
+home cost aggregates. The same 1, 7, and 30 local-day bounds apply as
+for the calendar. No location samples, maps, or full measurement series
+are in the response. History requests run sequentially, with two browser
+data reads at most across panels. The server verifies each completed
+drive in `POST /api/v1/drive/previews`. Up to eight drives share one
+read-only transaction. Only relative strokes return to the list.
+
+The estimated driving range uses the energy divided by distance of
+measured, completed trips of at least one kilometre without recorded
+losses over the last 30 days. The energy per percentage point is the
+slope of `EnergyRemaining` against simultaneous `BatteryLevel` readings.
+The fit allows a buffer at zero. It needs at least ten paired readings
+between 10% and 95%, at least 20 percentage points of spread, and
+R² of at least 0.98. A missing fit or nonpositive consumption yields
+no personal estimate. Nominal capacity is separate. The car estimate
+uses the reported `RatedRange` in miles converted to kilometres.
+
 ## Inspect a drive
 
-Open a completed drive in the dashboard journal and select **Tutki ajoa**.
-The speed, usable charge, energy, and temperature charts use one cursor.
-Each value shows its own observation time. The pre-departure view covers
-up to 30 minutes, starting no earlier than the previous drive's return
-to Park. Active heater and defrost reports show activity only. The energy
-change covers the whole battery.
+Select a recent drive or an **Ajot** row. Travel between adjacent
+drives with the arrow buttons. The five views cover speed, charge
+level, battery use, temperature, and the 30 minutes before departure.
+The pre-departure interval starts no earlier than the previous return
+to Park. Active heater and defrost reports show activity only.
+The energy change covers the whole battery.
 
-The dashboard sends the journal's complete UTC `start` and `end` instants,
-including fractions, in the JSON body of `POST /api/v1/drive`. Drive comparison
-sends the calendar selection and drive starts to `POST /api/v1/drive-comparison`
-in the same way. Both require the application origin and an owner session.
-The earlier GET operations remain available for compatibility. The dashboard
-uses POST to keep drive identifiers out of browser and proxy URLs.
+The dashboard sends the journal's complete UTC `start` and `end`
+instants, including fractions, in the JSON body of `POST /api/v1/drive`.
+The measurement and comparison APIs remain available, including
+`POST /api/v1/drive-comparison`. These reads require an owner session.
+Browser POST requests require the application origin and keep drive
+identifiers out of browser and proxy URLs.
 
 For drive measurements the server verifies both gear boundaries,
 accepts up to 720 hours per drive, and reads up to
@@ -237,8 +281,8 @@ The agent token cannot read this route.
 
 **Ajoreitti** draws the selected route from a separate session-only
 `POST /api/v1/drive/route` request. The line and charts work without
-OpenFreeMap. Select **Taustakartta** and **Avaa OpenFreeMap** to load
-a background for this drive. The tile host sees the requested area and
+OpenFreeMap. The browser requests the background automatically only when
+the selected drive has a drawable route. The tile host sees the requested area and
 IP address. No route samples, timestamps, or vehicle identifiers go to
 the provider. Two fixes suffice to show the observed endpoints. A recorded loss,
 invalid fix, or gap over 30 seconds breaks the line even with only
@@ -246,7 +290,7 @@ two fixes. A cursor without a position within five seconds has no marker.
 
 ## Tesla Assisted Driving
 
-Open **TAD** from the overview. The owner session protects the page and
+Open **Ajot** and select **TAD**. The owner session protects the page and
 `GET /api/v1/tad`. The agent token cannot read it.
 
 [Tesla's field definitions](https://developer.tesla.com/docs/fleet-api/fleet-telemetry/available-data)
@@ -257,8 +301,8 @@ assisted readings, independent of the selected days. It converts miles to
 kilometres and gives the assisted share. A double zero can be transient.
 The summary skips it and never assumes a reset date.
 
-The list shows each completed drive overlapping the selected 1, 7, or 30
-Helsinki days once. The observed change needs two assisted readings inside
+The **TAD** tab shows the most recent drives. The archive uses the same
+per-drive evidence. The API covers 1, 7, or 30 Helsinki days per read. The observed change needs two assisted readings inside
 the drive. It covers only the time between them. The percentage also needs
 a positive change in the total counter at the same two timestamps.
 The journal odometer estimate bounds positive changes. A decrease,
@@ -269,10 +313,19 @@ a cut. Samples cannot identify the exact times when assistance was active.
 
 ## Inspect charging
 
-Open **Lataukset** from the overview. The list covers the selected 1, 7,
-or 30 Helsinki days. Each charge has its journal start, end state, signed
-battery change, and separate daily portions. An overnight session appears
-once in a week and opens from either day.
+Open **Parkissa**. Contiguous stationary periods and charges form one
+stay. The current stay comes first. Completed stops shorter than 15
+minutes are hidden. The list shows the charge level lost outside
+charging, so a charge does not cancel later idle use. The detail uses
+measured battery energy for the estimated lost distance. Activity flags
+describe observations and cannot attribute kWh to individual systems.
+
+The AC plot divides measured charger input by elapsed hours. Show a
+sustained drop only for a complete continuous home session with at least
+two samples and 15 minutes on both sides. Fit the two time-weighted
+levels, requiring a drop of at least 2 kW and 20% and a standard
+deviation of at most 0.9 kW per level. The change is evidence of a lower
+rate. The data cannot establish its cause.
 
 `GET /api/v1/charges` accepts the calendar's `end` and `days` parameters.
 It requires a browser session. The agent token cannot read this route.
@@ -298,7 +351,7 @@ samples coincide, and the gain lies between zero and the input.
 A partial subtotal stays partial. Only a confirmed home session with
 grid intervals can have a cost estimate (below).
 
-Select another DC charge in the same period to compare. The optional
+The API retains the DC comparison operation. Its optional
 `first` and `second` parameters identify the two journal starts in UTC.
 Each power value is observed at the usable charge sample or linearly
 interpolated from readings within 15 seconds on each side. Traces split
@@ -309,8 +362,8 @@ at its boundaries. No common rise means no elapsed comparison.
 
 ## Home electricity and the next charge
 
-Open **Seuraava lataus** from **Lataukset** or bookmark `/next-charge`.
-The owner session protects both pages and `GET /api/v1/next-charge`.
+Open **Lataus** or bookmark `/lataus`.
+The owner session protects the page and `GET /api/v1/next-charge`.
 The page estimates what a charge at home would cost. It never schedules
 a charge or contacts the car or Home Assistant.
 
@@ -335,27 +388,30 @@ for future charging only. Use decimal points.
   the tariffs have gaps. A successful empty reply means no historical
   prices. A failed or timed-out request affects only charges with meter
   intervals on its Helsinki dates. Any priced subtotal stays visible.
-- **Plan.** Use the newest `BatteryLevel` and `ChargeLimitSoc` observations.
-  A sleeping car can still be priced. At 20 minutes, label the reading
-  as last known and show an estimate instead of a current recommendation
-  or a headline price badge. Show both observation ages and request new
-  prices. A missing or invalid battery reading prevents the estimate.
-  A missing or invalid limit leaves the independent 80% and 100% targets.
-  The server returns `valid_until` in UTC. The page hides the plan
-  at the earliest of its five-minute cache limit, the next Helsinki
-  midnight, the charging deadline, an offered start, or the freshness
-  limit of a current observation. Select **Päivitä** for a new estimate.
-  Grid kWh equal usable capacity times the
-  positive percentage-point gain divided by 100 minus the loss percentage.
-  The search ends at the next 07:00 in Helsinki. Reserve 15 minutes
-  beyond the charging duration and round up to whole minutes only
-  for the search. No separate loss allowance applies by default.
-  Show the estimate using the reserved window average alongside the
-  estimate for the actual charging time. A partial last
-  tariff costs only its used share. The indicator uses the returned
-  whole-window average before display rounding. Starting now uses the
-  same charging time across the published tariffs, including a partial
-  first interval. Missing coverage means no savings comparison.
+- **Energy.** Aggregate meter intervals on their local day of use.
+  Weight the home price by matching grid kWh. The per-100-km cost uses
+  total battery use, measured distance, the matched home charging
+  efficiency, and the weighted home price. Omit it without sufficient
+  evidence. Battery use counts each pair once, excludes charging, and
+  keeps unassigned use separate. A pair across midnight requires both
+  readings inside the selected range. Breaks and missed charge
+  boundaries limit coverage. The since-charge report keeps its own
+  measurement bounds.
+- **Plan.** Start at `BatteryLevel`, then offer every higher multiple
+  of ten up to 100%. The default is 80%, or the current reading when
+  already there or above. The browser switches estimates locally. The
+  API also keeps the car's own limit when known. A missing or invalid
+  battery reading prevents an estimate. After 20 minutes, show the
+  last reading with its time and omit the price grade.
+- **Timing.** The next 07:00 in Helsinki is the deadline. The search
+  reserves 15 additional minutes. Only actual charging time supplies
+  the finish, cost, rate, price grade, and normalized driving cost.
+  Grid kWh equal configured usable capacity times the positive gain
+  in percentage points divided by 100 minus the loss percentage.
+  The API still includes the whole-window comparison. It expires
+  the plan at `valid_until` (midnight, deadline, a start time, or a
+  fresh reading's limit, whichever comes first). The browser also
+  limits display to five minutes. Refresh to request new prices.
 
 The [price integration decision](docs/adr/0023-home-charging-prices.md)
 describes the request boundaries. Check the actual account coverage,

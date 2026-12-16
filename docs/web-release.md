@@ -115,7 +115,8 @@ Order of the steps:
 - For drive routes, wait for the ingest deployment of migration 2,
   then run step 3 without password variables and verify the function
   grant and column denials as described in [ADR 0022](adr/0022-drive-positions.md).
-  The current web version needs no new grant until the route endpoint ships.
+  Existing installations reuse this grant for route previews. Check the
+  privilege metadata without reapplying grants on a web-only release.
 - The grants of step 3 come before the merge of a version that reads a
   newly granted column. Without them, the new read fails with a privilege
   error: 500 `internal_error`, never an empty answer. The battery and
@@ -162,7 +163,9 @@ with its reason.
 | Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" https://tesla.calmdonut.com/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
 | Agent token (owner)    | The owner runs `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AGENT_TOKEN" https://tesla.calmdonut.com/api/v1/snapshot` and the same command for `/api/v1/session` | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
 | Back-forward cache (owner) | After the login, the owner opens another site in the same tab, logs out in a second tab, and goes Back in the first tab | The login page, not the earlier data (the `pageshow` reload of ADR 0012, decision 14; no browser test covers this path). |
-| Login (owner)          | The owner opens `https://tesla.calmdonut.com/`, logs in, opens a day from the weekly overview, visits the battery view, and logs out | The login page, the weekly overview after login, the selected day, the battery view, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
+| Login (owner)          | The owner opens `https://tesla.calmdonut.com/`, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
+| Dashboard bookmarks | Request `/auto`, `/ajot`, `/parkissa`, `/energia`, and `/lataus` without credentials | All return the SPA shell with the deployed revision and no vehicle data. The session check protects each view. |
+| Dashboard API | Request `GET /api/v1/activity` and same-origin `POST /api/v1/drive/previews` with `{}` without a cookie | Both return `401 unauthenticated` before parameter validation. |
 | Public checks          | `curl -sI https://tesla.calmdonut.com/` and `curl -sI https://tesla.calmdonut.com/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
 | Battery API read time  | Section 4                                                                                   | The read times are in the budgets of STACK.md section 4.                                                     |
 

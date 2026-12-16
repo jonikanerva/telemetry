@@ -42,39 +42,39 @@ describe('numbers', () => {
 describe('time in Europe/Helsinki', () => {
   it('shows the time of Helsinki, whatever the zone of the host', () => {
     // 12:00 UTC in November is 14:00 in Helsinki (EET, UTC+2).
-    expect(formatClock(at('2026-11-27T12:00:00Z'))).toBe('14.00');
+    expect(formatClock(at('2026-11-27T12:00:00Z'))).toBe('14:00');
     expect(formatDayMonth(at('2026-11-27T22:30:00Z'))).toBe('28.11.');
     expect(formatDate(at('2026-11-27T21:59:00Z'))).toBe('27.11.2026');
   });
 
   it('follows the change from summer time on 25 October 2026', () => {
     // 00:30 UTC is 03:30 EEST (UTC+3); 01:30 UTC is 03:30 EET (UTC+2).
-    expect(formatClock(at('2026-10-25T00:30:00Z'))).toBe('03.30');
-    expect(formatClock(at('2026-10-25T01:30:00Z'))).toBe('03.30');
+    expect(formatClock(at('2026-10-25T00:30:00Z'))).toBe('3:30');
+    expect(formatClock(at('2026-10-25T01:30:00Z'))).toBe('3:30');
     expect(zonedParts(at('2026-10-24T21:00:00Z'))).toEqual({ year: 2026, month: 10, day: 25, hour: 0, minute: 0 });
     expect(zonedParts(at('2026-10-25T22:00:00Z'))).toEqual({ year: 2026, month: 10, day: 26, hour: 0, minute: 0 });
   });
 
   it('follows the change to summer time on 28 March 2027', () => {
     // 00:59 UTC is 02:59 EET; 01:00 UTC is 04:00 EEST.
-    expect(formatClock(at('2027-03-28T00:59:00Z'))).toBe('02.59');
-    expect(formatClock(at('2027-03-28T01:00:00Z'))).toBe('04.00');
+    expect(formatClock(at('2027-03-28T00:59:00Z'))).toBe('2:59');
+    expect(formatClock(at('2027-03-28T01:00:00Z'))).toBe('4:00');
   });
 
   it('names today and yesterday by the days of Helsinki', () => {
     const now = at('2026-11-27T12:00:00Z');
-    expect(formatDateTimeNear(at('2026-11-27T11:50:00Z'), now)).toBe('tänään klo 13.50');
+    expect(formatDateTimeNear(at('2026-11-27T11:50:00Z'), now)).toBe('tänään klo 13:50');
     // 22:30 UTC on 26 November is already 27 November in Helsinki.
-    expect(formatDateTimeNear(at('2026-11-26T22:30:00Z'), now)).toBe('tänään klo 00.30');
-    expect(formatDateTimeNear(at('2026-11-26T21:30:00Z'), now)).toBe('eilen klo 23.30');
-    expect(formatDateTimeNear(at('2026-11-25T21:30:00Z'), now)).toBe('25.11.2026 klo 23.30');
+    expect(formatDateTimeNear(at('2026-11-26T22:30:00Z'), now)).toBe('tänään klo 0:30');
+    expect(formatDateTimeNear(at('2026-11-26T21:30:00Z'), now)).toBe('eilen klo 23:30');
+    expect(formatDateTimeNear(at('2026-11-25T21:30:00Z'), now)).toBe('25.11.2026 klo 23:30');
   });
 
   it('names yesterday across a DST change', () => {
     // On 26 October 2026 at 00:30 Helsinki time, yesterday was the 25th, a 25-hour day.
     const now = at('2026-10-25T22:30:00Z');
-    expect(formatDateTimeNear(at('2026-10-24T21:30:00Z'), now)).toBe('eilen klo 00.30');
-    expect(formatDateTimeNear(at('2026-10-24T20:30:00Z'), now)).toBe('24.10.2026 klo 23.30');
+    expect(formatDateTimeNear(at('2026-10-24T21:30:00Z'), now)).toBe('eilen klo 0:30');
+    expect(formatDateTimeNear(at('2026-10-24T20:30:00Z'), now)).toBe('24.10.2026 klo 23:30');
   });
 });
 
@@ -114,11 +114,11 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2026-11-28T22:00:00Z',
     hours: 24,
     back: [
-      ['2026-11-27T10:00:00Z', 'eilen klo 12.00'],
-      ['2026-11-26T22:00:00Z', 'eilen klo 00.00'],
-      ['2026-11-26T21:59:00Z', '26.11.2026 klo 23.59'],
-      ['2026-11-26T10:00:00Z', '26.11.2026 klo 12.00'],
-      ['2026-11-25T10:00:00Z', '25.11.2026 klo 12.00'],
+      ['2026-11-27T10:00:00Z', 'eilen klo 12:00'],
+      ['2026-11-26T22:00:00Z', 'eilen klo 0:00'],
+      ['2026-11-26T21:59:00Z', '26.11.2026 klo 23:59'],
+      ['2026-11-26T10:00:00Z', '26.11.2026 klo 12:00'],
+      ['2026-11-25T10:00:00Z', '25.11.2026 klo 12:00'],
     ],
   },
   {
@@ -127,9 +127,9 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2026-10-24T21:00:00Z',
     hours: 24,
     back: [
-      ['2026-10-23T09:00:00Z', 'eilen klo 12.00'],
-      ['2026-10-22T09:00:00Z', '22.10.2026 klo 12.00'],
-      ['2026-10-21T09:00:00Z', '21.10.2026 klo 12.00'],
+      ['2026-10-23T09:00:00Z', 'eilen klo 12:00'],
+      ['2026-10-22T09:00:00Z', '22.10.2026 klo 12:00'],
+      ['2026-10-21T09:00:00Z', '21.10.2026 klo 12:00'],
     ],
   },
   {
@@ -138,9 +138,9 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2026-10-25T22:00:00Z',
     hours: 25,
     back: [
-      ['2026-10-24T09:00:00Z', 'eilen klo 12.00'],
-      ['2026-10-23T09:00:00Z', '23.10.2026 klo 12.00'],
-      ['2026-10-22T09:00:00Z', '22.10.2026 klo 12.00'],
+      ['2026-10-24T09:00:00Z', 'eilen klo 12:00'],
+      ['2026-10-23T09:00:00Z', '23.10.2026 klo 12:00'],
+      ['2026-10-22T09:00:00Z', '22.10.2026 klo 12:00'],
     ],
   },
   {
@@ -149,10 +149,10 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2026-10-26T22:00:00Z',
     hours: 24,
     back: [
-      ['2026-10-25T10:00:00Z', 'eilen klo 12.00'],
-      ['2026-10-24T21:00:00Z', 'eilen klo 00.00'],
-      ['2026-10-24T09:00:00Z', '24.10.2026 klo 12.00'],
-      ['2026-10-23T09:00:00Z', '23.10.2026 klo 12.00'],
+      ['2026-10-25T10:00:00Z', 'eilen klo 12:00'],
+      ['2026-10-24T21:00:00Z', 'eilen klo 0:00'],
+      ['2026-10-24T09:00:00Z', '24.10.2026 klo 12:00'],
+      ['2026-10-23T09:00:00Z', '23.10.2026 klo 12:00'],
     ],
   },
   {
@@ -161,9 +161,9 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2027-03-27T22:00:00Z',
     hours: 24,
     back: [
-      ['2027-03-26T10:00:00Z', 'eilen klo 12.00'],
-      ['2027-03-25T10:00:00Z', '25.3.2027 klo 12.00'],
-      ['2027-03-24T10:00:00Z', '24.3.2027 klo 12.00'],
+      ['2027-03-26T10:00:00Z', 'eilen klo 12:00'],
+      ['2027-03-25T10:00:00Z', '25.3.2027 klo 12:00'],
+      ['2027-03-24T10:00:00Z', '24.3.2027 klo 12:00'],
     ],
   },
   {
@@ -172,9 +172,9 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2027-03-28T21:00:00Z',
     hours: 23,
     back: [
-      ['2027-03-27T10:00:00Z', 'eilen klo 12.00'],
-      ['2027-03-26T10:00:00Z', '26.3.2027 klo 12.00'],
-      ['2027-03-25T10:00:00Z', '25.3.2027 klo 12.00'],
+      ['2027-03-27T10:00:00Z', 'eilen klo 12:00'],
+      ['2027-03-26T10:00:00Z', '26.3.2027 klo 12:00'],
+      ['2027-03-25T10:00:00Z', '25.3.2027 klo 12:00'],
     ],
   },
   {
@@ -183,10 +183,10 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2027-03-29T21:00:00Z',
     hours: 24,
     back: [
-      ['2027-03-28T09:00:00Z', 'eilen klo 12.00'],
-      ['2027-03-27T22:00:00Z', 'eilen klo 00.00'],
-      ['2027-03-27T10:00:00Z', '27.3.2027 klo 12.00'],
-      ['2027-03-26T10:00:00Z', '26.3.2027 klo 12.00'],
+      ['2027-03-28T09:00:00Z', 'eilen klo 12:00'],
+      ['2027-03-27T22:00:00Z', 'eilen klo 0:00'],
+      ['2027-03-27T10:00:00Z', '27.3.2027 klo 12:00'],
+      ['2027-03-26T10:00:00Z', '26.3.2027 klo 12:00'],
     ],
   },
   {
@@ -195,9 +195,9 @@ const DAY_ROWS: readonly DayRow[] = [
     end: '2027-01-01T22:00:00Z',
     hours: 24,
     back: [
-      ['2026-12-31T10:00:00Z', 'eilen klo 12.00'],
-      ['2026-12-30T10:00:00Z', '30.12.2026 klo 12.00'],
-      ['2026-12-29T10:00:00Z', '29.12.2026 klo 12.00'],
+      ['2026-12-31T10:00:00Z', 'eilen klo 12:00'],
+      ['2026-12-30T10:00:00Z', '30.12.2026 klo 12:00'],
+      ['2026-12-29T10:00:00Z', '29.12.2026 klo 12:00'],
     ],
   },
 ];
@@ -218,14 +218,14 @@ describe('the day word against each hour of a reference day', () => {
           );
         }
         // The local midnight of the day itself is "tänään".
-        expect(formatDateTimeNear(start, reference)).toBe('tänään klo 00.00');
+        expect(formatDateTimeNear(start, reference)).toBe('tänään klo 0:00');
       }
     });
   }
 
   it('reproduces the case of the review: 00.30 on 28.11. and noon of 26.11.', () => {
-    expect(formatDateTimeNear(at('2026-11-26T10:00:00Z'), at('2026-11-27T22:30:00Z'))).toBe('26.11.2026 klo 12.00');
-    expect(formatDateTimeNear(at('2026-11-26T22:00:00Z'), at('2026-11-27T22:30:00Z'))).toBe('eilen klo 00.00');
+    expect(formatDateTimeNear(at('2026-11-26T10:00:00Z'), at('2026-11-27T22:30:00Z'))).toBe('26.11.2026 klo 12:00');
+    expect(formatDateTimeNear(at('2026-11-26T22:00:00Z'), at('2026-11-27T22:30:00Z'))).toBe('eilen klo 0:00');
   });
 });
 

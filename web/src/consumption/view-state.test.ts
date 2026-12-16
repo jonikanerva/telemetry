@@ -99,7 +99,7 @@ describe('toConsumptionViewState', () => {
     const body = view([], { totals: { ...view([]).totals, drives: 0, distance: null } });
     const state = toConsumptionViewState(snapshot('success', body));
     expect(state).toEqual({ kind: 'no_drives', view: body });
-    expect(refreshStatus(state, false)).toBe('Haettu klo 14.00');
+    expect(refreshStatus(state, false)).toBe('Haettu klo 14:00');
   });
 
   it('is data for a valid body with drives', () => {
@@ -121,7 +121,7 @@ describe('toConsumptionViewState', () => {
     const body = view([ended]);
     const state = toConsumptionViewState(snapshot('error', body, new ApiRequestError({ kind: 'network' })));
     expect(state).toEqual({ kind: 'stale_usable', reason: 'network', view: body });
-    expect(refreshStatus(state, false)).toBe('Päivitys epäonnistui. Näytetään aiemmin haettu data (haettu klo 14.00).');
+    expect(refreshStatus(state, false)).toBe('Päivitys epäonnistui. Näytetään aiemmin haettu data (haettu klo 14:00).');
   });
 });
 
@@ -133,7 +133,7 @@ describe('display values', () => {
 
   it('shows the values of an ended drive in Finnish formats', () => {
     expect(driveCells(ended, Date.parse('2026-11-27T12:00:00Z'))).toEqual([
-      'tänään klo 12.00',
+      'tänään klo 12:00',
       '30\u00a0min',
       '20,1',
       '4,0',
@@ -197,9 +197,9 @@ describe('the states of the battery view', () => {
 
   it('shows the asleep state with the status line of the battery view', () => {
     expect(consumptionStatusLine(asleep)).toBe(
-      'Ei yhteyttä tänään klo 12.40 alkaen: auto nukkuu tai on verkon ulkopuolella. Uusin data tänään klo 12.35.',
+      'Ei yhteyttä tänään klo 12:40 alkaen: auto nukkuu tai on verkon ulkopuolella. Uusin data tänään klo 12:35.',
     );
-    expect(refreshStatus({ kind: 'data', view: asleep }, false)).toBe('Haettu klo 14.00');
+    expect(refreshStatus({ kind: 'data', view: asleep }, false)).toBe('Haettu klo 14:00');
   });
 
   it('shows stale data in the status line and in the live region', () => {
@@ -212,9 +212,9 @@ describe('the states of the battery view', () => {
       },
     });
     expect(consumptionStatusLine(stale)).toBe(
-      'Yhdistetty tänään klo 12.00, mutta uutta dataa ei ole tallentunut yli 20 minuuttiin. Uusin data tänään klo 12.35.',
+      'Yhdistetty tänään klo 12:00, mutta uutta dataa ei ole tallentunut yli 20 minuuttiin. Uusin data tänään klo 12:35.',
     );
-    expect(refreshStatus({ kind: 'data', view: stale }, false)).toBe('Haettu klo 14.00. Data on myöhässä.');
+    expect(refreshStatus({ kind: 'data', view: stale }, false)).toBe('Haettu klo 14:00. Data on myöhässä.');
   });
 
   it('marks a drive with a recorded loss and keeps its values', () => {
@@ -234,7 +234,7 @@ describe('the states of the battery view', () => {
       totals: { ...view([]).totals, drives_with_data_loss: 1 },
     });
     const cells = driveCells(marked, Date.parse('2026-11-27T12:00:00Z'));
-    expect(cells[0]).toBe('tänään klo 12.00 (datan menetys ajon aikana)');
+    expect(cells[0]).toBe('tänään klo 12:00 (datan menetys ajon aikana)');
     expect(cells[2]).toBe('20,1');
     expect(totalsText(body)).toContain(
       '1 ajo on merkitty: datan menetys ajon aikana, joten sen arvot voivat olla väärin.',

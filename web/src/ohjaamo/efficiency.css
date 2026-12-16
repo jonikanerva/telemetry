@@ -1,0 +1,875 @@
+.efficiency-page {
+  --ef-border: 1px solid #99b4d126;
+  --ef-muted: #afc1d5;
+  --ef-pad: clamp(21px, 2.14vw, 34px);
+  font-variant-numeric: tabular-nums;
+}
+.ef-span .range-pick button {
+  padding-inline: clamp(12px, 1.3vw, 20px);
+}
+@media (max-width: 1090px) {
+  .efficiency-page {
+    --ef-pad: 17px;
+  }
+  .ef-span .range-pick button {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 640px) {
+  .efficiency-page {
+    --ef-pad: 14px;
+  }
+  .ef-span .range-pick button {
+    padding-inline: 5px;
+  }
+}
+/* One chart, four ways to group the same driving history. */
+
+.ef-overview,
+.ef-figure {
+  border: var(--ef-border);
+  background: linear-gradient(123deg, #182637, #101a25 82%);
+  border-radius: 21px;
+}
+.ef-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--ef-pad) 10px 10px;
+  flex-wrap: wrap;
+}
+.ef-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  flex: 0 1 57%;
+  max-width: 660px;
+}
+.ef-measure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+  padding: 16px calc(var(--ef-pad) - 11px) 17px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  text-align: left;
+  white-space: nowrap;
+  line-height: 1.13;
+}
+.ef-measure:hover {
+  background: #96caff0b;
+}
+.ef-measure[aria-pressed='true'] {
+  border-color: #74e9cf64;
+  background: linear-gradient(140deg, #78efda19, #6eddbb0a);
+}
+.ef-measure[aria-pressed='true']:before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: calc(var(--ef-pad) - 10px);
+  width: 35px;
+  height: 3px;
+  background: var(--link);
+  border-radius: 0 0 4px 4px;
+}
+.ef-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 21px;
+  font-weight: 510;
+  font-size: 17px;
+  color: #bdcfe1;
+  letter-spacing: -0.02em;
+}
+.ef-measure strong {
+  font: 510 clamp(42px, 4.05vw, 58px)/1 var(--headline);
+  letter-spacing: -0.055em;
+}
+.ef-measure small {
+  font-size: 0.49em;
+  letter-spacing: -0.042em;
+  font-weight: 465;
+  color: #c1d2e3;
+  margin-left: 0.24em;
+}
+.ef-measure[aria-pressed='true'] :is(.ef-label, strong small) {
+  color: #8df2db;
+}
+.ef-approx {
+  font-size: 0.66em;
+  font-weight: 430;
+  display: inline-block;
+  vertical-align: 0.12em;
+  margin-right: 0.16em;
+  color: var(--ef-muted);
+}
+.ef-estimate {
+  --hint-left: calc(var(--ef-pad) + 99px);
+  --hint-top: 10px;
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+[data-ef-info] {
+  position: absolute;
+  top: var(--hint-top);
+  left: var(--hint-left);
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  border-radius: 50%;
+  color: #9eafbf;
+}
+[data-ef-info]:hover,
+[data-ef-info][aria-expanded='true'] {
+  background: #76e3d314;
+  color: var(--accent);
+}
+.ef-span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 15px;
+}
+
+.ef-dates,
+.ef-count {
+  font-size: 16px;
+  color: var(--ef-muted);
+  text-align: right;
+  white-space: nowrap;
+  letter-spacing: -0.009em;
+}
+.ef-dates {
+  padding-right: 3px;
+}
+.ef-help {
+  flex-basis: 100%;
+  margin: 0 0 0 calc(var(--ef-pad) - 10px);
+  padding: 14px 0 10px;
+  border-top: var(--ef-border);
+  color: #bfcedf;
+  font-size: 16px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.ef-help b {
+  color: var(--ink);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.ef-figure {
+  margin-top: 16px;
+  padding: 20px var(--ef-pad) 24px;
+  min-width: 0;
+  background: linear-gradient(133deg, #152333, #101b26 77%);
+}
+.ef-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.ef-choices {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 13px;
+  background: #070e176e;
+  border: 1px solid #b2d8ff11;
+}
+.ef-choices button {
+  white-space: nowrap;
+  font-size: 16px;
+  letter-spacing: -0.013em;
+  font-weight: 520;
+  min-height: 36px;
+  border-radius: 9px;
+  padding: 5px clamp(12px, 1.24vw, 18px);
+  color: #b4c6d9;
+}
+.ef-choices button:hover {
+  background: #b3cdf516;
+  color: var(--ink);
+}
+.ef-choices button[aria-pressed='true'] {
+  background: #27484a;
+  color: #a6f8e3;
+}
+.ef-count > span {
+  display: block;
+  color: #ffca81;
+  font-size: 14px;
+}
+.ef-plot {
+  height: clamp(230px, 20.2vw, 309px);
+}
+.ef-plot {
+  position: relative;
+  isolation: isolate;
+  margin: 51px 50px 35px 0;
+}
+
+.ef-grid,
+.ef-shape,
+.ef-bins {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ef-grid,
+.ef-shape {
+  pointer-events: none;
+}
+.ef-shape {
+  overflow: visible;
+}
+.ef-rule {
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px dashed #bad2e628;
+}
+.ef-rule:last-child {
+  border-bottom: 1px solid #b5cbe840;
+}
+.ef-rule > span,
+.ef-y-unit {
+  position: absolute;
+  left: calc(100% + 15px);
+  font-size: 14px;
+  font-weight: 445;
+  color: #a3b9cf;
+  white-space: nowrap;
+  letter-spacing: -0.015em;
+}
+.ef-rule > span {
+  transform: translateY(-50%);
+}
+.ef-y-unit {
+  top: -31px;
+  color: #bcd1de;
+}
+.ef-x-unit {
+  display: none;
+  position: absolute;
+  top: calc(100% + 15px);
+  left: calc(100% + 7px);
+  color: var(--ef-muted);
+  font-size: 12px;
+  line-height: 1;
+}
+.ef-tiny {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: calc(var(--ef-y) + 17px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 13px;
+  color: #c5d5e6;
+  background: #142230cf;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.ef-bins {
+  display: flex;
+  align-items: stretch;
+}
+.ef-bin {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  flex: 1 1 0;
+  touch-action: pan-y pinch-zoom;
+  transition: none;
+  cursor: crosshair;
+}
+.ef-bin:active {
+  transform: none;
+}
+.ef-bin:focus-visible {
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+.ef-point,
+.ef-guide,
+.ef-value,
+.ef-tick {
+  position: absolute;
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  line-height: 1;
+}
+.ef-point {
+  top: var(--ef-y);
+  width: 13px;
+  height: 13px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--ef-c);
+  border: 2.5px solid #142637;
+  box-shadow: 0 0 0 1.2px var(--ef-c);
+}
+.ef-sparse .ef-point {
+  background: #142333;
+  border: 2px solid var(--ef-c);
+  box-shadow: none;
+}
+.ef-guide {
+  top: var(--ef-y);
+  bottom: 0;
+  border-left: 1px dashed #b5d1e029;
+  z-index: -1;
+}
+.ef-bin.is-target .ef-guide {
+  top: 0;
+  border-left-color: #e2f6ff90;
+}
+.ef-bin.is-target .ef-point {
+  width: 15px;
+  height: 15px;
+  background: var(--ef-c);
+  box-shadow:
+    0 0 0 1.5px var(--ef-c),
+    0 0 0 10px color-mix(in srgb, var(--ef-c) 15%, transparent);
+}
+.ef-bin.is-target.ef-missing .ef-guide {
+  top: 0;
+}
+.ef-value {
+  bottom: calc(100% - var(--ef-y) + 17px);
+  font: 550 18px/1 var(--headline);
+  letter-spacing: -0.028em;
+  color: var(--ink);
+  text-shadow: 0 1px 5px #0e1925;
+}
+.ef-bin.is-target .ef-value {
+  color: var(--ef-c);
+  background: #121f2b;
+  border-radius: 5px;
+}
+.ef-plot[data-ef-size='dense'] .ef-value {
+  display: none;
+}
+.ef-plot[data-ef-size='dense'] .ef-point {
+  width: 9px;
+  height: 9px;
+}
+.ef-plot[data-ef-size='medium'] .ef-value {
+  font-size: 16px;
+}
+.ef-tick {
+  top: calc(100% + 17px);
+  font-size: 15px;
+  color: #b5c9db;
+  letter-spacing: -0.015em;
+  display: none;
+}
+.ef-tick-unit {
+  font-size: 0.9em;
+}
+.ef-bin.is-target .ef-tick {
+  color: white;
+  font-weight: 590;
+}
+.ef-bin.ef-missing .ef-tick {
+  color: #8b9caf;
+}
+.ef-plot[data-ef-kind='temp'] .ef-tick {
+  color: var(--ef-c);
+}
+.ef-plot[data-ef-kind='time'] .ef-bin:first-child .ef-tick {
+  left: max(50%, 19px);
+}
+.ef-plot[data-ef-kind='time'] .ef-bin:last-child .ef-tick {
+  left: min(50%, 100% - 19px);
+}
+.ef-tip {
+  box-sizing: border-box;
+  position: absolute;
+  left: clamp(0px, calc(var(--pin) + 23px), 100% - 216px);
+  top: 8px;
+  bottom: auto;
+  pointer-events: none;
+  z-index: 2;
+  min-width: 203px;
+  padding: 14px 16px 13px;
+  border: 1px solid #446071;
+  border-radius: 14px;
+  background: #0d1824f7;
+  box-shadow: 0 8px 26px #050c166b;
+  white-space: nowrap;
+  letter-spacing: -0.016em;
+}
+.ef-tip.ef-tip-below {
+  top: auto;
+  bottom: 8px;
+}
+.ef-tip.ef-tip-start {
+  left: auto;
+  right: clamp(0px, calc(100% - var(--pin) + 23px), 100% - 216px);
+}
+.ef-tip-name {
+  font-weight: 565;
+  font-size: 15px;
+  color: var(--tip-hue);
+}
+.ef-pair {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 535;
+  color: #f2f7ff;
+}
+.ef-pair b {
+  font-weight: 560;
+}
+.ef-pair span {
+  color: #d8e6f4;
+}
+.ef-tip-sample {
+  color: var(--ef-muted);
+  font-size: 14px;
+  margin-top: 5px;
+}
+[data-ef-dismiss] {
+  pointer-events: auto;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #cad9e7;
+}
+[data-ef-dismiss]:hover {
+  color: var(--link);
+  background: #81cfc618;
+}
+.ef-plot[data-fixed='true'] .ef-tip-name {
+  padding-right: 27px;
+}
+@media (min-width: 951px) {
+  .ef-tick-wide {
+    display: block;
+  }
+}
+@media (min-width: 1000px) and (max-height: 820px) {
+  .ef-estimate {
+    --hint-top: 6px;
+  }
+  .ef-measure {
+    padding-block: 12px 14px;
+  }
+  .ef-figure {
+    margin-top: 14px;
+    padding-block: 17px 19px;
+  }
+  .ef-plot {
+    margin-block: 43px 32px;
+    height: 246px;
+  }
+}
+@media (min-width: 1000px) and (max-height: 745px) {
+  .ef-estimate {
+    --hint-top: 4px;
+  }
+  .ef-measure {
+    padding-block: 10px 11px;
+  }
+  .ef-overview {
+    padding-block: 9px;
+  }
+  .ef-figure {
+    margin-top: 13px;
+    padding-block: 14px 17px;
+  }
+  .ef-plot {
+    height: 215px;
+  }
+}
+@media (min-width: 1000px) and (max-height: 690px) {
+  .ef-plot {
+    height: 188px;
+    margin-block: 36px 29px;
+  }
+  .ef-measure strong {
+    font-size: 43px;
+  }
+}
+@media (max-width: 1100px) {
+  .ef-choices button {
+    padding-inline: 11px;
+    font-size: 15px;
+  }
+  .ef-count,
+  .ef-dates {
+    font-size: 15px;
+  }
+  .ef-tick {
+    font-size: 14px;
+  }
+  .ef-label {
+    font-size: 16px;
+  }
+  .ef-estimate {
+    --hint-left: calc(var(--ef-pad) + 95px);
+  }
+  .ef-metrics {
+    flex-basis: 55%;
+  }
+}
+@media (min-width: 641px) and (max-width: 950px) {
+  .ef-tick-mid {
+    display: block;
+  }
+
+  .ef-overview {
+    padding: 9px 10px 10px;
+    gap: 12px;
+  }
+  .ef-metrics {
+    flex: 1 1 100%;
+    max-width: none;
+    gap: 10px;
+  }
+  .ef-measure {
+    padding: 10px 15px 12px;
+    gap: 6px;
+  }
+  .ef-estimate {
+    --hint-left: 120px;
+    --hint-top: 4px;
+  }
+  .ef-measure[aria-pressed='true']:before {
+    left: 15px;
+  }
+  .ef-measure strong {
+    font-size: 41px;
+  }
+  .ef-span {
+    width: 100%;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    padding-inline: 9px 3px;
+  }
+
+  .ef-help {
+    font-size: 15px;
+    margin-inline: 8px;
+  }
+  .ef-figure {
+    margin-top: 13px;
+    padding-block: 14px 16px;
+  }
+  .ef-controls {
+    gap: 7px;
+  }
+  .ef-choices {
+    gap: 1px;
+  }
+  .ef-choices button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+  .ef-count {
+    font-size: 14px;
+  }
+  .ef-plot {
+    height: 210px;
+    margin: 40px 42px 31px 0;
+  }
+  .ef-tick,
+  .ef-rule > span,
+  .ef-y-unit {
+    font-size: 13px;
+  }
+  .ef-rule > span,
+  .ef-y-unit {
+    left: calc(100% + 11px);
+  }
+  .ef-value {
+    font-size: 16px;
+  }
+  .ef-plot:is([data-ef-size='medium'], [data-ef-size='dense']) .ef-value {
+    display: none;
+  }
+  .ef-point {
+    width: 11px;
+    height: 11px;
+  }
+}
+@media (min-width: 641px) and (max-width: 760px) {
+  .ef-choices button {
+    font-size: 13.5px;
+    padding-inline: 9px;
+  }
+  .ef-count {
+    font-size: 13.5px;
+  }
+  .ef-controls {
+    flex-wrap: wrap;
+  }
+
+  .ef-plot[data-ef-kind='speed'] .ef-tick {
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .ef-tip {
+    top: -21px;
+    padding-block: 9px;
+  }
+  .ef-tip.ef-tip-below {
+    top: auto;
+    bottom: -6px;
+  }
+}
+@media (max-width: 640px) {
+  .ef-tick-compact {
+    display: block;
+  }
+  .ef-overview,
+  .ef-figure {
+    border-radius: 17px;
+  }
+  .ef-overview {
+    padding: 7px;
+    gap: 6px;
+  }
+  .ef-metrics {
+    flex: 1 1 100%;
+    max-width: none;
+    gap: 4px;
+  }
+  .ef-measure {
+    padding: 12px 10px 11px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .ef-measure[aria-pressed='true']:before {
+    left: 10px;
+    width: 28px;
+  }
+  .ef-measure strong {
+    font-size: clamp(34px, 9vw, 42px);
+  }
+  .ef-label {
+    font-size: 15px;
+    gap: 6px;
+  }
+  .ef-label .ico {
+    width: 17px;
+  }
+  .ef-estimate {
+    --hint-left: min(108px, 100% - 35px);
+    --hint-top: 6px;
+  }
+  .ef-span {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+  }
+
+  .ef-dates,
+  .ef-count {
+    font-size: 14px;
+  }
+  .ef-dates {
+    padding-right: 0;
+  }
+  .ef-help {
+    margin-inline: 5px;
+    padding-block: 10px 7px;
+    font-size: 14px;
+  }
+  .ef-figure {
+    padding: 8px 8px 17px;
+    margin-top: 12px;
+  }
+  .ef-controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 13px;
+  }
+  .ef-choices {
+    width: 100%;
+    gap: 0;
+    justify-content: space-between;
+    padding: 3px;
+  }
+  .ef-choices button {
+    font-size: clamp(13px, 3.55vw, 15px);
+    padding-inline: 6px;
+    min-height: 37px;
+    text-align: center;
+    flex: 1;
+  }
+  .ef-count {
+    text-align: center;
+  }
+  .ef-plot {
+    height: 193px;
+    margin: 39px 40px 30px 6px;
+  }
+  .ef-y-unit,
+  .ef-rule > span {
+    left: calc(100% + 7px);
+    font-size: 12px;
+  }
+  .ef-y-unit {
+    top: -28px;
+    left: auto;
+    right: -35px;
+  }
+  .ef-tick {
+    font-size: 12px;
+    top: calc(100% + 15px);
+  }
+  .ef-tick-unit {
+    font-size: 11.5px;
+  }
+  .ef-point {
+    width: 10px;
+    height: 10px;
+    border-width: 2px;
+  }
+  .ef-plot[data-ef-size='dense'] .ef-point {
+    width: 7px;
+    height: 7px;
+    border-width: 1.6px;
+  }
+  .ef-value {
+    font-size: 14px;
+    bottom: calc(100% - var(--ef-y) + 15px);
+  }
+  .ef-plot[data-ef-size='medium'] .ef-value {
+    display: none;
+  }
+  .ef-plot:not([data-ef-kind='time']) .ef-tick-unit {
+    display: none;
+  }
+  .ef-plot[data-ef-kind='temp'] .ef-tick:after {
+    content: '°';
+  }
+  .ef-plot:is([data-ef-kind='length'], [data-ef-kind='speed']) .ef-x-unit {
+    display: block;
+  }
+  .ef-plot[data-ef-kind='length'] .ef-tick,
+  .ef-plot[data-ef-kind='speed'] .ef-tick {
+    font-size: 12px;
+  }
+  .ef-tiny {
+    font-size: 12px;
+    padding: 1px 3px;
+    top: calc(var(--ef-y) + 12px);
+  }
+  .ef-tip {
+    padding: 9px 12px 9px;
+    min-width: 188px;
+    left: auto;
+    right: 0;
+  }
+  .ef-tip.ef-tip-start {
+    right: auto;
+    left: 0;
+  }
+  .ef-tip-name,
+  .ef-tip-sample {
+    font-size: 13px;
+  }
+  .ef-tip-sample {
+    margin-top: 4px;
+  }
+  .ef-pair {
+    font-size: 15px;
+    gap: 16px;
+    margin-top: 5px;
+  }
+  [data-ef-dismiss] {
+    right: 4px;
+    top: 2px;
+  }
+}
+@media (max-width: 410px) {
+  .ef-choices button {
+    font-size: 13.5px;
+    padding-inline: 5px;
+    letter-spacing: -0.03em;
+  }
+}
+@media (max-width: 375px) {
+  .ef-overview {
+    padding: 6px;
+  }
+  .ef-measure {
+    padding-inline: 8px;
+  }
+  .ef-figure {
+    padding-inline: 6px;
+  }
+  .ef-choices button {
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+  .ef-value {
+    font-size: 13px;
+  }
+}
+@media (max-width: 355px) {
+  .ef-choices button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .ef-label {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .ef-measure strong {
+    font-size: 31px;
+  }
+  .ef-estimate {
+    --hint-left: min(99px, 100% - 34px);
+  }
+  .ef-plot {
+    margin-right: 39px;
+  }
+  .ef-plot .ef-value {
+    font-size: 12.5px;
+  }
+  .ef-plot[data-ef-kind='length'] .ef-tick {
+    font-size: 11.5px;
+  }
+  .ef-plot .ef-tiny {
+    font-size: 11.5px;
+    padding-inline: 1px;
+  }
+  .ef-tip {
+    min-width: 179px;
+  }
+  .ef-pair {
+    font-size: 14px;
+  }
+}

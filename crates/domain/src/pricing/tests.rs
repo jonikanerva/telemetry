@@ -102,7 +102,7 @@ const MODEL: Model = Model {
 #[test]
 fn fresh_limit_merges_with_an_equal_target() {
     let needs = targets(Some(obs(81.0)), Some(obs(80.0)), MODEL);
-    assert_eq!(needs.len(), 2);
+    assert_eq!(needs.len(), 3);
     assert!(needs[0].car_limit);
     assert_eq!(needs[0].minutes, 0);
     assert_eq!(needs[1].minutes, 76);
@@ -110,7 +110,7 @@ fn fresh_limit_merges_with_an_equal_target() {
     let three = targets(Some(obs(50.0)), Some(obs(90.0)), MODEL);
     assert_eq!(
         three.iter().map(|n| n.minutes).collect::<Vec<_>>(),
-        [160, 120, 200]
+        [160, 120, 200, 40, 80]
     );
 }
 
@@ -126,7 +126,7 @@ fn sleeping_car_uses_the_same_energy_and_windows_as_a_fresh_reading() {
             ..obs(70.0)
         });
         let estimates = targets(battery, limit, MODEL);
-        assert_eq!(estimates.len(), 3);
+        assert_eq!(estimates.len(), 4);
         assert!(estimates[0].car_limit);
         for (estimate, kwh, minutes) in [
             (&estimates[0], 8.0, 55),
@@ -138,13 +138,13 @@ fn sleeping_car_uses_the_same_energy_and_windows_as_a_fresh_reading() {
         }
         assert!(targets(None, limit, MODEL).is_empty());
         let fixed = targets(battery, None, MODEL);
-        assert_eq!(fixed.len(), 2);
+        assert_eq!(fixed.len(), 4);
         assert!(fixed.iter().all(|n| !n.car_limit));
     }
 }
 
 #[test]
-fn window_badge_uses_provider_average_even_when_the_last_interval_is_partial() {
+fn window_badge_and_finish_exclude_the_reserve_and_unused_tariff_time() {
     // 4 kWh = 20 min. Now: 5 min at 30, 15 at 10. Later:
     // 15 min at 10, 5 at 20. Unused reservation time costs nothing.
     let need = targets(Some(obs(75.0)), Some(obs(80.0)), MODEL)[0];
@@ -164,7 +164,9 @@ fn window_badge_uses_provider_average_even_when_the_last_interval_is_partial() {
         prices: vec![first, last, reserve],
     };
     let offer = need.quote(now, cutoff, &window, start_now).unwrap();
-    assert_eq!(offer.band, Band::Expensive);
+    assert_eq!(offer.band, Band::Medium);
+    near(offer.cents_kwh, 12.5);
+    assert_eq!(offer.finish, at("2026-01-08T22:20:00Z"));
     near(offer.euros, 0.50);
     near(offer.window_euros, 0.60);
     assert_eq!(need.search_minutes(), 35);
@@ -297,7 +299,7 @@ fn reserve_extends_the_search_only_and_never_charges_a_reached_target() {
         loss_percent: 0.0,
     };
     let needs = targets(Some(obs(62.0)), Some(obs(80.0)), model);
-    assert_eq!(needs.len(), 2);
+    assert_eq!(needs.len(), 4);
     near(needs[0].grid_kwh, 13.5);
     near(needs[1].grid_kwh, 28.5);
     assert_eq!((needs[0].minutes, needs[0].search_minutes()), (74, 89));
@@ -306,4 +308,24 @@ fn reserve_extends_the_search_only_and_never_charges_a_reached_target() {
         targets(Some(obs(80.0)), Some(obs(80.0)), model)[0].search_minutes(),
         0
     );
+}
+
+#[test]
+fn slider_has_each_reachable_decile_once_also_for_non_round_limits() {
+    for percent in [0.0, 9.5, 50.0, 56.0, 80.0, 83.0, 100.0] {
+        let options = targets(Some(obs(percent)), Some(obs(73.0)), MODEL);
+        for decile in 1..=10 {
+            let goal = f64::from(decile * 10);
+            if goal > percent {
+                assert_eq!(
+                    options
+                        .iter()
+                        .filter(|n| (n.percent - goal).abs() < f64::EPSILON)
+                        .count(),
+                    1
+                );
+            }
+        }
+        assert_eq!(options.iter().filter(|n| n.car_limit).count(), 1);
+    }
 }

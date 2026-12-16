@@ -1,0 +1,246 @@
+import type {
+  ActivityItem,
+  CalendarEvent,
+  ChargeDetail,
+  CalendarSeries,
+  EventReading,
+  KnownPlace,
+} from 'telemetry-web-api-client';
+import { day, energyUsed, place, show } from './data.js';
+import type { Journal } from './data.js';
+import type { Dot } from './Plot.js';
+
+type Meter = ChargeDetail['intervals'][number];
+export type Stay = {
+  readonly start: string;
+  readonly end: string | null;
+  readonly until: string;
+  readonly items: readonly ActivityItem[];
+  readonly charges: readonly CalendarEvent[];
+  readonly place: KnownPlace | null;
+  readonly points: number | null;
+  readonly kwh: number | null;
+  readonly cut: boolean;
+};
+
+export function readingChange(a: EventReading | null, b: EventReading | null) {
+  return a && b && b.at !== a.at ? b.value - a.value : null;
+}
+
+function sumMeasured(rows: readonly ActivityItem[], read: (e: ActivityItem) => number | null) {
+  let total = 0;
+  if (!rows.length) return null;
+  for (const row of rows) {
+    const n = read(row);
+    if (n === null || row.event.data_loss) return null;
+    total += n;
+  }
+  return total;
+}
+
+export function stayName(s: Stay, charges: readonly ChargeDetail[] = []) {
+  const named = charges.find((c) => c.place === 'home' || c.place === 'work' || c.place === 'favorite')?.place;
+  return (
+    place(s.place) ??
+    (named === 'home' || named === 'work' || named === 'favorite' ? place(named) : null) ??
+    'Pysäköinti'
+  );
+}
+
+// The calendar stores disjoint parked and charging events; a drive or
+// evidence gap closes the visible stay. A live tail has no assumed drain.
+export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
+  const list: Stay[] = [];
+  const items = journal.items.slice().reverse();
+  let parts: ActivityItem[] = [];
+  let lastArrival: ActivityItem | undefined;
+  function finish(next: ActivityItem | undefined, live: boolean) {
+    const first = parts[0],
+      last = parts.at(-1);
+    const start = first?.event.start;
+    const lastEnd = last?.event.end;
+    const until = live
+      ? journal.latest
+      : (lastEnd ?? (last?.event.state === 'end_unknown' ? last.event.portions.at(-1)?.to : undefined));
+    if (!start || !until || Date.parse(start) > Date.parse(until)) return;
+    if (!live && Date.parse(until) - Date.parse(start) < 15 * 60000) return;
+    if (day(start) > journal.end || day(until) < journal.from) return;
+    const idle = parts.filter((p) => p.event.kind === 'parked' && p.event.state === 'ended');
+    const charges = parts.filter((p) => p.event.kind === 'charge').map((p) => p.event);
+    const cut = parts.some((p) => p.event.data_loss || p.event.state === 'end_unknown');
+    const named =
+      parts.flatMap((p) => [p.origin, p.destination]).find((label) => label !== null) ??
+      lastArrival?.destination ??
+      next?.origin ??
+      null;
+    list.push({
+      start,
+      end: live ? null : until,
+      until,
+      items: parts,
+      charges,
+      place: named,
+      points: sumMeasured(idle, (p) => {
+        const v = p.event.values;
+        return readingChange(v.soc_end_percent, v.soc_start_percent);
+      }),
+      kwh: sumMeasured(idle, energyUsed),
+      cut,
+    });
+  }
+  for (const item of items) {
+    const e = item.event;
+    if (e.kind === 'drive') {
+      finish(item, false);
+      parts = [];
+      lastArrival = item;
+      continue;
+    }
+    const last = parts.at(-1);
+    if (last && last.event.end !== e.start) {
+      finish(undefined, false);
+      parts = [];
+      lastArrival = undefined;
+    }
+    if (lastArrival && lastArrival.event.end !== e.start && !parts.length) lastArrival = undefined;
+    parts.push(item);
+  }
+  const tail = parts.at(-1);
+  const live = allowLive && tail?.event.state === 'in_progress';
+  finish(undefined, live);
+  return list.reverse();
+}
+
+export function chargeMatches(stay: Stay, charges: readonly ChargeDetail[]) {
+  return stay.charges.flatMap((event) => {
+    const match = charges.find((c) => c.event.start === event.start);
+    return match ? [match] : [];
+  });
+}
+export function parkingDots(stay: Stay, charges: readonly ChargeDetail[], series?: CalendarSeries) {
+  const map = new Map<number, Dot>();
+  const start = Date.parse(stay.start),
+    end = Date.parse(stay.until);
+  for (const item of stay.items) {
+    const v = item.event.values;
+    for (const sample of [v.soc_start_percent, v.soc_end_percent]) {
+      if (sample && Date.parse(sample.at) >= start)
+        map.set(Date.parse(sample.at), { at: Date.parse(sample.at), value: sample.value, join: !item.event.data_loss });
+    }
+  }
+  for (const c of charges) {
+    for (const p of c.soc_percent) map.set(Date.parse(p.at), { at: Date.parse(p.at), value: p.value, join: p.join });
+  }
+  for (const p of series?.history ?? []) {
+    const at = Date.parse(p.created_at);
+    if (at >= start && at <= end) map.set(at, { at, value: p.value });
+  }
+  return Array.from(map.values())
+    .sort((a, b) => a.at - b.at)
+    .map((dot, i, dots) => {
+      const prior = dots[i - 1];
+      const charging =
+        prior !== undefined &&
+        stay.charges.some((c) => Date.parse(c.start) < dot.at && Date.parse(c.end ?? stay.until) > prior.at);
+      return { ...dot, charging };
+    });
+}
+
+export function seriesChange(series: CalendarSeries | undefined, start: number, end: number) {
+  if (!series || series.truncated) return null;
+  const rows = series.history.filter(
+    (p) => Date.parse(p.created_at) >= start && Date.parse(p.created_at) <= end && p.value !== null,
+  );
+  const a = rows[0],
+    b = rows.at(-1);
+  return a?.value != null && b?.value != null && a.created_at !== b.created_at ? b.value - a.value : null;
+}
+export function liveUse(stay: Stay, series: CalendarSeries | undefined, prior: number | null) {
+  const last = stay.charges.at(-1);
+  if (stay.end || last?.state === 'in_progress') return prior;
+  if (stay.cut || last?.state === 'end_unknown') return null;
+  const delta = seriesChange(series, Date.parse(last?.end ?? stay.start), Date.parse(stay.until));
+  return delta === null ? prior : (prior ?? 0) - delta;
+}
+
+export function power(input: readonly Meter[]) {
+  let milliseconds = 0,
+    energy = 0;
+  for (const row of input) {
+    const ms = Date.parse(row.to) - Date.parse(row.from);
+    if (!(ms > 0 && row.kwh >= 0)) return null;
+    milliseconds += ms;
+    energy += row.kwh;
+  }
+  return milliseconds > 0 ? (energy * 3600000) / milliseconds : null;
+}
+export function powerPoints(c: ChargeDetail) {
+  if (c.mode === 'dc') return c.dc_kw.map((p) => ({ at: Date.parse(p.at), value: p.value, join: p.join }));
+  return c.mode === 'ac'
+    ? c.intervals.map((r, i) => ({
+        at: Date.parse(r.from),
+        end: Date.parse(r.to),
+        value: power([r]),
+        join: r.from === c.intervals[i - 1]?.to,
+      }))
+    : [];
+}
+// Compare sustained, contiguous plateaus, never individual peaks or a
+// pause. The profile alone does not establish a hardware fault.
+export function powerDrop(c: ChargeDetail) {
+  const rows = c.intervals;
+  if (
+    c.mode !== 'ac' ||
+    c.place !== 'home' ||
+    c.event.data_loss ||
+    c.grid_decreased ||
+    c.pauses ||
+    !c.grid_complete ||
+    rows.length < 4
+  )
+    return null;
+  const first = rows[0],
+    last = rows.at(-1);
+  if (!first || !last) return null;
+  const start = Date.parse(first.from),
+    end = Date.parse(last.to);
+  // Fit two constant levels, weighted by elapsed time. A one-minute
+  // fluctuation should not hide a change lasting several hours.
+  const segments = [];
+  let energy = 0,
+    secondMoment = 0,
+    hours = 0;
+  for (const [index, row] of rows.entries()) {
+    const kw = power([row]);
+    if (kw === null || kw <= 0 || (index > 0 && rows[index - 1]?.to !== row.from)) return null;
+    const elapsed = (Date.parse(row.to) - Date.parse(row.from)) / 3600000;
+    energy += row.kwh;
+    hours += elapsed;
+    secondMoment += elapsed * kw * kw;
+    if (index >= 1 && index < rows.length - 2)
+      segments.push({ at: Date.parse(row.to), energy, hours, squares: secondMoment });
+  }
+  let best = null,
+    noise = Infinity;
+  for (const s of segments) {
+    const remaining = hours - s.hours;
+    if (Math.min(s.hours, remaining) < 0.25 - 1e-8) continue;
+    const before = s.energy / s.hours,
+      after = (energy - s.energy) / remaining;
+    if (before - after < 2 || after > before * 0.8) continue;
+    const left = Math.max(0, s.squares / s.hours - before * before);
+    const right = Math.max(0, (secondMoment - s.squares) / remaining - after * after);
+    if (Math.max(left, right) > 0.9 ** 2 || left + right >= noise) continue;
+    noise = left + right;
+    best = { before, after, at: s.at, start, end };
+  }
+  return best;
+}
+export function chargeText(c: ChargeDetail) {
+  if (c.mode === 'dc') return 'DC-lataus';
+  if (c.mode !== 'ac') return 'Lataus';
+  const drop = powerDrop(c);
+  if (drop) return show(drop.before) + ' → ' + show(drop.after, 'kW');
+  const average = power(c.intervals);
+  return average === null ? 'AC-lataus' : (c.grid_complete ? '' : '≈ ') + show(average, 'kW');
+}

@@ -1,0 +1,293 @@
+import type {
+  ActivityItem,
+  ActivityPage,
+  ActivityDay,
+  ChargeDetail,
+  Signal,
+  TadDrive,
+  KnownPlace,
+  VehicleSnapshot,
+  CalendarQuery,
+} from 'telemetry-web-api-client';
+import { api, unwrap } from 'telemetry-web-api-client';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { consumptionQuery } from '../consumption/consumption-query.js';
+import { formatClock, formatDayMonth, formatNumber, formatFixed, formatDuration } from '../format/format.js';
+import { todayInHelsinki } from '../overview/selection.js';
+import { dashboard as t } from './labels.js';
+import { snapshotQuery } from './queries.js';
+import type { HistorySearch } from './search.js';
+
+import { MILE_IN_KM as mile } from '../consumption/view-state.js';
+export { mile };
+export const time = (at: string) => formatClock(Date.parse(at));
+export const day = (at: string) => todayInHelsinki(Date.parse(at));
+export function numeric(signal: Signal | null | undefined) {
+  const v = signal?.value;
+  if (v?.kind === 'number' || v?.kind === 'integer') return v.value;
+  if (v?.kind === 'text' && !v.truncated && /^-?\d+(\.\d+)?$/.test(v.text)) {
+    const value = Number(v.text);
+    if (Number.isFinite(value)) return value;
+  }
+  return null;
+}
+export function flag(signal: Signal | null | undefined) {
+  return signal?.value.kind === 'boolean' ? signal.value.value : null;
+}
+export function show(n: number | null | undefined, unit = '', digits = 1) {
+  return n === null || n === undefined || !Number.isFinite(n)
+    ? '–'
+    : formatNumber(Number(n.toPrecision(12)), digits) + (unit ? ' ' + unit : '');
+}
+export function euros(n: number | null) {
+  return n === null ? '–' : formatFixed(n, 2) + ' €';
+}
+export function periodTime(start: string, end: string | null) {
+  if (!end) return time(start) + ' alkaen';
+  return time(start) + ' – ' + (day(start) === day(end) ? '' : formatDayMonth(Date.parse(end)) + ' ') + time(end);
+}
+export function duration(start: string, end: string) {
+  return formatDuration(Date.parse(end) - Date.parse(start));
+}
+export function place(p: KnownPlace | null): string | null {
+  if (p === 'home') return t.home;
+  if (p === 'work') return t.work;
+  if (p === 'favorite') return t.favourite;
+  return null;
+}
+export function tripName(item: ActivityItem) {
+  const a = place(item.origin),
+    b = place(item.destination);
+  if (a && b) return a + ' → ' + b;
+  if (a) return a + ' → …';
+  if (b) return '… → ' + b;
+  return 'Ajo';
+}
+export function clockDate(date: string, today: string) {
+  if (date === today) return t.today;
+  if (date === adjust(today, -1)) return t.yesterday;
+  return calendarLabel(date);
+}
+export function calendarLabel(date: string, year = false) {
+  return String(Number(date.slice(8))) + '.' + String(Number(date.slice(5, 7))) + '.' + (year ? date.slice(0, 4) : '');
+}
+export function dates(start: string, end: string) {
+  return calendarLabel(start, start.slice(0, 4) !== end.slice(0, 4)) + '–' + calendarLabel(end, true);
+}
+// UTC is only a calendar arithmetic carrier here. The server owns local-day boundaries.
+export function adjust(date: string, days: number) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+export function monthAt(month: string, offset: number) {
+  const d = new Date(month + '-01T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() + offset);
+  return d.toISOString().slice(0, 7);
+}
+export function archiveBounds(today: string, search: HistorySearch) {
+  const month = search.kuukausi;
+  if (!month || month > today.slice(0, 7)) {
+    const days = (search.sivu ?? 1) * 30;
+    return { end: today, from: adjust(today, 1 - days), days, month: null };
+  }
+  const last = adjust(monthAt(month, 1) + '-01', -1);
+  const end = last < today ? last : today;
+  return { end, from: month + '-01', days: Number(end.slice(8)), month };
+}
+export const isDrive = (item: ActivityItem) =>
+  item.event.kind === 'drive' && item.event.state === 'ended' && item.event.end !== null;
+// Missing distance alone is not proof of a short move. An observation
+// under one minute without a measured distance can still be revealed.
+export const isShort = (item: ActivityItem) =>
+  item.event.values.distance_km !== null
+    ? item.event.values.distance_km < 1
+    : item.event.end !== null && Date.parse(item.event.end) - Date.parse(item.event.start) < 60000;
+export const energyUsed = (item: ActivityItem) => {
+  const v = item.event.values.energy_change_kwh;
+  return v === null ? null : -v;
+};
+export function driveWh(item: ActivityItem) {
+  const energy = energyUsed(item),
+    km = item.event.values.distance_km;
+  return km !== null && km >= 1 && energy !== null ? (energy * 1000) / km : null;
+}
+export function hasPreheat(item: ActivityItem) {
+  return [item.heater_at, item.hvac_at, item.defrost_at, item.precondition_at].some((x) => x !== null);
+}
+export function tadFor(tad: readonly TadDrive[], event: ActivityItem) {
+  return tad.find((d) => d.start === event.event.start && d.end === event.event.end)?.evidence;
+}
+export function currentLevel(snapshot: VehicleSnapshot | undefined) {
+  const n = numeric(snapshot?.signals.BatteryLevel) ?? numeric(snapshot?.signals.Soc);
+  return n !== null && n >= 0 && n <= 100 ? n : null;
+}
+export function rated(snapshot: VehicleSnapshot | undefined) {
+  const miles = numeric(snapshot?.signals.RatedRange);
+  return miles !== null && miles >= 0 ? miles * mile : null;
+}
+export function useRange() {
+  const snapshot = useQuery(snapshotQuery);
+  const recent = useQuery(consumptionQuery('30d'));
+  const valid =
+    recent.data?.drives.filter(
+      (d) => d.end !== null && d.consumption !== null && !d.data_loss && d.distance !== null && d.energy_used !== null,
+    ) ?? [];
+  const km = valid.reduce((sum, d) => sum + (d.distance ?? 0) * mile, 0);
+  const used = valid.reduce((sum, d) => sum + (d.energy_used ?? 0), 0);
+  const rate = !recent.data?.truncated && km > 0 && used > 0 ? (used * 1000) / km : null;
+  return { snapshot, rate, tesla: rated(snapshot.data), level: currentLevel(snapshot.data) };
+}
+export function reach(kwh: number | null | undefined, wh: number | null) {
+  return kwh !== null && kwh !== undefined && kwh >= 0 && wh !== null && wh > 0 ? (1000 * kwh) / wh : null;
+}
+
+export const activityQuery = (end: string, prices = false) =>
+  queryOptions({
+    queryKey: ['activity', end, prices] as const,
+    queryFn: async ({ signal }) => unwrap(await api.getActivity({ end, days: '30', prices }, { signal })),
+  });
+export const tadQuery = (query: CalendarQuery) =>
+  queryOptions({
+    queryKey: ['tad', query] as const,
+    queryFn: async ({ signal }) => unwrap(await api.getTad(query, { signal })),
+  });
+export const chargeQuery = (query: CalendarQuery) =>
+  queryOptions({
+    queryKey: ['charges', query] as const,
+    queryFn: async ({ signal }) => unwrap(await api.getCharges(query, { signal })),
+  });
+export const calendarQuery = (query: CalendarQuery) =>
+  queryOptions({
+    queryKey: ['calendar', query.end, query.days] as const,
+    queryFn: async ({ signal }) => unwrap(await api.getCalendar(query, { signal })),
+  });
+export function useToday() {
+  // Use the same Helsinki date throughout an active visit.
+  const snapshot = useQuery(snapshotQuery);
+  const [start] = useState(Date.now);
+  return todayInHelsinki(snapshot.data ? Date.parse(snapshot.data.generated_at) : start);
+}
+export interface Journal {
+  readonly days: readonly ActivityDay[];
+  readonly items: readonly ActivityItem[];
+  readonly latest: string;
+  readonly capacity: number | null;
+  readonly cut: boolean;
+  readonly truncated: boolean;
+  readonly earlier: boolean;
+  readonly from: string;
+  readonly end: string;
+}
+export function collect(pages: readonly ActivityPage[], from: string, end: string): Journal | null {
+  const latest = pages[0],
+    oldest = pages.at(-1);
+  if (!latest || !oldest) return null;
+  const unique = new Map<string, ActivityItem>();
+  const days: ActivityDay[] = [];
+  for (const page of pages) {
+    for (const d of page.days) if (d.date >= from && d.date <= end) days.push(d);
+    for (const item of page.items) {
+      const key = item.event.kind + ':' + item.event.start;
+      const prev = unique.get(key);
+      if (!prev) unique.set(key, item);
+      else
+        unique.set(key, {
+          ...prev,
+          origin: item.origin ?? prev.origin,
+          destination: prev.destination ?? item.destination,
+          heater_at: prev.heater_at ?? item.heater_at,
+          hvac_at: prev.hvac_at ?? item.hvac_at,
+          defrost_at: prev.defrost_at ?? item.defrost_at,
+          sentry_at: prev.sentry_at ?? item.sentry_at,
+          precondition_at: prev.precondition_at ?? item.precondition_at,
+        });
+    }
+  }
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  const items = [...unique.values()]
+    .filter((i) => day(i.event.start) <= end && (!i.event.end || day(i.event.end) >= from))
+    .sort((a, b) => Date.parse(b.event.start) - Date.parse(a.event.start));
+  return {
+    days,
+    items,
+    latest: latest.generated_at,
+    capacity: latest.usable_kwh,
+    truncated: pages.some((p) => p.truncated || p.gaps.truncated),
+    cut: pages.some((p) => p.truncated || p.gaps.truncated || p.gaps.items.length > 0),
+    earlier: oldest.earlier || oldest.items.some((i) => day(i.event.start) < from),
+    from,
+    end,
+  };
+}
+// Never start a year's worth of requests in parallel. Reuse 30-day pages
+// across visits. A missing earlier observation ends the archive naturally.
+async function older(client: QueryClient, end: string, days: number, prices: boolean, signal: AbortSignal) {
+  const pages: ActivityPage[] = [];
+  for (let ago = 30; ago < days; ago += 30) {
+    signal.throwIfAborted();
+    const part = await client.query(activityQuery(adjust(end, -ago), prices));
+    pages.push(part);
+    if (!part.earlier) break;
+  }
+  return pages;
+}
+export function useJournal(end: string, days: number, prices = false) {
+  const client = useQueryClient();
+  const first = useQuery(activityQuery(end, prices));
+  const more = days > 30 && first.data?.earlier === true;
+  const rest = useQuery({
+    queryKey: ['older', end, days, prices],
+    enabled: more,
+    // The individual page requests already use the configured retry policy.
+    retry: false,
+    queryFn: ({ signal }) => older(client, end, days, prices, signal),
+  });
+  const from = adjust(end, 1 - days);
+  const data = useMemo(
+    () => (first.data ? collect([first.data, ...(more ? (rest.data ?? []) : [])], from, end) : null),
+    [first.data, more, rest.data, from, end],
+  );
+  return {
+    data,
+    pending: first.isPending,
+    loadingMore: more && rest.isPending,
+    failed: first.isError || (more && rest.isError),
+    retry: () => {
+      void (first.isError ? first.refetch() : rest.refetch());
+    },
+  };
+}
+export function useExtras(end: string, days: number, kind: 'tad' | 'charges', history?: Journal | null) {
+  // Limit expensive auxiliary reads to pages with observations. An edited
+  // archive URL must not trigger years of charge curves on a new account.
+  const available = history?.days.length;
+  const span = available ? Math.min(days, available) : Math.min(30, days);
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: ['extras', kind, end, span],
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const tad: TadDrive[] = [],
+        charges: ChargeDetail[] = [];
+      let latest = null as import('telemetry-web-api-client').TadView['latest'];
+      let cut = false;
+      for (let ago = 0; ago < span; ago += 30) {
+        signal.throwIfAborted();
+        const query = { end: adjust(end, -ago), days: '30' } as const;
+        if (kind === 'tad') {
+          const data = await client.query(tadQuery(query));
+          if (ago === 0) latest = data.latest;
+          cut ||= data.truncated;
+          tad.push(...data.drives);
+        } else {
+          const data = await client.query(chargeQuery(query));
+          cut ||= data.truncated;
+          charges.push(...data.sessions);
+        }
+      }
+      return { tad, charges, latest, cut };
+    },
+  });
+}

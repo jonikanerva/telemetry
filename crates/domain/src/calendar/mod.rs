@@ -1,6 +1,7 @@
 //! Calendar days and observed samples for the dashboard. Rolling reports
 //! keep their fixed elapsed hours in `battery::Window`.
 
+pub mod activity;
 mod summary;
 pub use summary::{Summary, summary};
 
@@ -148,6 +149,7 @@ fn number(raw: &RawValue<'_>) -> Option<f64> {
 /// Calendar series in display units.
 #[derive(Debug, Default, PartialEq)]
 pub struct Signals {
+    pub activity: activity::Evidence,
     pub soc_percent: Series<f64>,
     pub energy_remaining_kwh: Series<f64>,
     pub charge_limit_percent: Series<f64>,
@@ -163,6 +165,7 @@ impl Signals {
     #[must_use]
     pub fn from_rows(period: &Period, rows: &[(i32, SignalRow<'_>)]) -> Self {
         Self {
+            activity: activity::Evidence::from_rows(period, rows),
             soc_percent: series(period, rows, SOC, number),
             energy_remaining_kwh: series(period, rows, ENERGY, number),
             charge_limit_percent: series(period, rows, LIMIT, number),
