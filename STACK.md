@@ -21,7 +21,7 @@ import it.
 - **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
   - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
   - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_AUTH_DATABASE_URL`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
-  - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_config.json` (ADR 0018).
+  - Access control and spending: `crates/server/src/auth/`, the session guard and security headers of `crates/server/src/app.rs`, the grants of the role `telemetry_web` (`db/roles.sql`), and the Tesla billing limit of the field set in `config/telemetry_fields.json` (ADR 0018).
   - The release path and its checks: the Railway settings of the services `telemetry` and `telemetry-web` (§15), every image input (the watch paths of §15), the CI jobs `ci`, `vuln`, and `image-check` (`.github/workflows/ci.yml`), the check tasks of `mise.toml`, `deny.toml`, `scripts/`, and the ignore files in `docs/security/`.
 - A hard line is about the consequence, not the file path.
 - **Phase scope (ADR 0009):** the ingest path and the raw storage are live. The web phase has started: these parts of `docs/stack-web-profile.md` are binding: §1 Frontend, §2.1, §2.4, §2.5, the web rows of §4, §11, and the pnpm, TypeScript, Oxlint, Vitest, and Playwright parts of §3, §6, and §14. The derived periods (drives, charges, parked) come later. The general text of the other sections in `docs/stack-web-profile.md` binds all code wherever the code has that concern; read the section when a change touches its topic.
@@ -178,6 +178,8 @@ reads the Rust version from `rust-toolchain.toml`
 
 | Task     | Content |
 | -------- | ------- |
+| `reset-passkey` | Run the owner code issuer over Railway SSH in the linked web service. |
+| `generate-telemetry-config` | Combine the tracked fields with the host, public port, and CA file from the environment or local `.env`. Output stays local and unsigned. |
 | `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool. It starts a stopped service, and the first start installs the default kernel of the tool when none exists. |
 | `format` | `cargo fmt --all` and Prettier in write mode over the TypeScript packages and their config files. |
 | `lint`   | `cargo clippy --workspace --all-targets --locked -- -D warnings` for the host (linux/amd64 in CI), Clippy of `telemetry-web-server` with the feature `test-server`, type-aware Oxlint with `--deny-warnings`, and `tsc` of TypeScript 7 for `web`, `packages/api-client`, and `e2e`. |
@@ -222,11 +224,13 @@ standard input, not on the command line. `verify`, `test`, `sqlx-check`, and
 fails the task with that cause. `.claude/settings.json` lists `setup`, `test`, `sqlx-check`, `sqlx-prepare`, and `verify` in
 `sandbox.excludedCommands`, so Claude Code runs a plain call such as
 `mise run verify` outside its sandbox. A call with `cd`, a pipe, a redirect,
-or an `&&` chain stays in the sandbox and fails. `test-neon` needs `NEON_TEST_DATABASE_URL`: the URL of the
-role `neondb_owner` on the Neon branch `test` (§5). A missing URL is a
-failure, not a skipped check. Export it before the command
-(`set -a; . ./.env.test; set +a; mise run test-neon`, value in quotes); mise
-does not read the file. The query macros read `crates/<crate>/.sqlx/`
+or an `&&` chain stays in the sandbox and fails. `test-neon` reads `NEON_PROJECT_ID` and
+`NEON_TEST_DATABASE_URL` from the environment or task-local `.env.test`.
+The Neon CLI identifies the direct compute of the separate, non-default,
+unprotected branch `test` before the two role tests run. The guard checks
+the connection against that host. Local tests and SQLx use the launcher's
+loopback endpoint and temporary CA. Missing or mismatched targets fail.
+The query macros read `crates/<crate>/.sqlx/`
 (`SQLX_OFFLINE=true`), so `build` and `lint` never connect to a database;
 every `sqlx` call uses `--no-dotenv`. The SQLx check MUST use an isolated
 migrated database. Checks never silently regenerate missing evidence. A
@@ -390,7 +394,7 @@ check names it. A row is a gate only where a check enforces it.
 | Initial bundle | JS ≤ 200 KB and CSS ≤ 30 KB, gzip, the files that `index.html` references | JS 131,619 B, CSS 1,009 B (S1 shell, macOS arm64, 27 November 2026) | `scripts/bundle-size.sh` in `build` |
 | Web image | ≤ 100 MB compressed (`docker save` with gzip) | Printed by `image-check-web.sh` in CI | `image-check-web.sh` fails above the budget |
 | Startup to `/health` | ≤ 1 s, release image on linux/amd64 | Printed in whole seconds (container start included) by `image-check-web.sh` in CI | Not a gate: the script waits at most 30 s |
-| Battery API, cold Neon | ≤ 8 s total | Not measured: the shared test compute did not suspend during experiment E3 (ADR 0013) | Post-release check on Railway (`docs/web-release.md`, "Battery API read time") |
+| Battery API, cold Neon | ≤ 8 s total | Not measured: the shared test compute did not suspend during experiment E3 (ADR 0013) | Post-release check on Railway (`docs/operations/web-release.md`, "Battery API read time") |
 | Resident memory | steady ≤ 128 MiB, peak ≤ 256 MiB | Not measured | Railway metrics after the release |
 | Lab experience | LCP ≤ 2.5 s, CLS ≤ 0.1 (Chromium, desktop viewport, 4× CPU slowdown); no field data | Not measured | Owned by S4 |
 | Web use of Neon | ≤ 10 CU-hours each month | Not measured: each request wakes the compute only for its read; the owner's agent polls a few times a day, with no rate limit (ADR 0020) | Neon usage after the first week of web use (ADR 0013, reassessment) |
@@ -645,12 +649,12 @@ an exception. Record each lasting exception as one row. No ADR is required.
 | §3: no scan of the builder image `rust:<version>-slim-trixie` | A compiler or linker vulnerability that changes the binary is not found by a scanner. Substitute evidence: The tag is pinned (`<channel of rust-toolchain.toml>-slim-<Debian codename of the final stage>`; no check holds this form); `deps` prints the newest tag; `image-check` runs the binary; manual KEV comparison. Decision: ADR 0005. | A scanner of the built image in CI; a build-stage advisory in CISA KEV; a change of the builder image. |
 | §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. Substitute evidence: It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). Decision: ADR 0005, ADR 0017, ADR 0019. | The image is used outside the tests. |
 | §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. Substitute evidence: The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. Decision: ADR 0011. | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
-| §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. Substitute evidence: The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. Decision: ADR 0008. | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
-| §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/ingest-release.md`. Decision: ADR 0008. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
+| §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. Substitute evidence: The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/operations/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. Decision: ADR 0008. | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
+| §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/operations/ingest-release.md`. Decision: ADR 0008. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
 | Web profile §2.1: TypeScript 6.0.3 for the generator | Two TypeScript versions in the lockfile; the generator runs on the older compiler API. Substitute evidence: Only `telemetry-web-api-client` resolves it (dev dependency, `pnpm why`); every type check runs TypeScript 7.0.2; `contract-check` compares the output. Decision: ADR 0010. | A Hey API release that supports TypeScript 7. |
 | §1: `exactOptionalPropertyTypes` off for `packages/api-client/src/generated/` | The copied client runtime of Hey API is not checked with that one flag. Substitute evidence: Nothing edits the directory; `contract-check`; every other strict flag stays on; the facade and the SPA keep the flag and read the generated code only as declarations. Decision: ADR 0010. | A Hey API release whose runtime passes the flag. |
 | §3: no scan of the web builder images `node:<version>-trixie-slim` and `rust:<version>-slim-trixie` | A vulnerability in Node, npm, pnpm, or a builder Debian package that changes the SPA files or the server binary is not found by a scanner. Substitute evidence: The tags equal the pins of `mise.toml` and `rust-toolchain.toml` (`crates/server/tests/deployment.rs`); `deps` prints the newest tags; `pnpm audit` and the source scan cover the npm packages of the build; `vuln` allows only the binary and `web/dist` out of the builder stages; `image-check` runs the built image; manual KEV comparison. Decision: ADR 0010. | A scanner of the built image in CI; a builder-stage advisory in CISA KEV; a change of a builder image. |
-| §14: build and test of the web image before merge | The Railway build, settings, and healthcheck of `telemetry-web` are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head (`image-check-web.sh`); the post-release checks and the recovery of `docs/web-release.md`. Decision: ADR 0008, ADR 0010. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
+| §14: build and test of the web image before merge | The Railway build, settings, and healthcheck of `telemetry-web` are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head (`image-check-web.sh`); the post-release checks and the recovery of `docs/operations/web-release.md`. Decision: ADR 0008, ADR 0010. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
 | Web profile §15: one image for server and SPA | The ingest service is a second image (Tesla's upstream server). Substitute evidence: The application still ships as one image. Decision: ADR 0009. | Permanent while the upstream server is used. |
 
 ---
@@ -677,8 +681,8 @@ jobs that a change must pass.
   test-neon` for a change that its §3 row names. Run a journey check when
   the request or `VISION.md` names a journey.
 - **Release:** after release, the deployed version and the health and
-  post-release checks of `docs/ingest-release.md` and
-  `docs/web-release.md` (§15). A local build is not a verified deployment.
+  post-release checks of `docs/operations/ingest-release.md` and
+  `docs/operations/web-release.md` (§15). A local build is not a verified deployment.
 
 ### Check configuration
 
@@ -702,39 +706,39 @@ assessment and authorization. An unavailable scanner is a gap, not a pass.
 
 - **Configuration:** validate settings at startup, with safe diagnostics. Secrets come from the service variables, never from the image.
 - **Migrations:** run the migration step before traffic reaches code that needs it; keep compatibility with running versions; do destructive steps only under an approved policy.
-- **Observe:** after a release, verify the deployed revision, the health, and the post-release checks of `docs/ingest-release.md`.
+- **Observe:** after a release, verify the deployed revision, the health, and the post-release checks of `docs/operations/ingest-release.md`.
 - **Data:** each store has a documented purpose, retention, deletion policy, credentials, and access boundary (`VISION.md`, ADR 0002).
 - **Recover:** keep a known working image and a declared rollback or roll-forward. Confirm schema compatibility before a code rollback. A backup file or a down migration alone is not recovery evidence.
 - **Maintenance:** apply `DOCTRINE.md` → Dependencies. The table below records each infrastructure component with its version. Keep test and production on the same major version. Minimum release age: 1440 minutes for crates (ADR 0006), and pnpm `minimumReleaseAge` with the first web PR, except a security fix.
 
 ### Infrastructure and environments
 
-One deployment environment: production. CI (§3) is a verification
+The reference deployment uses one environment, production. Service names and domains below are examples. Substitute the corresponding values in your project. CI (§3) is a verification
 environment; its pins are the rows that start with "CI" and the row "Test
 PostgreSQL image".
 
 | Component | Version or value | Notes |
 | --------- | ---------------- | ----- |
-| Railway | Hobby plan, project `calmdonut`, service `telemetry` | Builds `ingest/Dockerfile` from `main`. A merge to `main` that changes a watch path is a release. PID 1 is the Railway init `/run/podman-init -- /entrypoint.sh` as UID 0; `ingest` is PID 2 as UID 10001 (ADR 0001, "Process tree on Railway"). |
+| Railway | Hobby plan, linked project, service `telemetry` | Builds `ingest/Dockerfile` from `main`. A merge to `main` that changes a watch path is a release. PID 1 is the Railway init `/run/podman-init -- /entrypoint.sh` as UID 0; `ingest` is PID 2 as UID 10001 (ADR 0001, "Process tree on Railway"). |
 | Ingest server | `tesla/fleet-telemetry:v0.10.2` | Upstream binary, Go 1.27.4, dynamically linked against the glibc and libstdc++ of the base image. Triage: `docs/security/image-advisories.md`. |
 | Ingest base image | `debian:trixie-slim` | Debian 13. The build runs `apt-get upgrade`, so the packages depend on the build date. |
 | Ingest builder image | `rust:1.100.1-slim-trixie` | Rust 1.100.1 (`--profile minimal`) with gcc and libc6-dev. Only the `ingest` binary leaves the stage (§13). |
-| Railway web service | Hobby plan, project `calmdonut`, service `telemetry-web` | Builds `webapp/Dockerfile` from `main` (ADR 0010). Public address: the custom domain `tesla.calmdonut.com`; the Railway edge ends TLS with a Let's Encrypt certificate. No TCP proxy. Created by the lead before the first web release (ADR 0004, grant 2). |
+| Railway web service | Hobby plan, linked project, service `telemetry-web` | Builds `webapp/Dockerfile` from `main` (ADR 0010). Public address: the configured web domain; the Railway edge ends TLS with a Let's Encrypt certificate. No TCP proxy. Created by the lead before the first web release (ADR 0004, grant 2). |
 | Web base image | `debian:trixie-slim` | The same image as the ingest base; the build runs `apt-get upgrade`. The final stage installs no package. |
 | Web builder images | `node:26.15.0-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
 | Node.js | 26.15.0 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
 | pnpm | 12.29.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
-| Railway TCP proxy | `zephyr.proxy.rlwy.net:57438` to container port 4443 | The vehicle's signed config names host `telemetry.calmdonut.com` and port 57438. |
+| Railway TCP proxy | Assigned TCP endpoint to container port 4443 | The signed vehicle configuration uses the DNS name and external port of this installation. |
 | Railway container | Kernel `6.18.15+deb13-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
 | DNS | Cloudflare, `telemetry` CNAME, DNS only | A proxied record breaks the vehicle mTLS connection. |
 | DNS of the web service | Cloudflare, `tesla` CNAME to the Railway target and the Railway verification record, DNS only | A proxied record lets Cloudflare read the battery data and the session cookie (`VISION.md`, forbidden data flows). |
 | Ingest TLS certificate | Cloudflare Origin CA, ECC, valid until 22 November 2041 | Variables `TLS_CERT` and `TLS_KEY`. The Origin CA ECC root expires 15 August 2029. |
 | Vehicle telemetry client | 1.3.0, vehicle firmware 2026.39.100 | From Tesla `fleet_status`. |
 | Tesla Fleet API | Region `na` | The owner's account is in the NA region. Streaming: 150,000 signals for 1 USD, a discount of 10 USD each month, a billing limit that the owner sets (ADR 0018). |
-| PostgreSQL | 19, Neon Free plan | Project `telemetry` (`weathered-feather-52305657`), region `aws-eu-central-1`, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
-| Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | Endpoint `ep-aged-bar-bgrle4tp`; `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
-| PostgreSQL test database | Neon branch `test` of `telemetry`, endpoint `ep-green-union-bgbmmi8q`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
+| PostgreSQL | 19, Neon Free plan | Selected project, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
+| Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
+| PostgreSQL test database | Isolated Neon branch `test`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
 | CI mise | 2026.12.9 | `version` input of the mise action. Local mise is installed separately. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
@@ -766,9 +770,9 @@ PostgreSQL image".
   `railway config plan` dry run; adopt it only if the plan does not touch
   the TCP proxy port and starts no deployment (ADR 0001, lead decision 7).
 - Release steps, post-release checks, and recovery:
-  [`docs/ingest-release.md`](docs/ingest-release.md). The minimum check:
+  [`docs/operations/ingest-release.md`](docs/operations/ingest-release.md). The minimum check:
   the deployment status is `SUCCESS`, `openssl s_client` verifies the
-  certificate against the Origin CA ECC root on port 57438, and the log
+  certificate against the Origin CA ECC root on the assigned TCP port, and the log
   shows a vehicle connection when the vehicle is next awake.
 - Build cache: the service variable `NO_CACHE` is `1` (table below), so
   Railway builds each image without its layer cache and the `apt-get`
@@ -782,14 +786,13 @@ PostgreSQL image".
   Railway build log shows that the `apt-get` step ran (not a cached
   layer) and the installed versions of the fixed packages; else build
   again and check that `NO_CACHE` is set.
-- If the TCP proxy port changes (Railway does not document it as
-  permanent), sign and send a new vehicle telemetry config
-  (`config/telemetry_config.json`). That needs the Tesla application private
+- If the TCP proxy port changes, update `TELEMETRY_PORT`, regenerate the
+  local config with `mise run generate-telemetry-config`, then sign and send it. That needs the Tesla application private
   key and a Tesla OAuth token, which stay on the owner's computer.
 - Recovery: roll back to the previous successful Railway deployment
   (image and custom variables). Before a rollback to the image before ADR
   0001, clear the pre-deploy command and the healthcheck path; that image
-  writes the VIN and the location to the log (`docs/ingest-release.md`,
+  writes the VIN and the location to the log (`docs/operations/ingest-release.md`,
   "Recovery").
 - Image advisories: triage an expired ignore entry or a new advisory in a
   `chore/deps-<topic>` PR, with `docs/security/image-advisories.md` and the
@@ -801,7 +804,7 @@ PostgreSQL image".
 #### Railway settings of the service `telemetry`
 
 This table is the one documented place of the values. The lead sets them
-without a deployment before the merge (`docs/ingest-release.md`, section
+without a deployment before the merge (`docs/operations/ingest-release.md`, section
 1); the next deployment uses them. The deployment test
 (`crates/ingest/tests/deployment.rs`, module `railway`) holds them as
 constants, checks them against the image and the code, and checks that this
@@ -823,7 +826,7 @@ table holds the same values. Source: the Railway documentation
 | Overlap time            | 0 s | Variable `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` | The vehicle reconnects by itself. |
 | Restart policy          | Always | Service settings | No limit of 10 restarts (assumption: Hobby counts as a paid plan). |
 | `NO_CACHE`              | `1` | Variable `NO_CACHE` | Each build runs the `apt-get` step without the layer cache, so the image gets the Debian security fixes of the build date. |
-| TCP proxy               | `zephyr.proxy.rlwy.net:57438` to port 4443 (unchanged) | Service settings | The vehicle config names port 57438. |
+| TCP proxy               | Assigned public TCP endpoint to port 4443 | Service settings | Match the public port in the generated vehicle config. |
 
 The service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`,
 and `TLS_KEY` hold secrets. The image `ENV` lines hold the other settings
@@ -847,11 +850,11 @@ build step.
   Cargo files, `/.cargo/**`, `/rust-toolchain.toml`, and `/.dockerignore`.
   A change of one of these releases both services.
 - The service has no TCP proxy and no `up.railway.app` domain. Its only
-  public address is the custom domain `tesla.calmdonut.com`, behind the
+  public address is the configured web domain, behind the
   owner login (ADR 0024). A public URL without access
   control is a sign of drift (`VISION.md`).
 - Release steps, post-release checks, and recovery:
-  [`docs/web-release.md`](docs/web-release.md). The build-log check of
+  [`docs/operations/web-release.md`](docs/operations/web-release.md). The build-log check of
   "Build cache" applies to this image too.
 
 #### Railway settings of the service `telemetry-web`
@@ -877,8 +880,8 @@ and checks that this table holds the same values.
 | `NO_CACHE`              | `1` | Variable `NO_CACHE` | Each build runs the `apt-get` step without the layer cache, so the image gets the Debian security fixes of the build date. |
 | `DATABASE_URL`          | Secret: a URL of the role `telemetry_web`; never in a document | Variable `DATABASE_URL` | The battery and consumption APIs read the database (§5). The release build does not start without it. |
 | TCP proxy               | None | Service settings | No TCP port for the internet. |
-| Custom domain           | `tesla.calmdonut.com` | Service settings (the Railway edge ends TLS) | The only public address. Owner authentication protects the data (ADR 0024). |
-| `WEB_PUBLIC_ORIGIN`     | `https://tesla.calmdonut.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
+| Custom domain           | `tesla.example.com` | Service settings (the Railway edge ends TLS) | The only public address. Owner authentication protects the data (ADR 0024). |
+| `WEB_PUBLIC_ORIGIN`     | `https://tesla.example.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
 | `WEB_AUTH_DATABASE_URL` | Secret: a URL of the role `telemetry_auth` in the login schema | Variable `WEB_AUTH_DATABASE_URL` | Passkey credentials and revocable browser sessions. Prepare the schema first. |
 | `SPOT_PRICE_API_KEY` | Optional secret, raw bearer key | Web service variable only | Enables historical and published prices from spot-price (ADR 0023). Unset disables prices. |
 | `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. README gives accepted ranges. |
@@ -900,14 +903,19 @@ Only the owner's agent gets the token.
 
 ### Lead authority (ADR 0004, ADR 0018, ADR 0019, ADR 0021)
 
+The grants below record the original owner's decisions for that installation
+only. A linked project, a clone, or a fork confers no such authority. Each
+installation needs its own owner's approval before access to data, paid
+operations, or vehicle configuration changes.
+
 - The lead may change and send the vehicle telemetry config when the
   estimated Tesla usage of the config stays below 8 USD each month in the
   highest modelled month of `docs/telemetry-usage-estimate.md`; the PR
   records the estimate (ADR 0018).
-- The lead may create a second Railway service in project `calmdonut` when
+- The lead may create a second Railway service in the original project when
   the architecture needs it.
-- The lead may create Neon branches of project `telemetry`
-  (`weathered-feather-52305657`, ADR 0019) as isolated test databases, and an application role with limited privileges
+- The lead may create Neon branches of the original project
+  (ADR 0019) as isolated test databases, and an application role with limited privileges
   (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
   lead decision 2).
 - The lead may give a task to a coding agent of OpenAI, Anthropic, Google,

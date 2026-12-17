@@ -136,7 +136,7 @@ health_status() {
 }
 
 # The process ID of fleet-telemetry in the container, or nothing. The same
-# command as in docs/ingest-release.md, so that this job also tests it.
+# command as in docs/operations/ingest-release.md, so that this job also tests it.
 child_pid() {
   in_container sh -c 'for d in /proc/[0-9]*; do case "$(tr "\0" " " < "$d/cmdline" 2>/dev/null)" in "/fleet-telemetry -config "*) echo "${d#/proc/}";; esac; done'
 }
@@ -335,7 +335,7 @@ echo "image-check: 4. /health without a database"
 
 echo "image-check: 5. SUB socket and metrics of the real server"
 wait_for_log '.message == "subscriber_settled"' 30
-# The read of docs/ingest-release.md, inside the container with perl-base.
+# The read of docs/operations/ingest-release.md, inside the container with perl-base.
 # Without records, the series dispatch_total does not exist yet, so the
 # output is empty; the read must still connect and exit with 0.
 metrics="$(in_container perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new("127.0.0.1:9090") or die; print $s "GET /metrics HTTP/1.0\r\n\r\n"; print grep { /^dispatch_total/ } <$s>')" ||
@@ -414,7 +414,7 @@ done
 echo "after 3 exits: $(count '.message == "subscriber_disconnected"') subscriber_disconnected, $(count '.message == "subscriber_rebuilt" and .reason == "child_stopped"') subscriber_rebuilt child_stopped, $(count '.message == "subscriber_settled"') subscriber_settled"
 [ "$(count '(.message == "subscriber_disconnected") or (.message == "subscriber_rebuilt" and .reason == "child_stopped")')" -ge 3 ] ||
   fail "fewer than three ends of the SUB socket after three child exits"
-# The command of docs/ingest-release.md: it prints the stat file of each
+# The command of docs/operations/ingest-release.md: it prints the stat file of each
 # zombie. grep exits with 1 when it finds none.
 # The scan must read the stat files (at least PID 1, the child, and the
 # scanning shell) and end with the grep status 1: no match and no error.

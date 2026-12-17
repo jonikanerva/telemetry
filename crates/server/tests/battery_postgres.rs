@@ -39,27 +39,16 @@ use telemetry_web_server::battery::source::{BatterySource, SourceError, SourceRe
 use telemetry_web_server::snapshot::SnapshotSource;
 use telemetry_web_server::snapshot::postgres::read_rows;
 
-/// The Neon endpoints that hold production data (`STACK.md` §15).
-const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
+#[path = "../../../tests/support/database.rs"]
+mod database;
+use database::checked_url as test_url;
+
 const ROLES_SQL: &str = include_str!("../../../db/roles.sql");
 /// The migrations, in order. A new migration file joins this list.
 const MIGRATIONS: [&str; 2] = [
     include_str!("../../../migrations/0001_raw_tables.sql"),
     include_str!("../../../migrations/0002_drive_positions.sql"),
 ];
-
-fn test_url() -> String {
-    let url = std::env::var("TEST_DATABASE_URL").expect(
-        "TEST_DATABASE_URL is not set. The database tests need the test database (README.md, Verification).",
-    );
-    assert!(
-        !PRODUCTION_ENDPOINTS
-            .iter()
-            .any(|endpoint| url.to_ascii_lowercase().contains(endpoint)),
-        "TEST_DATABASE_URL names the production endpoint; the tests refuse it"
-    );
-    url
-}
 
 async fn execute(conn: &mut PgConnection, sql: &str) {
     sqlx::raw_sql(AssertSqlSafe(sql.to_owned()))

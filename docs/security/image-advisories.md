@@ -134,7 +134,7 @@ check ("Ignore files and deployment facts").
    the server with `-config` and `INGEST_CHILD_CONFIG`
    (`crates/ingest/src/child.rs`). Limit: a Railway service variable
    `INGEST_CHILD_CONFIG` would replace the image value; the release steps
-   forbid any `INGEST_` service variable (`docs/ingest-release.md`).
+   forbid any `INGEST_` service variable (`docs/operations/ingest-release.md`).
    The upstream layer of the binary contains only `fleet-telemetry`. The Debian 12
    files of the upstream image (`gcr.io/distroless/cc-debian12` base,
    upstream [`Dockerfile#L31-L33`](https://github.com/teslamotors/fleet-telemetry/blob/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d/Dockerfile#L31-L33))
@@ -755,7 +755,7 @@ the ingest image. The web image has other facts, and the entries of
   TLS library. The C code of `aws-lc-sys` (SQLx and spot-price TLS)
   is linked statically.
 - **W4. Network input.** The service `telemetry-web` has a public
-  address: the custom domain `tesla.calmdonut.com`. The Railway edge ends
+  address: the custom domain of the installation. The Railway edge ends
   TLS and forwards HTTP to the container. The service has no TCP proxy.
   The server parses each request with hyper (Rust); no Debian library
   parses request bytes. The session guard and the narrow agent allowlist

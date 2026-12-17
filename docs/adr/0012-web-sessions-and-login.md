@@ -26,7 +26,7 @@
     lead told the owner about them on 27 November 2026.
   - Session data in the memory of the server: a lead decision within the
     same choice. A restart or a deploy ends all sessions.
-  - The public origin `https://tesla.calmdonut.com`: an owner decision of
+  - The public HTTPS origin of the installation: an owner decision of
     27 November 2026.
   - The cookie attributes `Secure`, `HttpOnly`, and `SameSite`: ADR 0003
     and `docs/stack-web-profile.md` §2.5. The name
@@ -131,7 +131,7 @@
     `persisted`), so the protected route asks the server again. Unit tests
     cover that handler; no browser test covers the back-forward-cache
     path, because the cache was not active in the Playwright runs. The
-    owner checks it after the release (`docs/web-release.md`).
+    owner checks it after the release (`docs/operations/web-release.md`).
 
 ## Threat model
 
@@ -147,7 +147,7 @@ history behind the API.
 | Neon CU-hour exhaustion by unauthenticated requests | The guard runs before every handler; `/health` needs no database | None. |
 | Cross-site request forgery | Origin rule, JSON content type, `SameSite=Strict` | None known. |
 | Session fixation | `__Host-` prefix; a login always makes a new token and ends the presented session | None known. |
-| A second `__Host-telemetry_session` pair in the request | The guard refuses the request (decision 5). The `__Host-` prefix makes the browser refuse a `Set-Cookie` of that name with a `Domain` attribute, without `Secure`, from an origin without HTTPS, or with a `Path` other than `/`, so a sibling subdomain of `calmdonut.com` cannot set or replace the cookie, and the browser keeps at most one cookie of the name for the host. | A party that can add a second pair locks the owner out of every API route, also login and logout, until the owner deletes the cookies of the site in the browser. A server restart does not help: the guard refuses the request by the number of pairs, not by the store. The prefix does not stop a script on the origin itself (see XSS). A browser without the RFC 6265bis rule against nameless cookies can accept a nameless cookie for the domain `calmdonut.com` whose value is `__Host-telemetry_session=…`, which reaches the server as a second pair. Which current browsers have that rule is not verified in this work (WebKit, Firefox, and Chromium). The attack needs one of these: a compromised sibling service, an XSS, or a network attacker who answers a plain-HTTP request to a name under `calmdonut.com`. The parent domain sends no HSTS, and a nameless cookie needs no HTTPS: on 27 November 2026 at 20:15 UTC, `http://calmdonut.com/` answered `301 Moved Permanently` to `https://calmdonut.com/`, and neither `https://calmdonut.com/` (200) nor `https://www.calmdonut.com/` (302) sent a `Strict-Transport-Security` header. Accepted for a single-user product: the effect is a denial of service of one browser, and the recovery is to delete the site cookies. |
+| A second `__Host-telemetry_session` pair in the request | The guard refuses the request (decision 5). The `__Host-` prefix makes the browser refuse a `Set-Cookie` of that name with a `Domain` attribute, without `Secure`, from an origin without HTTPS, or with a `Path` other than `/`, so a sibling subdomain of the parent domain cannot set or replace the cookie, and the browser keeps at most one cookie of the name for the host. | A party that can add a second pair locks the owner out of every API route, also login and logout, until the owner deletes the cookies of the site in the browser. A server restart does not help: the guard refuses the request by the number of pairs, not by the store. The prefix does not stop a script on the origin itself (see XSS). A browser without the RFC 6265bis rule against nameless cookies can accept a nameless cookie for the domain the parent domain whose value is `__Host-telemetry_session=…`, which reaches the server as a second pair. Which current browsers have that rule is not verified in this work (WebKit, Firefox, and Chromium). The attack needs one of these: a compromised sibling service, an XSS, or a network attacker who answers a plain-HTTP request to a name under the parent domain. The original deployment's parent domain lacked HSTS when checked on 27 November 2026. Check this on each installation. Accepted for a single-user product: the effect is a denial of service of one browser, and the recovery is to delete the site cookies. |
 | Cookie theft by script (XSS) | `HttpOnly`; the CSP `script-src 'self'` of ADR 0010; no inline script | A script injection in the SPA could still send requests while the page is open. |
 | Cookie theft on the network | HTTPS only through the Cloudflare DNS record and the Railway certificate; HSTS; `Secure` | None known. |
 | A stolen cookie after logout or expiry | Server-side revocation and lifetimes; the server holds the only valid copy | A stolen cookie works until logout, expiry, or a restart. |
@@ -201,7 +201,7 @@ service changes no stored data and no client code.
 - Railway changes the deploy overlap so that two processes serve at the
   same time: sessions would then depend on the process that answers.
 - Mitigation outside this product: HSTS with `includeSubDomains` on the
-  apex domain `calmdonut.com` (a Cloudflare setting of the owner's
+  apex domain (a Cloudflare setting of the owner's
   domain) would remove the plain-HTTP route of the two-cookie lockout.
   Reassess the two-cookie row when the owner sets it or decides against
   it.

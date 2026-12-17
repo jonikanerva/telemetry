@@ -14,7 +14,7 @@
 # TEST_DATABASE_URL must point to the test database; `mise run sqlx-check`
 # starts a local test server and sets it (README.md, "Verification"). The script:
 #
-# 1. refuses the production endpoint;
+# 1. accepts only the local test server selected by the launcher;
 # 2. refuses a `.sqlx/` directory at the workspace root: the macros read
 #    it when a crate has no metadata of its own, and the ingest image does
 #    not hold it;
@@ -40,12 +40,18 @@ if [ -z "${TEST_DATABASE_URL:-}" ]; then
   echo "sqlx-metadata: TEST_DATABASE_URL is not set. Run mise run sqlx-check, which starts a local test server (README.md, Verification)." >&2
   exit 1
 fi
-# Host names are case-insensitive, so compare in lower case.
-case $(printf '%s' "$TEST_DATABASE_URL" | tr '[:upper:]' '[:lower:]') in
-  *ep-young-dawn-bgyaj83l*|*ep-aged-bar-bgrle4tp*)
-    echo "sqlx-metadata: TEST_DATABASE_URL names the production endpoint. Refused." >&2
-    exit 1 ;;
+# The launcher makes a fresh password and CA. Check the entire URL before
+# constructing the temporary database name or installing a cleanup trap.
+target=${TEST_POSTGRES_LOCAL_TARGET:-}
+case "$TEST_DATABASE_URL" in
+  *'
+'*) echo "sqlx-metadata: expected a single database URL." >&2; exit 1 ;;
 esac
+if [ "${TEST_DATABASE_URL#*@}" != "$target" ] ||
+   ! printf '%s\n' "$TEST_DATABASE_URL" | LC_ALL=C grep -Eq '^postgresql://neondb_owner:[0-9a-f]{48}@localhost:(5432|1[0-8][0-9]{3})/neondb[?]sslrootcert=/[a-zA-Z0-9_./ -]+/ca[.]crt$'; then
+  echo "sqlx-metadata: expected the isolated local test database." >&2
+  exit 1
+fi
 
 if [ -e .sqlx ]; then
   echo "sqlx-metadata: .sqlx/ exists at the workspace root. Each crate keeps its metadata in crates/<crate>/.sqlx/. Remove the root directory." >&2

@@ -12,18 +12,18 @@ stores it, and the web application that shows it.
 
 | Part                | State                                                             |
 | ------------------- | ----------------------------------------------------------------- |
-| Ingest service      | Deployed: the image of ADR 0001. The vehicle connects. `config/telemetry_config.json` selects 202 fields ([usage estimate](docs/telemetry-usage-estimate.md)); the vehicle streams the config that the owner sent last. No record reaches the Railway log. |
+| Ingest service      | Deployed: the image of ADR 0001. The vehicle connects. `config/telemetry_fields.json` selects 202 fields ([usage estimate](docs/telemetry-usage-estimate.md)); the vehicle streams the config that the owner sent last. No record reaches the Railway log. |
 | Rust ingest process | Live. `ingest/Dockerfile` builds the image of ADR 0001: `ingest` starts `fleet-telemetry`, receives the records over ZMQ, and writes them to PostgreSQL. On Railway an init is PID 1 and `ingest` is PID 2. A merge to `main` that changes a watch path releases it; [STACK.md](STACK.md) section 15 has the release steps and the post-release checks. |
 | Storage             | Live on the Neon branch `production` of the project `telemetry` (PostgreSQL 19, ADR 0019): schema `raw`, migrations, and writer in `crates/ingest` (ADR 0002). `ingest migrate` runs as the Railway pre-deploy command. |
-| Application and web | Live: the web server (`crates/server`), the SPA (`web/`) with owner passkeys (ADR 0024) and the battery view (ADR 0013), the generated API client, and the image `webapp/Dockerfile` (ADR 0010). The Railway service `telemetry-web` serves the custom domain `tesla.calmdonut.com`. See [VISION.md](VISION.md) for the product direction. |
+| Application and web | Live: the web server (`crates/server`), the SPA (`web/`) with owner passkeys (ADR 0024) and the battery view (ADR 0013), the generated API client, and the image `webapp/Dockerfile` (ADR 0010). The Railway service `telemetry-web` serves the configured web domain. See [VISION.md](VISION.md) for the product direction. |
 
 ## How it works
 
 ```text
 Tesla vehicle
-   │  mTLS WebSocket, port 57438
+   │  mTLS WebSocket, assigned TCP port
    ▼
-telemetry.calmdonut.com  (DNS only, CNAME to the Railway TCP proxy)
+Your receiver hostname  (DNS only, CNAME to the Railway TCP proxy)
    │  raw TCP; the proxy does not terminate TLS
    ▼
 ingest                   (Rust: the gate on port 4443)
@@ -91,7 +91,7 @@ vehicle ──TCP──▶ gate (ingest, port 4443) ──▶ fleet-telemetry (1
 | `ingest/entrypoint.sh`         | Start command: writes the TLS files, then starts `ingest run`  |
 | `ingest/server_config.json`    | Configuration of `fleet-telemetry`                             |
 | `.dockerignore`                | Allowlist of the build inputs of `ingest/Dockerfile` and `webapp/Dockerfile` |
-| `config/telemetry_config.json` | Telemetry config for the vehicle: host, port, CA, and signals  |
+| `config/telemetry_fields.json` | Shared signal names, intervals, and triggers for the vehicle  |
 | `crates/ingest/`               | Rust ingest process                                            |
 | `crates/ingest/.sqlx/`         | Query metadata of the SQLx macros of `ingest`                  |
 | `crates/domain/`               | Package `telemetry-web-domain`: web domain rules of the battery and consumption views, the charge sessions, and the vehicle snapshot |
@@ -165,7 +165,7 @@ Local files that must never be committed. `.gitignore` excludes them.
 | Path                     | Content                                               |
 | ------------------------ | ----------------------------------------------------- |
 | `.env`                   | Short-lived Tesla OAuth access token                  |
-| `.env.test`              | `TEST_DATABASE_URL` of the Neon branch `test`         |
+| `.env.test`              | `NEON_PROJECT_ID` and `NEON_TEST_DATABASE_URL` for the Neon branch `test`         |
 | `secrets/tesla_fleet.key`| Tesla application private key                         |
 | `secrets/tls.*`          | Server certificate and key                            |
 | `.bin/`                  | Locally built Tesla tools                             |
@@ -175,26 +175,25 @@ Local files that must never be committed. `.gitignore` excludes them.
 The owner uses one passkey in 1Password. No second vault or password
 is required. The private key stays in the password manager.
 
-Open [Telemetry](https://tesla.calmdonut.com/) and select **Kirjaudu
+Open your web service and select **Kirjaudu
 tällä laitteella**. To sign in on the parked car or another browser,
 open your bookmark there and scan its QR with your phone camera. Confirm
 the site and four digits on both displays before tapping **Hyväksy
 kirjautuminen**. Never approve a QR someone sent you. The requesting
 browser returns to its bookmark. The phone gains no session from approval.
 
-**First key or loss of all keys.** With operator access to the production
-web service, run `mise run reset-passkey` in the repository. This uses
-Railway SSH and prints a one-use code to your own terminal. Keep it
-private. To select a registered local key for this command only, set
-`TELEMETRY_SSH_IDENTITY` to its path. This leaves your SSH settings
-unchanged and skips the SSH agent for that connection. Open [recovery](https://tesla.calmdonut.com/palautus) within
-15 minutes, enter the code and a label, and create the key. Prove the
+**First key or loss of all keys.** Register an SSH key with Railway.
+Run `railway link` from this checkout and select your project, environment,
+and web service. Check `railway status` and the service in
+`railway ssh config --dry-run`. Then run `mise run reset-passkey` privately.
+The CLI uses that link and your SSH configuration. Open `/palautus`
+on your own web origin within 15 minutes, enter the code and a label, and create the key. Prove the
 new key by signing with it. Until that succeeds the old keys stay valid.
 Success replaces **all** old keys and ends all sessions. Restarting the
 service disarms recovery. Outside Railway run the same binary command
 `telemetry-web-server reset-passkey` on the web host as its service user.
 
-**Manage access.** Open [Turvallisuus](https://tesla.calmdonut.com/turvallisuus)
+**Manage access.** Open **Turvallisuus** at `/turvallisuus`
 to review passkeys and sessions. Additional keys are optional. Adding a key
 requires the existing key and confirmation with the new one. Removing a
 key requires a fresh assertion and ends all sessions. The last key cannot
@@ -203,7 +202,7 @@ be deleted here. Use recovery to replace it.
 Sessions survive releases. They last at most 90 days or 30 idle days.
 A browser can discard its own cookies sooner. Select **Kirjaudu ulos
 kaikilta laitteilta** to revoke every session, including the car.
-See [login store setup](docs/web-release.md#owner-login).
+See [login store setup](docs/operations/web-release.md#owner-login).
 
 ## Ohjaamo
 
@@ -212,14 +211,14 @@ Opening the root goes to **Auto**. Login restores the requested route.
 
 | Page | Path | Purpose |
 | --- | --- | --- |
-| Auto | [`/auto`](https://tesla.calmdonut.com/auto) | Latest observations and three recent trips. Select the battery gauge to open its history. |
-| Ajot | [`/ajot`](https://tesla.calmdonut.com/ajot) | Trip archive, [TAD](https://tesla.calmdonut.com/ajot/tad), and [statistics](https://tesla.calmdonut.com/ajot/tilastot). |
-| Parkissa | [`/parkissa`](https://tesla.calmdonut.com/parkissa) | Current and past stays, their charges, and idle use. |
-| Energia | [`/energia`](https://tesla.calmdonut.com/energia) | Home costs, [driving efficiency](https://tesla.calmdonut.com/energia/ajokulutus), [energy use](https://tesla.calmdonut.com/energia/energiankaytto), and [battery history](https://tesla.calmdonut.com/energia/akku). |
-| Lataus | [`/lataus`](https://tesla.calmdonut.com/lataus) | A touch-friendly estimate for the parked car. |
+| Auto | `/auto` | Latest observations and three recent trips. Select the battery gauge to open its history. |
+| Ajot | `/ajot` | Trip archive, TAD (`/ajot/tad`), and statistics (`/ajot/tilastot`). |
+| Parkissa | `/parkissa` | Current and past stays, their charges, and idle use. |
+| Energia | `/energia` | Home costs, driving efficiency (`/energia/ajokulutus`), energy use (`/energia/energiankaytto`), and battery history (`/energia/akku`). |
+| Lataus | `/lataus` | A touch-friendly estimate for the parked car. |
 
 Select the last update in the navigation rail to refresh. To sign out,
-open [`/ulos`](https://tesla.calmdonut.com/ulos) and select **Kirjaudu ulos**.
+open `/ulos` and select **Kirjaudu ulos**.
 Visiting a page never ends the session. The next login returns to the bookmark.
 
 The initial archive holds 30 Helsinki dates. Extend it in 30-day steps
@@ -446,6 +445,7 @@ cannot log in, change data, or open another route. The service holds
 only the SHA-256 digest of the token in the optional Railway variable
 `WEB_AGENT_TOKEN_SHA256`. Without the variable, agent access is off.
 
+Link the web service with `railway link` and verify the selected environment.
 Make a token and set the variable on the owner's computer. The token and
 the digest never pass through an agent of this repository, a PR, an
 issue, or a log.
@@ -458,7 +458,7 @@ issue, or a log.
    ```sh
    OUT="$(cargo run --quiet --locked -p telemetry-web-server -- new-agent-token)" \
      && printf '%s' "${OUT#*WEB_AGENT_TOKEN_SHA256=}" \
-     | railway variable set -s telemetry-web -e production --skip-deploys --stdin WEB_AGENT_TOKEN_SHA256 \
+     | railway variable set --skip-deploys --stdin WEB_AGENT_TOKEN_SHA256 \
      && printf '%s\n' "$OUT" | sed -n 's/^agent_token=//p' | tr -d '\n' | pbcopy
    unset OUT
    ```
@@ -469,12 +469,14 @@ issue, or a log.
    the service in the Railway deployment view, or wait for the next
    release. Agent rotation does not revoke durable browser sessions.
 
-The agent sends the token in the `Authorization` header, never in the
-URL:
+Set `WEB_PUBLIC_ORIGIN` to your own verified HTTPS web origin. The agent
+sends the token in the `Authorization` header only. Keep the token out of
+command arguments.
 
 ```sh
-curl -sS --fail-with-body -H "Authorization: Bearer $AGENT_TOKEN" \
-  https://tesla.calmdonut.com/api/v1/snapshot
+printf 'Authorization: Bearer %s\n' "${AGENT_TOKEN:?}" | \
+  curl --proto '=https' -sS --fail-with-body -H @- \
+  "${WEB_PUBLIC_ORIGIN:?select your HTTPS web origin}/api/v1/snapshot"
 ```
 
 The snapshot holds the newest value of each snapshot field and the
@@ -548,6 +550,16 @@ suspends the API also for Home Assistant (ADR 0018).
    Home Assistant is about 12.0 USD of usage. Keep the limit when the
    dashboard shows the usage (ADR 0018).
 
+### Generate the local config
+
+Use `config/example.env` as a template for `.env`. Set `TELEMETRY_HOSTNAME`
+to your receiver DNS name and `TELEMETRY_PORT` to its external TCP port.
+Set `TELEMETRY_CA_FILE` to a public PEM CA chain. The bundled public root
+is for Cloudflare Origin CA ECC certificates only. Process variables take
+precedence. Save the previous signed settings privately for rollback.
+Run `mise run generate-telemetry-config` and inspect the resulting
+`config/telemetry_config.local.json`. This step sends nothing.
+
 ### Send the config
 
 1. Get a new Tesla OAuth access token. It expires in about 8 hours. Put
@@ -558,7 +570,7 @@ suspends the API also for Home Assistant (ADR 0018).
    history.
 2. Start `tesla-http-proxy` locally with the application private key.
 3. Send `POST /api/1/vehicles/fleet_telemetry_config` through the proxy
-   with the VIN and `config/telemetry_config.json` of the merged `main`.
+   with your VIN and your generated `config/telemetry_config.local.json`.
    The car does not need to be awake.
 4. Wake the car once with the Tesla phone app, for example by opening the
    app. The vehicle adopts the config when it next connects. Do not use
@@ -580,8 +592,7 @@ suspends the API also for Home Assistant (ADR 0018).
 
 ### Roll back
 
-Send the previous config from Git with the same steps, for example
-`git show <commit>:config/telemetry_config.json`. Do not use
+Send the saved previous receiver config with the same steps. Do not use
 `DELETE /api/1/vehicles/{vin}/fleet_telemetry_config`: it stops all
 collection.
 
@@ -674,18 +685,12 @@ new test CA, and every connection verifies the server certificate
 
 Two role tests need Neon. Run them with `mise run test-neon` after a
 change of the storage code, `db/`, `migrations/`, or a TLS crate, and
-before an ingest release. The task needs `NEON_TEST_DATABASE_URL`: the URL
-of the role `neondb_owner` on the Neon branch `test` of the project
-`telemetry`. Keep it in `.env.test` or another local file; never commit
-it:
-
-```sh
-set -a; . ./.env.test; set +a   # exports NEON_TEST_DATABASE_URL; the value must be in quotes
-mise run test-neon
-```
-
-The tests refuse the production endpoint. Each test works in a schema of
-its own and removes it, so two runs can share the branch.
+before an ingest release. Sign in to the Neon CLI. Use
+`config/example.env.test` as a template for `.env.test`. Set
+`NEON_PROJECT_ID` and the direct `NEON_TEST_DATABASE_URL` of the isolated
+`test` branch as `neondb_owner` on `neondb`. Run `mise run test-neon`.
+The launcher verifies the branch and compute independently. Use a fresh
+test database with no production schema or data.
 
 After a change of a query or a migration, write the query metadata again
 and commit the `.sqlx/` directory of each crate with queries (for example
@@ -792,7 +797,7 @@ code that the tests use:
    host: the connections set the `search_path` at start, and
    `ingest migrate` takes a session lock. Set the variables with
    `railway variable set --skip-deploys`, so that no deployment starts
-   (`docs/ingest-release.md`, section 1).
+   (`docs/operations/ingest-release.md`, section 1).
 
    - Service `telemetry`, ingest role:
      `DATABASE_URL=postgresql://telemetry_ingest:<ingest password>@<host>/neondb?sslmode=verify-full`

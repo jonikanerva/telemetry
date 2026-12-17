@@ -49,8 +49,12 @@ description = "Prepare the isolated login schema and its limited role as the dat
 run = "cargo run --locked --quiet -p ingest --example setup_passkeys"
 
 [tasks.reset-passkey]
-description = "Issue a 15-minute owner recovery code via the production web service"
-run = "sh scripts/reset-passkey.sh"
+description = "Issue a 15-minute owner code on the web service selected with railway link"
+run = "railway ssh -- /usr/local/bin/telemetry-web-server reset-passkey"
+
+[tasks.generate-telemetry-config]
+description = "Build the local vehicle configuration without signing or sending it"
+run = "node scripts/generate-telemetry-config.mjs"
 
 [tasks.format]
 description = "Format the Rust code and the TypeScript packages with their config files"
@@ -111,14 +115,9 @@ run = [
 ]
 
 [tasks.test-neon]
-description = "Run the tests that need Neon against the Neon branch test (NEON_TEST_DATABASE_URL)"
-# Not part of `verify` (STACK.md §3, ADR 0017). Run it after a change of
-# crates/ingest/src/storage/, db/, migrations/, or a TLS crate in
-# Cargo.lock, and before an ingest release.
-run = [
-  "test -n \"${NEON_TEST_DATABASE_URL:-}\" || { echo 'test-neon: NEON_TEST_DATABASE_URL is not set. Export the URL of the Neon branch test (README.md, Verification).' >&2; exit 1; }",
-  "TEST_DATABASE_URL=\"$NEON_TEST_DATABASE_URL\" TEST_POSTGRES_SERVER= cargo nextest run -p ingest --locked --no-fail-fast -E 'binary_id(ingest::storage) and (test(=roles::the_roles_get_the_privileges_of_adr_0002) or test(=roles::the_role_script_is_idempotent))'",
-]
+description = "Check role privileges on the separate Neon test branch"
+env = { _.file = ".env.test" }
+run = "scripts/with-neon-test.sh cargo nextest run -p ingest --locked --no-fail-fast -E 'binary_id(ingest::storage) and (test(=roles::the_roles_get_the_privileges_of_adr_0002) or test(=roles::the_role_script_is_idempotent))'"
 
 [tasks.test-web]
 description = "Run the Vitest tests and the Playwright journeys against the test server with the built SPA"
@@ -158,9 +157,10 @@ run = [
   { task = "contract-check" },
   "cargo shear",
   "scripts/gitleaks-guard.sh",
-  "jq empty ingest/server_config.json config/telemetry_config.json contract/openapi.json",
+  "jq empty ingest/server_config.json config/telemetry_fields.json contract/openapi.json",
   "sh -n ingest/entrypoint.sh",
   "sh -n scripts/sqlx-metadata.sh",
+  "sh -n scripts/with-neon-test.sh",
   "sh -n scripts/test-postgres.sh",
   "sh -n scripts/test-postgres-test.sh",
   # The clean-up rules of the test server script, with stub programs.
@@ -178,7 +178,7 @@ run = [
   "sh scripts/image-check-web-test.sh",
   "sh -n scripts/contract-check.sh",
   "sh -n scripts/bundle-size.sh",
-  "sh -n scripts/reset-passkey.sh",
+  "node --test scripts/generate-telemetry-config.test.mjs",
   "sh -n e2e/tls-cert.sh",
   "! git ls-files | grep -E '(^|/)(\\.env|secrets/|\\.bin/|node_modules/)'",
 ]
@@ -472,7 +472,7 @@ fi
 # The entrypoint runs rm, chown, and setpriv as root and nothing else
 # (image-advisories.md, "Debian 13 base"). The pin is the git blob ID of
 # the file. Repeat that split and update the pin when the file changes.
-if [ "$(git hash-object ingest/entrypoint.sh)" != dae544187a49e798b39013734371885ee0aa597d ]; then
+if [ "$(git hash-object ingest/entrypoint.sh)" != d8cf096a4be2af7e063f22fe15df71a7fe1d4307 ]; then
   echo "vuln: ingest/entrypoint.sh changed. Repeat the entrypoint split of docs/security/image-advisories.md and update the pin in the vuln task."
   status=1
 fi

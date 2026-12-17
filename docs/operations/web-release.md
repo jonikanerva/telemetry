@@ -15,18 +15,22 @@ Rules:
   value into a PR, an issue, or a commit.
 - `railway` commands use the service `telemetry-web` in the environment
   `production` (`-s telemetry-web -e production`). The commands below
-  leave out these two flags.
+  leave out these two flags. Link the intended web service with
+  `railway link` and verify the selection with `railway status`. Set
+  `WEB_PUBLIC_ORIGIN` to your own HTTPS web origin for local checks.
+  Confirm the web service using `railway ssh config --dry-run` before
+  making changes. Never use a sample hostname for an authenticated request.
 - The web service has no TCP proxy and no `up.railway.app` domain. Its
-  only public address is the custom domain `tesla.calmdonut.com`. The
+  only public address is the configured custom domain. The
   Railway edge ends TLS with a Let's Encrypt certificate. The Cloudflare
   record `tesla` is DNS only: a proxied record lets Cloudflare read the
   battery data and the session cookie (STACK.md section 15).
 - The web service reads vehicle data as the role `telemetry_web`
   (ADR 0013). It runs no migration. A raw data migration that the web
-  needs ships in an ingest release first (`docs/ingest-release.md`).
+  needs ships in an ingest release first (`docs/operations/ingest-release.md`).
 - A merge to `main` that changes a watch path of the service is a web
   release. A merge that changes `Cargo.lock` or a member `Cargo.toml` is
-  also an ingest release (`docs/ingest-release.md`).
+  also an ingest release (`docs/operations/ingest-release.md`).
 
 ## 1. Before the merge
 
@@ -35,7 +39,7 @@ Rules:
    green `vuln` and `image-check` jobs of the current PR head, and for a
    hard-line change the PASS of the independent review.
 2. If the service does not exist: create the service `telemetry-web` in
-   the project `calmdonut` from the GitHub repository, branch `main`
+   the selected Railway project from the GitHub repository, branch `main`
    (ADR 0004, grant 2). Do not generate a Railway domain. Do not add a
    TCP proxy.
 3. Before the first release that reads the database: create the role
@@ -47,7 +51,7 @@ Rules:
    `roles_applied`. Run the script once, from a checkout of the head of
    the PR to merge. Then check `pg_roles`: `telemetry_web` has LOGIN, and
    the ingest roles keep their LOGIN. Do not run the first-run case of
-   `docs/ingest-release.md`, section 1, step 2 for this release: it
+   `docs/operations/ingest-release.md`, section 1, step 2 for this release: it
    rotates the ingest passwords. The script is idempotent. Run it again
    without a password variable after a migration that adds a table or a
    column that the web reads, and after a change of the web grants of the
@@ -94,7 +98,7 @@ Rules:
 5. Set the service settings: the rows of the same table whose column
    "Where the lead sets it" names the service settings (the watch paths
    one pattern each line). Apply them without a deployment, as in
-   `docs/ingest-release.md`, section 1, step 4.
+   `docs/operations/ingest-release.md`, section 1, step 4.
 6. Read the settings back (`railway service` or the Railway MCP tool
    `get-service-config`) and compare each value with the table. For
    `DATABASE_URL`, confirm only that the variable exists. Do not print
@@ -110,7 +114,7 @@ Order of the steps:
   answers 401 and reads no database.
 - For drive routes, wait for the ingest deployment of migration 2,
   then run step 3 without password variables and verify the function
-  grant and column denials as described in [ADR 0022](adr/0022-drive-positions.md).
+  grant and column denials as described in [ADR 0022](../adr/0022-drive-positions.md).
   Existing installations reuse this grant for route previews. Check the
   privilege metadata without reapplying grants on a web-only release.
 - The grants of step 3 come before the merge of a version that reads a
@@ -119,7 +123,7 @@ Order of the steps:
   consumption APIs do not read the new columns.
 - `db/roles.sql` is an input of the ingest image (watch path `/db/**`).
   A merge that changes it also releases ingest
-  (`docs/ingest-release.md`). The ingest service reads no web grant.
+  (`docs/operations/ingest-release.md`). The ingest service reads no web grant.
 - The custom domain stays attached during a release. Do not remove it
   and do not proxy its record at Cloudflare (STACK.md section 15).
 
@@ -138,7 +142,7 @@ This leaves the old web release and the raw schema compatible throughout.
 
    ```sh
    export OWNER_DATABASE_URL="$(neon connection-string production \
-     --project-id weathered-feather-52305657 --role-name neondb_owner \
+     --project-id "${NEON_PROJECT_ID:?select the Neon project}" --role-name neondb_owner \
      --database-name neondb --ssl verify-full)"
    export TELEMETRY_AUTH_PASSWORD="$(openssl rand -hex 32)"
    nice -n 19 mise run setup-passkeys
@@ -153,14 +157,13 @@ This leaves the old web release and the raw schema compatible throughout.
 
    ```sh
    printf 'postgresql://telemetry_auth:%s@%s' "$TELEMETRY_AUTH_PASSWORD" "${OWNER_DATABASE_URL##*@}" | \
-     railway variable set --project 769d9bca-f98e-49a6-a504-d13129362170 \
-       --service telemetry-web --environment production --skip-deploys --stdin WEB_AUTH_DATABASE_URL
+     railway variable set --skip-deploys --stdin WEB_AUTH_DATABASE_URL
    unset OWNER_DATABASE_URL TELEMETRY_AUTH_PASSWORD
    ```
 
 3. Release the web image. Confirm health, unauthenticated denials, and
    the absence of a code issuer on HTTP. On first installation the owner
-   runs [first enrollment](../README.md#owner-passkeys) privately. One
+   runs [first enrollment](../../README.md#owner-passkeys) privately. One
    1Password key suffices for direct sign-in and phone approval of a QR
    from the parked car. Confirm the comparison number and bookmark.
 4. Keep credentials and sessions across routine releases. Operator
@@ -187,7 +190,7 @@ cause in a new PR, and merge again.
 ## 3. Post-release checks
 
 Check the resolver before and after each release, and on a change of
-service variables or DNS settings. Follow the [shared check](security/image-advisories.md#resolver-settings)
+service variables or DNS settings. Follow the [shared check](../security/image-advisories.md#resolver-settings)
 for `telemetry-web`.
 
 Record each result in the PR. A check that cannot run yet is "pending"
@@ -196,21 +199,43 @@ with its reason.
 | Check                  | Command                                                                                     | Expected                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Deployed revision      | `railway ssh -- sh -c 'echo $RAILWAY_GIT_COMMIT_SHA'`, or the deployment view               | The merge commit SHA.                                                                                        |
-| Health and version     | `curl -s https://tesla.calmdonut.com/health`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
+| Health and version     | `curl -s ${WEB_PUBLIC_ORIGIN:?}/health`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
 | User of the process    | `railway ssh -- grep -e ^Uid -e ^Gid /proc/1/status /proc/[0-9]*/status`                    | The server process has `Uid` and `Gid` 10001.                                                                |
 | No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, an agent token, a price, or a price service key. Record only the count of such lines. |
-| API without a session  | `curl -s -i https://tesla.calmdonut.com/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| API without a session  | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Password login retired | Same-origin JSON `POST /api/v1/session` with `{}` | `405 method_not_allowed` and no session cookie. A configured owner can use a local passkey or QR approval. |
-| Battery API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
-| Snapshot API without a session | `curl -s -i https://tesla.calmdonut.com/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
-| Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" https://tesla.calmdonut.com/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
-| Agent token (owner)    | The owner runs `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AGENT_TOKEN" https://tesla.calmdonut.com/api/v1/snapshot` and the same command for `/api/v1/session` | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
+| Battery API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
+| Snapshot API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
+| Agent token (owner)    | The owner runs the [status-only token check](#agent-token-status-check) below. | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
 | Back-forward cache (owner) | After the login, the owner opens another site in the same tab, logs out in a second tab, and goes Back in the first tab | The login page, not the earlier data (the `pageshow` reload of ADR 0012, decision 14; no browser test covers this path). |
-| Login (owner)          | The owner opens `https://tesla.calmdonut.com/`, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
+| Login (owner)          | The owner opens `${WEB_PUBLIC_ORIGIN:?}/`, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
 | Dashboard bookmarks | Request `/auto`, `/ajot`, `/parkissa`, `/energia`, and `/lataus` without credentials | All return the SPA shell with the deployed revision and no vehicle data. The session check protects each view. |
 | Dashboard API | Request `GET /api/v1/activity` and same-origin `POST /api/v1/drive/previews` with `{}` without a cookie | Both return `401 unauthenticated` before parameter validation. |
-| Public checks          | `curl -sI https://tesla.calmdonut.com/` and `curl -sI https://tesla.calmdonut.com/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
+| Public checks          | `curl -sI ${WEB_PUBLIC_ORIGIN:?}/` and `curl -sI ${WEB_PUBLIC_ORIGIN:?}/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
 | Battery API read time  | Section 4                                                                                   | The read times are in the budgets of STACK.md section 4.                                                     |
+
+### Agent token status check
+
+Run this only if agent access is enabled. In a private shell with tracing
+off, confirm that `WEB_PUBLIC_ORIGIN` is your own HTTPS web origin and
+supply `AGENT_TOKEN` from your secret manager. Run the following block
+without changing the output options. It sends the header over stdin and
+discards both response bodies. The expected output is `200` followed by
+`401`. Record only the two status codes.
+
+```sh
+(
+  set -eu
+  : "${WEB_PUBLIC_ORIGIN:?select your HTTPS web origin}"
+  : "${AGENT_TOKEN:?set the agent token privately}"
+  for route in /api/v1/snapshot /api/v1/session; do
+    printf 'Authorization: Bearer %s\n' "$AGENT_TOKEN" |
+      curl -q --proto '=https' -sS -H @- -o /dev/null -w '%{http_code}\n' \
+        "$WEB_PUBLIC_ORIGIN$route"
+  done
+)
+```
 
 ## 4. Battery API read time
 
@@ -231,21 +256,8 @@ Who and when: the owner runs the measurement, because only the owner
 can log in with the passkey. The lead prepares the commands and
 records the result.
 
-Make each request in one of two ways:
-
-- In the browser, while logged in: open the battery view and select the
-  range.
-- With `curl` and the session cookie of a login:
-
-  ```sh
-  curl -s -o /dev/null -w '%{http_code} %{time_total}\n' \
-    -b '__Host-telemetry_session=<session token>' \
-    'https://tesla.calmdonut.com/api/v1/battery?range=<range key>'
-  ```
-
-  `__Host-telemetry_session` is the session cookie of ADR 0012. Copy
-  the token from the browser of the logged-in owner. Do not put the token
-  into a document, a PR, or a log.
+In the authenticated browser, open the battery view and select the range.
+Keep the session cookie in the browser.
 
 Read the server times with `railway logs --since 1h`. Select the lines
 with the route `/api/v1/battery` and read `status` and `latency_ms`.

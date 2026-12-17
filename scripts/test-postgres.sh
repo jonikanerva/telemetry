@@ -171,7 +171,9 @@ cmd_ci() {
   wait_inside docker postgres
   create_owner docker postgres
   docker exec postgres psql -U postgres -tAc 'SELECT version()'
-  echo "TEST_DATABASE_URL=postgresql://neondb_owner:$password@localhost:5432/neondb?sslrootcert=$dir/ca.crt" >> "$GITHUB_ENV"
+  target="localhost:5432/neondb?sslrootcert=$dir/ca.crt"
+  echo "TEST_POSTGRES_LOCAL_TARGET=$target" >> "$GITHUB_ENV"
+  echo "TEST_DATABASE_URL=postgresql://neondb_owner:$password@$target" >> "$GITHUB_ENV"
   say "PostgreSQL is ready with TLS; TEST_DATABASE_URL is set"
 }
 
@@ -368,9 +370,11 @@ cmd_local() {
   [ "$ready" -eq 1 ] || die "the port 127.0.0.1:$port of $name does not answer"
   create_owner container "$name"
   say "server $name ready on 127.0.0.1:$port"
-  TEST_DATABASE_URL="postgresql://neondb_owner:$password@localhost:$port/neondb?sslrootcert=$dir/ca.crt"
+  unset TEST_NEON_HOST
+  TEST_POSTGRES_LOCAL_TARGET="localhost:$port/neondb?sslrootcert=$dir/ca.crt"
+  TEST_DATABASE_URL="postgresql://neondb_owner:$password@$TEST_POSTGRES_LOCAL_TARGET"
   TEST_POSTGRES_SERVER=$name
-  export TEST_DATABASE_URL TEST_POSTGRES_SERVER
+  export TEST_DATABASE_URL TEST_POSTGRES_SERVER TEST_POSTGRES_LOCAL_TARGET
   # No `exec`: this process owns the server, and the trap removes it.
   "$@"
 }

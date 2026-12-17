@@ -56,7 +56,7 @@
      Docker without an init (`ingest` is PID 1) and under the init of
      Docker (`docker run --init`, tini; `ingest` is PID 2). tini is not the
      init of Railway, so checks 2 to 5 stay Railway checks after the
-     release (`docs/ingest-release.md`). Check 6 has CI evidence only: a
+     release (`docs/operations/ingest-release.md`). Check 6 has CI evidence only: a
      `railway ssh` session (UID 0) cannot read the environment of a process
      of UID 10001.
 3. **Exception: build and test of the ingest image before merge.** The CI
@@ -66,7 +66,7 @@
    TCP proxy, and the healthcheck run only after the merge.
    - Compensating evidence: a green `image-check` job of the PR head before
      the merge; after the release, the checks and the recovery path of
-     `docs/ingest-release.md`.
+     `docs/operations/ingest-release.md`.
 
 ## Key alternatives
 
@@ -79,7 +79,7 @@
 
 - A merge needs a local run and a CI run of the same head.
 - Some faults appear only after a release. The post-release checks of
-  `docs/ingest-release.md` look for them.
+  `docs/operations/ingest-release.md` look for them.
 
 ## Cost of reversal
 
@@ -88,7 +88,7 @@ Low. The decisions are rules for the checks, not code.
 ## Reassessment
 
 - Exception 2 ends when the release records checks 1 to 5
-  (`docs/ingest-release.md`) and check 6 has its CI evidence. Reassess on
+  (`docs/operations/ingest-release.md`) and check 6 has its CI evidence. Reassess on
   2027-02-28 if it is still open, and when CI can run the tests that need
   Neon.
 - Exception 3: when Railway documents its Dockerfile build, or when the

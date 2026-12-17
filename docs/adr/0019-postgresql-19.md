@@ -2,14 +2,10 @@
 
 - Status: Accepted, 29 November 2026. Decided by: owner. The lead
   implements the move.
-- Update, 29 November 2026: the owner approved the deletion of the
-  project `telemetry` (`empty-pine-56940275`, PostgreSQL 18) after every
-  row of it was found in the new project. The lead deleted it and renamed
-  the project `telemetry-19` (`weathered-feather-52305657`) to
-  `telemetry`. Decision 5 is complete. The test guards keep the endpoint
-  ID of the deleted project; their comment changes with the next ingest
-  change, because a change under `crates/ingest` releases ingest. A Railway rollback to a deployment before
-  the switch now names a deleted database; roll forward instead.
+- Update, 29 November 2026. After checking every row, the owner approved
+  deletion of the PostgreSQL 18 project. The new project took its name.
+  Roll forward from the cutover. Older images refer to a deleted database.
+  ADR 0017 now selects test targets independently of these project IDs.
 - Scope: the major version of the production database and of the test
   databases, the Neon project that holds the production data, and the
   lead's Neon authority. Supersedes grant 3 of ADR 0004 for the new
@@ -37,9 +33,8 @@
 
 ## Decision
 
-1. The production data moves to a new Neon project `telemetry-19`
-   (`weathered-feather-52305657`), PostgreSQL 19, region
-   `aws-eu-central-1`, database `neondb`, branches `production` and
+1. The production data moves to a new Neon project with PostgreSQL 19,
+   database `neondb`, branches `production` and
    `test`. Each compute is fixed at 0.25 CU.
 2. The move uses the existing release path: `db/roles.sql` and
    `ingest migrate` build the schema on the new branch, and a data-only

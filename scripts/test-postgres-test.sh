@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests the clean-up rules of scripts/test-postgres.sh with stub programs.
+# Tests the cleanup and database selection rules with stub programs.
 # No real container starts: a stub `container` on PATH logs each call.
 #
 # 1. A `name` and a `dir` from the environment of the caller never reach a
@@ -12,6 +12,9 @@
 # 4. A stopped service of Apple `container` is started, without a question.
 # 5. A service that a sandbox blocks is not started, and the failure names
 #    the sandbox.
+#
+# 6. SQLx refuses a remote target even when it is marked as a test.
+# 7. The Neon launcher checks branch eligibility and selects an independent host.
 #
 # `mise run checks` runs this script. It needs jq and openssl.
 set -eu
@@ -113,8 +116,38 @@ run_script STUB_SERVICE=blocked || fail "case 5: the run did not fail"
 if grep -q 'system start' "$log"; then fail "case 5: the script tried to start a blocked service"; fi
 grep -q 'sandbox blocks' "$work/out.log" || fail "case 5: the failure does not name the sandbox"
 
+# 6. Refuse remote and redirected connections before starting SQLx.
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/cargo"
+chmod +x "$work/bin/cargo"
+for target in 'db.example.com/neondb?sslmode=verify-full' \
+  'localhost:12345/neondb?sslrootcert=/tmp/ca.crt&host=db.example.com'; do
+  if PATH="$work/bin:$PATH" TEST_POSTGRES_LOCAL_TARGET="$target" \
+    TEST_DATABASE_URL="postgresql://neondb_owner:$(printf '%048d' 1)@$target" \
+    sh "$root/scripts/sqlx-metadata.sh" check >"$work/out.log" 2>&1 ||
+    ! grep -q 'expected the isolated local test database' "$work/out.log"; then
+    fail "SQLx did not reject a non-local target"
+  fi
+done
+
+# 7. The approved compute comes from Neon metadata, never from the input URL.
+cat > "$work/bin/neon" <<'EOF'
+#!/bin/sh
+case "$1" in
+  branches) printf '{"project_id":"synthetic","name":"test","default":%s,"primary":false,"protected":false,"id":"br-test"}\n' "$STUB_DEFAULT" ;;
+  postgres) echo '[{"type":"read_write","branch_id":"br-test","host":"ep-fixture.example.neon.tech"}]' ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/neon"
+check_branch() {
+  PATH="$work/bin:$PATH" NEON_PROJECT_ID=synthetic NEON_TEST_DATABASE_URL=fixture STUB_DEFAULT=$1 \
+    sh "$root/scripts/with-neon-test.sh" sh -c 'test "$TEST_NEON_HOST" = "ep-fixture.example.neon.tech"'
+}
+check_branch false || fail "the separate test branch was not selected"
+if check_branch true 2>/dev/null; then fail "the default branch was accepted"; fi
+
 if [ "$failures" -ne 0 ]; then
   cat "$work/out.log" >&2
   exit 1
 fi
-echo "test-postgres-test: 5 cases passed"
+echo "test-postgres-test: 7 cases passed"

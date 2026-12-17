@@ -5,8 +5,7 @@
     send a config whose estimated usage stays below 8 USD each month in
     the highest modelled month.
   - Grant 3 superseded by ADR 0019 (29 November 2026): the grant applies
-    to the Neon project `weathered-feather-52305657`, now named
-    `telemetry`.
+    to the replacement Neon project.
 - Scope: three kinds of change that the lead may make without a separate
   owner approval. `STACK.md` §15 states the current grants.
 
@@ -23,11 +22,14 @@
 
 ## Decision
 
+These grants belong to the original installation only. A new operator
+must obtain their own approval. Selecting a project does not grant access.
+
 1. The lead may change and send the vehicle telemetry config without a
    separate owner approval when the estimated Tesla usage of the new config
    stays below 3 USD each month. The PR records the estimate. A config with
    a higher estimate needs the owner's approval.
-2. The lead may create a second Railway service in project `calmdonut` when
+2. The lead may create a second Railway service in the original Railway project when
    the architecture needs it. The expected cost is about 1 to 2 USD each
    month.
 3. The lead may create Neon branches of project `telemetry` as isolated
