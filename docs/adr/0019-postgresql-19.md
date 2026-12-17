@@ -1,4 +1,4 @@
-# ADR 0019: PostgreSQL 19 in the Neon project `telemetry-19`
+# ADR 0019. PostgreSQL 19 on Neon
 
 - Status: Accepted, 29 November 2026. Decided by: owner. The lead
   implements the move.
@@ -29,7 +29,6 @@
 - The production database held about 8 MB when the move started. The
   vehicle was asleep, so the move could lose at most the operational
   records of a restart.
-- The owner's other projects moved to PostgreSQL 19 in the same way.
 
 ## Decision
 
@@ -49,7 +48,7 @@
 5. The project `telemetry` (PostgreSQL 18) stays unchanged as the
    recovery copy. Its deletion is an irreversible data step and needs the
    owner's approval.
-6. Grant 3 of ADR 0004 applies to the project `telemetry-19`: the lead may
+6. Grant 3 of ADR 0004 applied to the original owner’s replacement project. The lead could
    create Neon branches of it as isolated test databases, and application
    roles with limited privileges.
 
@@ -78,5 +77,4 @@ the new project after the switch need a copy back.
 
 ## Reassessment
 
-When the owner approves the deletion of the project `telemetry`, or when
-a PostgreSQL 19 limit on Neon affects a planned feature.
+Reassess if a PostgreSQL 19 limit on Neon affects a planned feature.

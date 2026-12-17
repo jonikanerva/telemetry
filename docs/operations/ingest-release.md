@@ -6,16 +6,20 @@ release, and recovers from a failed release. STACK.md section 15 holds the
 Railway settings and the release rules. ADR 0001, "To verify at first
 deployment", holds the deployment checks and their status.
 
-Rules:
+For a first deployment start with [installation](../installation.md).
+The names in the [settings table](../../STACK.md#railway-settings-of-the-service-telemetry)
+are examples. Use the actual project and service for your installation.
 
 - Do not put a VIN, a location, a signal value, a password, or a database
   URL into a PR, an issue, or a commit. Record counts, field names, and
   yes or no answers.
 - Run SQL read-only, for example in the Neon SQL Editor, on the branch
-  `production` of the project `telemetry`.
+  selected for this installation.
 - `railway` commands use the service `telemetry` in the environment
   `production` (`-s telemetry -e production`). The commands below leave
-  out these two flags.
+  out these two flags. Always supply your own ingest service explicitly
+  when a different service is linked for passkey recovery. Apply the
+  service and environment flags before the SSH command separator.
 
 ## 1. Before the merge
 
@@ -25,19 +29,18 @@ Rules:
    hard-line change the PASS of the independent review. Also a passed
    `mise run test-neon` of the current PR head (the tests that need Neon,
    ADR 0017).
-2. Create the database roles on the branch `production`: README.md,
-   "Database roles", steps 1 to 4. Expected: one JSON line
-   `roles_applied`. Then read the server version read-only:
+2. For a fresh project follow [database setup](../installation.md#4-set-up-a-fresh-database-and-service-credentials).
+   For updates preserve the existing roles and passwords. Check the
+   database server version with a read-only query.
    `SHOW server_version;`. Expected: PostgreSQL 19 (`19.x`), the major
    version of the branch `test` (19.0). Another major version stops the
    release: the migrations and the query metadata are tested on 19
-   (STACK.md section 5). Record the value in STACK.md section 15 in the
-   next change.
+   (STACK.md section 5). Report any major-version mismatch before deploying.
 3. Set the service variables without a deployment. The values are the
    rows of the table "Railway settings of the service `telemetry`" in
    STACK.md section 15 whose column "Where the lead sets it" names a
-   variable, plus `DATABASE_URL` and `MIGRATION_DATABASE_URL` (README.md,
-   "Database roles", step 3). This runbook does not repeat the values;
+   variable, plus `DATABASE_URL` and `MIGRATION_DATABASE_URL` (see the
+   [configuration reference](../configuration.md#ingest-service)). This runbook does not repeat the values;
    the deployment test checks the table. Keep `TLS_CERT` and `TLS_KEY`.
    For each variable, use
    `railway variable set --skip-deploys <NAME>=<value>` (for a secret, use
@@ -171,19 +174,18 @@ Notes on `railway ssh`:
 - The session runs as UID 0, but it cannot read `/proc/<pid>/environ` of a
   process of UID 10001 ("Permission denied"). So no check here reads an
   environment; the CI job `image-check` is the evidence for the
-  environment of `ingest` and of `fleet-telemetry`. Untested alternative:
-  run the read as UID 10001, for example
-  `railway ssh -- setpriv --reuid=10001 --regid=10001 --clear-groups sh -c 'tr "\0" "\n" < /proc/<ingest pid>/environ > /tmp/names; sed "s/=.*//" /tmp/names; rm /tmp/names'`
-  (names only).
-- `railway ssh` uses the local SSH agent. It can ask the owner for other,
-  unrelated keys of the agent. The owner checks the SSH keys of the
-  Railway account personally.
+  environment of `ingest` and of `fleet-telemetry`. Never dump process
+  environments to a terminal or a temporary file.
+- The [Railway SSH command](https://docs.railway.com/cli/ssh) uses the
+  operator's system SSH client. Manage the registered public key and
+  private identity locally. Check the target service before running a command.
 
 ### 3.1 At once
 
 Use your own receiver DNS name and external TCP port from the local
-generation settings. Export `TELEMETRY_HOSTNAME` and `TELEMETRY_PORT`
-before running the TLS checks. Use the CA matching the installed certificate.
+generation settings. Export `TELEMETRY_HOSTNAME`, `TELEMETRY_PORT`, and
+`TELEMETRY_CA_FILE` before the TLS check. Use the CA matching the installed
+certificate.
 
 Check the resolver before and after each release, and on a change of
 service variables or DNS settings. Follow the [shared check](../security/image-advisories.md#resolver-settings)
@@ -192,7 +194,7 @@ short-lived container has no persistent SSH target.
 
 | Check (ADR 0001) | Command | Expected |
 | ---------------- | ------- | -------- |
-| TLS on the public port | `openssl s_client -connect "${TELEMETRY_HOSTNAME:?}:${TELEMETRY_PORT:?}" -CAfile <Origin CA ECC root> -verify_return_error < /dev/null` | `verify return:1` for the chain. The server can end with an alert, because it asks for a client certificate. |
+| TLS on the public port | `openssl s_client -connect "${TELEMETRY_HOSTNAME:?}:${TELEMETRY_PORT:?}" -servername "$TELEMETRY_HOSTNAME" -verify_hostname "$TELEMETRY_HOSTNAME" -CAfile "${TELEMETRY_CA_FILE:?}" -verify_return_error < /dev/null` | `verify return:1` for the chain. The server can end with an alert, because it asks for a client certificate. |
 | Process tree through the image `CMD` | `railway ssh -- sh -c 'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\0" " " < "$p/cmdline"; echo; done'`, then `railway ssh -- grep -e ^Uid -e ^PPid /proc/<ingest pid>/status /proc/1/status` | PID 1 is the init of Railway (`/run/podman-init -- /entrypoint.sh`); `/usr/local/bin/ingest run` has `PPid` 1 and `Uid` 10001; `fleet-telemetry` has the PID of `ingest` as `PPid`. Record the `Uid` of PID 1: it must be 0 (next row). |
 | Init as root | `railway ssh -- grep ^Uid /proc/1/status` | `Uid: 0 0 0 0`. Any other value means that the init of Railway does not follow the image: the environment of the init stays readable by UID 10001. Report it to the owner (STACK.md section 15, accepted risks). |
 | UID 10001 cannot read the environment of the init | `railway ssh -- setpriv --reuid 10001 --regid 10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs sh -c 'cat /proc/<ingest pid>/environ > /dev/null 2>&1; echo "control=$?"; cat /proc/1/environ > /dev/null 2>&1; echo "init=$?"'` | `control=0`: the positive control, a process of UID 10001 reads the environment of `ingest`. `init=1`: the same process cannot read `/proc/1/environ`. The command prints exit codes only, never an environment. `setpriv` with these arguments runs in the production container. If `setpriv` fails in the session, record that; the CI job `image-check` (check 10) is then the evidence. |

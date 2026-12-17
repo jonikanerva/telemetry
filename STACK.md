@@ -17,7 +17,7 @@ import it.
 
 ## 0. Project shape
 
-- **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and suspends the Tesla API for the owner's Home Assistant. No other system depends on this product. The product sends no commands to the vehicle.
+- **Consequences:** one person, the owner, depends on the system. The data contains the vehicle location history and the VIN; a leak shows where the owner is and when the owner is away. A collection failure loses history that cannot be collected again. Usage above the Tesla billing limit removes the vehicle telemetry configuration and can suspend API access for other applications sharing the account. No other system depends on this product. The product sends no commands to the vehicle.
 - **Hard-line surfaces** (`DOCTRINE.md` → Hard lines):
   - Stored data that the app cannot fetch again: the raw telemetry data in PostgreSQL (schema `raw`, ADR 0002). The history cannot be collected again. Paths: `migrations/`, `db/` (also `db/roles.sql`), `crates/ingest` (the writer and its queries), and `ingest/`.
   - Secrets and private data: the vehicle location and the VIN; the service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`, `TLS_KEY`, `WEB_AUTH_DATABASE_URL`, `WEB_AGENT_TOKEN_SHA256`, and `SPOT_PRICE_API_KEY`; `crates/server/src/config.rs`; the log redaction of both services (`logging.rs`). Also each API response that exposes location or the VIN.
@@ -713,9 +713,12 @@ assessment and authorization. An unavailable scanner is a gap, not a pass.
 
 ### Infrastructure and environments
 
-The reference deployment uses one environment, production. Service names and domains below are examples. Substitute the corresponding values in your project. CI (§3) is a verification
-environment; its pins are the rows that start with "CI" and the row "Test
-PostgreSQL image".
+The reference deployment uses one environment, production. Substitute
+your own projects, service names, hosts, and externally allocated ports.
+The [installation guide](docs/installation.md) covers provisioning.
+The [configuration reference](docs/configuration.md) maps variables to
+their owners. CI (§3) is a verification environment. See the rows that
+start with "CI" and the row "Test PostgreSQL image" for its pins.
 
 | Component | Version or value | Notes |
 | --------- | ---------------- | ----- |
@@ -731,11 +734,11 @@ PostgreSQL image".
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | Assigned TCP endpoint to container port 4443 | The signed vehicle configuration uses the DNS name and external port of this installation. |
 | Railway container | Kernel `6.18.15+deb13-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
-| DNS | Cloudflare, `telemetry` CNAME, DNS only | A proxied record breaks the vehicle mTLS connection. |
-| DNS of the web service | Cloudflare, `tesla` CNAME to the Railway target and the Railway verification record, DNS only | A proxied record lets Cloudflare read the battery data and the session cookie (`VISION.md`, forbidden data flows). |
-| Ingest TLS certificate | Cloudflare Origin CA, ECC, valid until 22 November 2041 | Variables `TLS_CERT` and `TLS_KEY`. The Origin CA ECC root expires 15 August 2029. |
+| DNS | Receiver CNAME to the assigned TCP proxy, DNS only | A proxied record breaks the vehicle mTLS connection. |
+| DNS of the web service | Web CNAME to Railway and its verification record, DNS only | A proxied record lets Cloudflare read the battery data and the session cookie (`VISION.md`, forbidden data flows). |
+| Ingest TLS certificate | Certificate for the receiver hostname, Cloudflare Origin CA ECC in the example | Variables `TLS_CERT` and `TLS_KEY`. Check both certificate expiries. The bundled public ECC root expires 15 August 2029. |
 | Vehicle telemetry client | 1.3.0, vehicle firmware 2026.39.100 | From Tesla `fleet_status`. |
-| Tesla Fleet API | Region `na` | The owner's account is in the NA region. Streaming: 150,000 signals for 1 USD, a discount of 10 USD each month, a billing limit that the owner sets (ADR 0018). |
+| Tesla Fleet API | Region of the selected vehicle account | Streaming: 150,000 signals for 1 USD, a discount of 10 USD each month, a billing limit that the owner sets (ADR 0018). |
 | PostgreSQL | 19, Neon Free plan | Selected project, database `neondb`, branch `production`. The branch `test` runs 19.0 (ADR 0019). |
 | Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
 | PostgreSQL test database | Isolated Neon branch `test`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
@@ -772,7 +775,7 @@ PostgreSQL image".
 - Release steps, post-release checks, and recovery:
   [`docs/operations/ingest-release.md`](docs/operations/ingest-release.md). The minimum check:
   the deployment status is `SUCCESS`, `openssl s_client` verifies the
-  certificate against the Origin CA ECC root on the assigned TCP port, and the log
+  certificate against the selected CA on the assigned TCP port, and the log
   shows a vehicle connection when the vehicle is next awake.
 - Build cache: the service variable `NO_CACHE` is `1` (table below), so
   Railway builds each image without its layer cache and the `apt-get`
@@ -830,7 +833,7 @@ table holds the same values. Source: the Railway documentation
 
 The service variables `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TLS_CERT`,
 and `TLS_KEY` hold secrets. The image `ENV` lines hold the other settings
-(README.md, "Configuration"). Do not set these names as service variables:
+([configuration reference](docs/configuration.md#ingest-service)). Do not set these names as service variables:
 a service variable replaces the image value. `ingest/Dockerfile` has no `ARG` line, so no secret reaches a
 build step.
 
@@ -884,7 +887,7 @@ and checks that this table holds the same values.
 | `WEB_PUBLIC_ORIGIN`     | `https://tesla.example.com` | Variable `WEB_PUBLIC_ORIGIN` | The origin of the CSRF rule (ADR 0012); the server stops at the start without it. |
 | `WEB_AUTH_DATABASE_URL` | Secret: a URL of the role `telemetry_auth` in the login schema | Variable `WEB_AUTH_DATABASE_URL` | Passkey credentials and revocable browser sessions. Prepare the schema first. |
 | `SPOT_PRICE_API_KEY` | Optional secret, raw bearer key | Web service variable only | Enables historical and published prices from spot-price (ADR 0023). Unset disables prices. |
-| `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. README gives accepted ranges. |
+| `HOME_USABLE_KWH`, `HOME_CHARGING_KW`, `HOME_LOSS_PERCENT` | Optional assumptions, defaults 75 kWh, 11 kW, and 0% | Web service variables | Future charging only. The 15-minute reserve affects search time only. See [accepted ranges](docs/configuration.md#web-service). |
 | `WEB_AGENT_TOKEN_SHA256` | Optional: the SHA-256 digest of the agent token, 64 lowercase hex digits | Variable `WEB_AGENT_TOKEN_SHA256`, set by the owner | The guard checks the agent token against it (ADR 0020); unset turns agent access off; a malformed value stops the server at the start. |
 
 The service variable `WEB_AUTH_DATABASE_URL` holds a secret for the isolated
@@ -897,34 +900,24 @@ version that `/health` reports. The image `ENV` line sets `WEB_STATIC_DIR`;
 do not set it as a service variable: a service variable replaces the image
 value. `webapp/Dockerfile` has no `ARG` line, so no secret reaches a build
 step.
-The owner generates the agent token and `WEB_AGENT_TOKEN_SHA256` locally
-with `telemetry-web-server new-agent-token` (README, "Agent token").
+See [agent token setup](docs/authentication.md#agent-token) for local
+generation of `WEB_AGENT_TOKEN_SHA256` and the matching token.
 Only the owner's agent gets the token.
 
-### Lead authority (ADR 0004, ADR 0018, ADR 0019, ADR 0021)
+### Installation authority
 
-The grants below record the original owner's decisions for that installation
-only. A linked project, a clone, or a fork confers no such authority. Each
-installation needs its own owner's approval before access to data, paid
-operations, or vehicle configuration changes.
-
-- The lead may change and send the vehicle telemetry config when the
-  estimated Tesla usage of the config stays below 8 USD each month in the
-  highest modelled month of `docs/telemetry-usage-estimate.md`; the PR
-  records the estimate (ADR 0018).
-- The lead may create a second Railway service in the original project when
-  the architecture needs it.
-- The lead may create Neon branches of the original project
-  (ADR 0019) as isolated test databases, and an application role with limited privileges
-  (`telemetry_ingest`; the migration role `telemetry_migrator`, ADR 0001,
-  lead decision 2).
-- The lead may give a task to a coding agent of OpenAI, Anthropic, Google,
-  or xAI (also through Cursor), with the same access as Claude Code
-  (ADR 0021).
+A clone, CLI link, or historical decision grants no operating permissions.
+Each installation owner decides who can access the services, inspect
+private data, change the vehicle configuration, or incur costs. Use
+[DOCTRINE.md](DOCTRINE.md#authority) for maintainer work. The original
+deployment's decisions in [ADR 0004](docs/adr/0004-lead-authority.md),
+[ADR 0018](docs/adr/0018-tesla-usage-budget.md), and
+[ADR 0019](docs/adr/0019-postgresql-19.md) apply only within their
+approved scope. Production database access for agents remains read-only.
 
 ### Operating values
 
-The production compute is fixed at 0.25 CU without a connection pool, the
+The reference installation uses 0.25 CU without a connection pool. Its
 flush interval is 900 s, the vehicle config has no `delivery_policy`, and
 `zeromq` stays at 0.7.0 with the stall detection (ADR 0001, "Lead
 decisions" and "Decisions of the pipeline change").

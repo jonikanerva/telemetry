@@ -381,7 +381,7 @@ database, and `USAGE` on schema `public`, where PUBLIC cannot create. So
 cannot create objects in `raw` or `public`.
 
 - `neondb_owner` creates the two roles and the schema once, with
-  `db/roles.sql` (`README.md`, "Database roles"). It is never a Railway
+  `db/roles.sql` ([roles](../configuration.md#database-roles)). It is never a Railway
   variable. The script is idempotent. It needs the `SET` option on
   `telemetry_migrator` to create a schema for it (PostgreSQL 16 and
   later), takes it for the run, and gives it back. It takes an advisory
