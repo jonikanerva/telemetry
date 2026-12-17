@@ -6,16 +6,20 @@ release, and recovers from a failed release. STACK.md section 15 holds the
 Railway settings and the release rules. ADR 0001, "To verify at first
 deployment", holds the deployment checks and their status.
 
-Rules:
+For a first deployment start with [installation](../installation.md).
+The names in the [settings table](../../STACK.md#railway-settings-of-the-service-telemetry)
+are examples. Use the actual project and service for your installation.
 
 - Do not put a VIN, a location, a signal value, a password, or a database
   URL into a PR, an issue, or a commit. Record counts, field names, and
   yes or no answers.
 - Run SQL read-only, for example in the Neon SQL Editor, on the branch
-  `production` of the project `telemetry`.
+  selected for this installation.
 - `railway` commands use the service `telemetry` in the environment
   `production` (`-s telemetry -e production`). The commands below leave
-  out these two flags.
+  out these two flags. Always supply your own ingest service explicitly
+  when a different service is linked for passkey recovery. Apply the
+  service and environment flags before the SSH command separator.
 
 ## 1. Before the merge
 
@@ -25,19 +29,18 @@ Rules:
    hard-line change the PASS of the independent review. Also a passed
    `mise run test-neon` of the current PR head (the tests that need Neon,
    ADR 0017).
-2. Create the database roles on the branch `production`: README.md,
-   "Database roles", steps 1 to 4. Expected: one JSON line
-   `roles_applied`. Then read the server version read-only:
+2. For a fresh project follow [database setup](../installation.md#4-set-up-a-fresh-database-and-service-credentials).
+   For updates preserve the existing roles and passwords. Check the
+   database server version with a read-only query.
    `SHOW server_version;`. Expected: PostgreSQL 19 (`19.x`), the major
    version of the branch `test` (19.0). Another major version stops the
    release: the migrations and the query metadata are tested on 19
-   (STACK.md section 5). Record the value in STACK.md section 15 in the
-   next change.
+   (STACK.md section 5). Report any major-version mismatch before deploying.
 3. Set the service variables without a deployment. The values are the
    rows of the table "Railway settings of the service `telemetry`" in
    STACK.md section 15 whose column "Where the lead sets it" names a
-   variable, plus `DATABASE_URL` and `MIGRATION_DATABASE_URL` (README.md,
-   "Database roles", step 3). This runbook does not repeat the values;
+   variable, plus `DATABASE_URL` and `MIGRATION_DATABASE_URL` (see the
+   [configuration reference](../configuration.md#ingest-service)). This runbook does not repeat the values;
    the deployment test checks the table. Keep `TLS_CERT` and `TLS_KEY`.
    For each variable, use
    `railway variable set --skip-deploys <NAME>=<value>` (for a secret, use
@@ -71,9 +74,25 @@ Rules:
    log; while the vehicle is awake,
    `railway logs --since 20m --filter "flushed"` shows a `flushed` line
    with `records` above 0 at least every 15 minutes. No such line while
-   the vehicle is asleep is expected; check again when it is awake. Read the settings back in the dashboard, and the variable names
-   with `railway variable list` (names only; do not copy values into a
-   PR). Expected: every value of the STACK.md section 15 table.
+   the vehicle is asleep is expected. Check again when it is awake.
+   Compare the settings in the dashboard with STACK.md section 15 and
+   [check the variable names](#check-variable-names) without displaying
+   secret values.
+
+### Check variable names
+
+Set `INGEST_SERVICE` to the receiver service in the selected Railway
+project and environment. Run the entire block in Bash or zsh. The CLI
+output can include secret values. Keep it in the pipe to `jq`.
+
+```sh
+(
+  set -eu
+  set -o pipefail
+  railway variable list --service "${INGEST_SERVICE:?select the ingest service}" --json |
+    jq -er 'keys[]'
+)
+```
 
 Why the merge deployment uses these values: a deployment reads the
 service variables and settings when it starts. The Railway guide for a
@@ -171,19 +190,18 @@ Notes on `railway ssh`:
 - The session runs as UID 0, but it cannot read `/proc/<pid>/environ` of a
   process of UID 10001 ("Permission denied"). So no check here reads an
   environment; the CI job `image-check` is the evidence for the
-  environment of `ingest` and of `fleet-telemetry`. Untested alternative:
-  run the read as UID 10001, for example
-  `railway ssh -- setpriv --reuid=10001 --regid=10001 --clear-groups sh -c 'tr "\0" "\n" < /proc/<ingest pid>/environ > /tmp/names; sed "s/=.*//" /tmp/names; rm /tmp/names'`
-  (names only).
-- `railway ssh` uses the local SSH agent. It can ask the owner for other,
-  unrelated keys of the agent. The owner checks the SSH keys of the
-  Railway account personally.
+  environment of `ingest` and of `fleet-telemetry`. Never dump process
+  environments to a terminal or a temporary file.
+- The [Railway SSH command](https://docs.railway.com/cli/ssh) uses the
+  operator's system SSH client. Manage the registered public key and
+  private identity locally. Check the target service before running a command.
 
 ### 3.1 At once
 
 Use your own receiver DNS name and external TCP port from the local
-generation settings. Export `TELEMETRY_HOSTNAME` and `TELEMETRY_PORT`
-before running the TLS checks. Use the CA matching the installed certificate.
+generation settings. Export `TELEMETRY_HOSTNAME`, `TELEMETRY_PORT`, and
+`TELEMETRY_CA_FILE` before the TLS check. Use the CA matching the installed
+certificate.
 
 Check the resolver before and after each release, and on a change of
 service variables or DNS settings. Follow the [shared check](../security/image-advisories.md#resolver-settings)
@@ -192,7 +210,7 @@ short-lived container has no persistent SSH target.
 
 | Check (ADR 0001) | Command | Expected |
 | ---------------- | ------- | -------- |
-| TLS on the public port | `openssl s_client -connect "${TELEMETRY_HOSTNAME:?}:${TELEMETRY_PORT:?}" -CAfile <Origin CA ECC root> -verify_return_error < /dev/null` | `verify return:1` for the chain. The server can end with an alert, because it asks for a client certificate. |
+| TLS on the public port | `openssl s_client -connect "${TELEMETRY_HOSTNAME:?}:${TELEMETRY_PORT:?}" -servername "$TELEMETRY_HOSTNAME" -verify_hostname "$TELEMETRY_HOSTNAME" -CAfile "${TELEMETRY_CA_FILE:?}" -verify_return_error < /dev/null` | `verify return:1` for the chain. The server can end with an alert, because it asks for a client certificate. |
 | Process tree through the image `CMD` | `railway ssh -- sh -c 'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\0" " " < "$p/cmdline"; echo; done'`, then `railway ssh -- grep -e ^Uid -e ^PPid /proc/<ingest pid>/status /proc/1/status` | PID 1 is the init of Railway (`/run/podman-init -- /entrypoint.sh`); `/usr/local/bin/ingest run` has `PPid` 1 and `Uid` 10001; `fleet-telemetry` has the PID of `ingest` as `PPid`. Record the `Uid` of PID 1: it must be 0 (next row). |
 | Init as root | `railway ssh -- grep ^Uid /proc/1/status` | `Uid: 0 0 0 0`. Any other value means that the init of Railway does not follow the image: the environment of the init stays readable by UID 10001. Report it to the owner (STACK.md section 15, accepted risks). |
 | UID 10001 cannot read the environment of the init | `railway ssh -- setpriv --reuid 10001 --regid 10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs sh -c 'cat /proc/<ingest pid>/environ > /dev/null 2>&1; echo "control=$?"; cat /proc/1/environ > /dev/null 2>&1; echo "init=$?"'` | `control=0`: the positive control, a process of UID 10001 reads the environment of `ingest`. `init=1`: the same process cannot read `/proc/1/environ`. The command prints exit codes only, never an environment. `setpriv` with these arguments runs in the production container. If `setpriv` fails in the session, record that; the CI job `image-check` (check 10) is then the evidence. |
@@ -202,11 +220,40 @@ short-lived container has no persistent SSH target.
 | Child environment and descriptors (Linux check 6) | The child PID: `railway ssh -- sh -c 'for d in /proc/[0-9]*; do case "$(tr "\0" " " < "$d/cmdline" 2>/dev/null)" in "/fleet-telemetry -config "*) echo "${d#/proc/}";; esac; done'`. Then `railway ssh -- sh -c 'grep PPid /proc/<pid>/status; ls -l /proc/<pid>/fd'` and `railway ssh -- cat /proc/net/tcp` | `PPid` is the PID of `ingest`. No `socket:[<inode>]` of the child is a listening socket (state `0A`) of `ingest`: the gate port 4443 (hex `115B`) or the `PORT` of STACK.md section 15 (in hex). If the session cannot read `/proc/<pid>/fd` ("Permission denied"), record that; the CI job `image-check` is then the evidence. The environments of the child (empty) and of `ingest` (`DATABASE_URL`, no `TLS_CERT`, `TLS_KEY`, or `MIGRATION_DATABASE_URL`) come from the CI job `image-check`, because the session cannot read them (notes above). |
 | TLS files | `railway ssh -- stat -c "%a %u %n" /etc/fleet-telemetry/tls /etc/fleet-telemetry/tls/tls.crt /etc/fleet-telemetry/tls/tls.key` | `700 10001`, `600 10001`, `600 10001`. |
 | Kernel values | `railway ssh -- sh -c 'uname -r; cat /proc/sys/net/ipv4/tcp_retries2; cat /proc/sys/kernel/yama/ptrace_scope'` | Record all three. ADR 0001 assumes `tcp_retries2` 15. `ptrace_scope` 1 or higher keeps the child from reading the memory of `ingest` (STACK.md section 15, accepted risks); a missing file means that Yama is off, so record it as 0. |
-| No record in the log | `railway logs --since 1h --filter "<the VIN>"` on the lead's computer | No line. Record only the count. |
+| No record in the log | Run the [private VIN check](#count-vin-matches-privately) locally. | Zero matching lines. Record only the count. |
 | `dispatch_total` on the real binary (ADR 0001) | After the first records: `railway ssh -- perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new("127.0.0.1:9090") or die; print $s "GET /metrics HTTP/1.0\r\n\r\n"; print grep { /^dispatch_total/ } <$s>'` | Lines `dispatch_total{record_type="V"}` and others. The program prints only these lines; the other metric `vin_signal_count` holds the VIN. `perl-base` is part of every Debian image. |
 | Linux check 1 | The PR | Links to the green `ci` and `image-check` runs of the merged head. |
 | Release build: no `test_overrides` line (ADR 0001, "Test overrides") | `railway logs <deployment id> --filter "test_overrides"` | No line. The CI job `image-check` also starts the image with two `INGEST_TEST_*` variables and fails on this line. |
 | `V`, `alerts`, and `errors` go to `zmq` (ADR 0001, "SUB socket defences") | `railway ssh -- cat /etc/fleet-telemetry/config.json` | `records` sends each of `V`, `alerts`, `errors`, and `connectivity` to `["zmq"]` only. The deployment test checks the same file before merge. |
+
+#### Count VIN matches privately
+
+Use a private Bash or zsh shell with tracing off. Supply `TESLA_VIN`
+from your secret manager. Never type the VIN into a command or a Railway
+filter. Run the entire block. Only the local counter needs the VIN.
+
+```sh
+(
+  set +x
+  set -eu
+  set -o pipefail
+  : "${INGEST_SERVICE:?select the ingest service}"
+  : "${TESLA_VIN:?supply the VIN privately}"
+  hits="$(
+    (unset TESLA_VIN; railway logs --service "$INGEST_SERVICE" --since 1h --json) |
+      TESLA_VIN="$TESLA_VIN" awk '
+        BEGIN { vin = toupper(ENVIRON["TESLA_VIN"]) }
+        index(toupper($0), vin) { matches++ }
+        END { if (!NR || length(vin) != 17) exit 1; print matches + 0 }
+      '
+  )"
+  printf '%s\n' "$hits"
+)
+```
+
+An empty log, an invalid length, or a failed command leaves the check
+unverified. Investigate any nonzero count privately. Do not copy matching
+records into release evidence.
 
 ### 3.2 While the vehicle is awake
 

@@ -99,8 +99,8 @@ The original rollout of the function used these steps.
 1. Release the additive migration through the normal ingest pre-deploy
    step. The previous application can run with it. The production web
    version at this step does not use the function.
-2. Run the existing role setup with no password variables (README,
-   Database roles). Confirm the following returns true, false, false.
+2. Run the [grant refresh](../maintenance.md#refresh-database-grants)
+   without password variables. Confirm the following returns true, false, false.
    The query reads privilege metadata only.
 
 ```sql

@@ -4,7 +4,7 @@
 - ADR 0022 extends decision 6 with one function grant for completed
   drives. The column grants and the agent allowlist stay unchanged.
 - Date: 6 December 2026.
-- Deciders: the owner (the data flow to xAI, no rate limit, the grant of
+- Deciders: the owner (the data flow to a configured reader, no rate limit, the grant of
   `bool_value` and `json_value`, and the scope, 6 December 2026; the
   charge session rules 1 to 5 of decision 9 and the charge times in the
   data flow, 7 December 2026); the lead of issue #69 (the rest, within
@@ -13,20 +13,20 @@
   last drive and the last charge session.
 - Scope: a second way into the web API, for the owner's agent, and the
   route `GET /api/v1/snapshot`. Changes the access model of ADR 0003 and
-  ADR 0012: one password and a browser session stay the only way for a
-  person. Changes the column grants of ADR 0013 (decision 7).
+  ADR 0012. [ADR 0024](0024-owner-passkeys.md) now defines browser
+  sign-in. Changes the column grants of ADR 0013 (decision 7).
 
 ## Context
 
-- The owner's agent (Tesler, a Grok agent of xAI) runs on a Linux host
+- The reference reader runs on a Linux host
   with `curl`. It polls a few times a day for one compact JSON answer
   about the car. The software version and the update state matter most.
 - The agent cannot use the browser login: it has no password manager and
-  no cookie jar, and the password gives a full session.
+  no cookie jar. A browser session would give it wider access.
 - The answers hold vehicle data. Some fields tell where the car is
   (`LocatedAtHome`, `LocatedAtWork`, `LocatedAtFavorite`). The battery and
   consumption answers tell when the owner drives. Data that the agent
-  reads goes to xAI.
+  reads goes to the reader’s provider.
 - The web role read no `bool_value` and no `json_value` (ADR 0013). The
   snapshot needs the boolean states and the `Doors`, `Time`, and
   `TireLocation` objects.
@@ -75,9 +75,8 @@
    `is_resend`, VIN, or `unprocessed_record`. The grants are by column,
    so the role can read every boolean and JSON field, also fields outside
    the snapshot, for example `HomelinkNearby`.
-7. **Data flow.** The owner approves the flow of the snapshot, battery,
-   and consumption answers to the owner's agent at xAI through the agent
-   token. The answers hold the drive times and the charge times.
+7. **Data flow.** The owner decides whether to give a reader the snapshot,
+   battery, and consumption answers through an agent token. The answers hold the drive times and the charge times.
 8. **No rate limit.** The server does not limit agent requests (owner
    decision). Accepted risk: a leaked token or a fast poll keeps the Neon
    compute awake and can use the 100 CU-hours of the month. Neon then
@@ -167,7 +166,7 @@ and the Neon CU-hours of the month.
 | ------ | ------- | ------------- |
 | Token guessing | 256 random bits; constant-time compare of the digests | None in practice. |
 | A leaked digest | SHA-256 of a 256-bit random token; the digest opens nothing | None in practice. |
-| A leaked token (agent host, xAI, the clipboard) | The token reads only three `GET` routes; rotation with `new-agent-token` | The holder reads the answers until the next rotation and deployment (accepted, decision 7). |
+| A leaked token (agent host, provider, clipboard) | The token reads only three `GET` routes; rotation with `new-agent-token` | The holder reads the answers until the next rotation and deployment (accepted, decision 7). |
 | CU-hour exhaustion by a leaked token or a fast poll | Two read slots bound the parallel load; the Neon usage check | No limit of the total (accepted, decision 8). |
 | The token opens a session or another route | The guard judges a request with the header only by the agent rules and reads no cookie; the route allowlist | None known. |
 | The token in a log, a URL, or an error | The header only, never the query; static log reasons; redacted `Debug` of the token and the digest; the error of a malformed digest holds no value | A client or proxy outside the product can log the header. |

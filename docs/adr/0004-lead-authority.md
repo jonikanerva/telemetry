@@ -7,18 +7,15 @@
   - Grant 3 superseded by ADR 0019 (29 November 2026): the grant applies
     to the replacement Neon project.
 - Scope: three kinds of change that the lead may make without a separate
-  owner approval. `STACK.md` §15 states the current grants.
+  owner approval in the original installation. See `STACK.md` §15 for scope.
 
 ## Context
 
 - `DOCTRINE.md` ("Authority and escalation") requires an owner approval for
   added spending, a new provider, and a change of the agreed goal.
-- The owner's Home Assistant uses the same Tesla developer application. Both
-  share one Tesla usage credit of 10 USD each month. Tesla removes the
-  vehicle telemetry configuration when usage exceeds the billing limit
-  (`VISION.md`).
-- The product runs on Railway (Hobby plan) and Neon (Free plan)
-  (`VISION.md`).
+- A Tesla application can share a billing limit with other consumers.
+  Usage above that limit can interrupt all of them.
+- The reference installation uses Railway and Neon.
 
 ## Decision
 

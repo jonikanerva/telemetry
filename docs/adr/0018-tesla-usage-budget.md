@@ -8,6 +8,10 @@
   change and send the vehicle telemetry config. Supersedes decision 1 of
   ADR 0004.
 
+The amounts in this historical model are examples. They confer no
+authority to act on another installation. Check your own rates and limits
+before sending a configuration.
+
 ## Context
 
 - ADR 0004, decision 1, let the lead send a config with an estimated usage
@@ -22,9 +26,7 @@
   vehicle, and does not restore it
   (<https://developer.tesla.com/docs/fleet-api/billing-and-limits>, read
   28 November 2026). A payment method alone does not prevent the removal.
-- The owner's Home Assistant uses the same application, discount, and
-  limit. The owner read its usage on the Tesla dashboard as about 1 to 2
-  EUR each month (28 November 2026).
+- Other consumers shared the same application and billing limit.
 - The model of `docs/telemetry-usage-estimate.md` gives these usages of
   the 201-field config: planning month 3.33 USD, road-trip month 5.86 USD,
   awake all month 5.31 USD, the extreme month (road trip, awake all other
@@ -32,12 +34,10 @@
 
 ## Decision
 
-1. The owner accepts Tesla usage up to the monthly discount of 10 USD plus
-   a paid overage of about 10 EUR each month.
-2. The owner adds a payment method to the Tesla developer account and sets
-   a billing limit with a wide margin above the highest modelled month,
-   Home Assistant included. Reason: Tesla removes the config at the limit,
-   also with a payment method on file.
+1. The original owner accepted a budget that allowed usage beyond the
+   account credit. Each new installation needs its own spending decision.
+2. Allow a margin for other consumers and uncertainty when choosing the
+   billing limit. Reaching it can stop the stream.
 3. The lead may change and send the vehicle telemetry config without a
    separate owner approval when the estimated usage of the new config
    stays below 8 USD each month in the highest modelled month of
@@ -64,8 +64,7 @@
 
 - The product has a possible monthly cost. `VISION.md` needs the owner's
   approval of the changed budget principle.
-- A billing limit that is too low removes the config and stops Home
-  Assistant. The owner checks the dashboard after the first month.
+- A low billing limit can interrupt collection and other consumers. The owner checks the dashboard after the first month.
 - The database grows about 56 MB in the planning month, so the 1 GB of the
   Neon Free plan fills in about 17 months (ADR 0002, "Expected size").
 
@@ -78,4 +77,4 @@ smaller config sent. Data that the vehicle sent stays stored.
 
 After the first full month with the 201-field config: compare the
 dashboard usage with the model. Also when Tesla changes its prices or the
-discount, or when the Home Assistant usage changes.
+discount, or when other consumers change their usage.

@@ -48,8 +48,9 @@
    independent review of `DOCTRINE.md` P9 and `CLAUDE.md`. The review
    still needs a separate context.
 
-The other parts of ADR 0007 do not change. The repository has no
-`AGENTS.md`, and `CLAUDE.md` is the only agent contract in the repository.
+At the time, the only agent contract was `CLAUDE.md`. The current
+contracts are [AGENTS.md](../../AGENTS.md) and [CLAUDE.md](../../CLAUDE.md).
+Historical permissions do not transfer to another installation.
 
 ## Key alternatives
 
@@ -62,7 +63,7 @@ Not recorded with the decision.
   the retention at these providers.
 - `VISION.md` ("Persistence and Privacy Posture") lists this flow as an
   allowed flow. It is a different flow from the answers to the owner's
-  agent at xAI (ADR 0020), which hold no coordinates and no VIN.
+  selected reader (ADR 0020), which hold no coordinates and no VIN.
 - The lead can give a task to an agent of any of the four providers with
   the same access, so a task does not need a separate data rule for each
   provider.

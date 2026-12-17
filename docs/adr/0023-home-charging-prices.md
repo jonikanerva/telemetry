@@ -1,11 +1,12 @@
 # ADR 0023: Read contract prices on the web server
 
-- Status: Proposed for #101 and #108.
+- Implemented for #101 and #108. The owner confirmed the shared service
+  as the supported integration on 17 December 2026.
 - Extends ADR 0010 decision 5 for outbound TLS. ADR 0020 access is unchanged.
 
 ## Decision
 
-Use the owner's [spot-price contract](https://spot.calmdonut.com/api/v1/openapi.json).
+Use the shared [Spot Price contract](https://spot.calmdonut.com/api/v1/openapi.json).
 Only the web server holds its optional bearer key. After owner authentication,
 it can use three GET endpoints to the fixed HTTPS origin, with no redirects,
 proxy, or retries. No vehicle observations or identifiers leave the web server.

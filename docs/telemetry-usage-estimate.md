@@ -2,8 +2,8 @@
 
 This document estimates the Tesla usage and the database growth of
 `config/telemetry_fields.json` (202 fields). It states the billing rules,
-the model, its assumptions, and what is not measured. ADR 0018 sets the
-budget that the estimate is checked against.
+the model, its assumptions, and what is not measured. Choose your own budget. [ADR 0018](adr/0018-tesla-usage-budget.md)
+describes the historical decision for the first installation.
 
 ## Result
 
@@ -20,13 +20,11 @@ maximum. The highest modelled month without the noise case is 7.79 USD.
 The noise case of the extreme month is 9.50 USD. ADR 0018 counts the noise
 case in the highest modelled month.
 
-The owner's Home Assistant uses the same Tesla application. The owner read
-its usage on the Tesla dashboard as about 1 to 2 EUR each month (owner
-reading, 28 November 2026; not a measurement of this project). With at
-most 2.5 USD for Home Assistant, the planning, road-trip, and awake months
-stay inside the monthly discount of 10 USD. The extreme month is about
-10.29 USD, and its noise case about 12.00 USD. Both are inside the agreed
-paid overage (ADR 0018) and far below the billing limit of 20 EUR.
+Add the measured consumption of any other application sharing your
+Tesla account. For example, 2.50 USD of other activity takes the extreme
+scenario to 10.29 USD, or 12.00 USD with sensor noise. Verify today's
+rates, available credits, and limits in your own developer account.
+The examples use the rates recorded below.
 
 ## Billing rules
 
@@ -48,8 +46,8 @@ Quotes from the Tesla developer pages, read on 28 November 2026:
   will be suspended and any vehicles configured for Fleet Telemetry will
   have their streaming configurations removed. Access will be re-enabled
   once the billing limit is raised or a new billing cycle begins."
-  "Fleet Telemetry configurations will not be restored." Home Assistant
-  stops too, because it uses the same application.
+  "Fleet Telemetry configurations will not be restored." Other consumers of the
+  same account can also lose access.
 - The page does not say whether the limit counts the usage before or after
   the discount. The dashboard shows the usage against the limit.
 - Send rule (<https://developer.tesla.com/docs/fleet-api/fleet-telemetry>,
@@ -194,8 +192,8 @@ Planning month: 12,023 × 30 + 1,037 × 52 + 1,162 × 0.5 + 513 × 60 +
 208 × 300 = 360,690 + 53,924 + 581 + 30,780 + 62,400 = 508,375 signals,
 or 3.39 USD. The companions add 6,510 signals in this profile and 11,584
 in the extreme profile. Round fractional monthly counts up to whole signals.
-The noise case exceeds the 8 USD delegated limit of ADR 0018. The owner
-approved the new paired counter and TAD version settings on 16 December 2026.
+The model includes the paired counters and assisted-driving version
+settings adopted on 16 December 2026.
 
 Noise case: sensor noise changes `GpsHeading` and `GpsAccuracyMeters` at
 each interval in every awake hour that is not driving (372 signals an
@@ -296,10 +294,8 @@ therefore expected to be below the model, but no discount is measured.
 
 ## Measure the usage
 
-Tesla's developer dashboard (`/dashboard/usage`) shows the billed usage
-of the whole application, Home Assistant included. Only the owner can
-read it. The owner read the Home Assistant share as about 1 to 2 EUR each
-month.
+Use the developer dashboard for the total billed usage of the account.
+Identify other consumers before comparing the bill to this model.
 
 `scripts/usage-measurement.sql` measures the usage of this product from
 the stored records. Its statements give:
@@ -334,13 +330,12 @@ so it shows when the owner was away. A public record (an issue, a PR,
 or a document of this repository) gets only totals of the whole
 measured period: signals, cost, connected hours, the number of
 connections, the totals for each field, and sizes. It never gets a
-value of a single day or a time of day. The rows of each day go to the
-owner in the private report of the lead.
+value of a single day or a time of day. Keep the daily rows private.
 
 How to run:
 
-- The lead runs the statements on the branch `production` with the
-  owner role through the Neon tools. Each run is one read-only
+- An authorized operator runs these statements on the intended production
+  branch through the Neon tools. Each run is one read-only
   transaction: `BEGIN TRANSACTION READ ONLY`, one statement, then
   `ROLLBACK`. A wrong paste then cannot write.
 - The repository has no SQL client (`psql` is not a project tool). The
@@ -369,14 +364,12 @@ Compare with the dashboard:
   `raw.vehicle_alert`. The config has no `alert_types`, so the vehicle
   sends none.
 - Connectivity events and error records are not signals.
-- The dashboard also counts Home Assistant. Subtract its share before
-  the comparison.
+- Subtract any unrelated activity included in the dashboard totals.
 - When the config changed during the month, the projection of statement
   3 mixes two rates. Use the days of statement 1 after the change.
 
-Record the totals of each measurement in issue #41, under the privacy
-rule above. Put the measured totals in this document with the date of
-the measurement.
+Compare only whole-period totals when sharing results. Keep your
+installation's measurements out of the public repository.
 
 Do not use the Prometheus signal counter of the server: in v0.10.2,
 `trackSignalUsage` runs only for messages that exceed the server rate
@@ -387,7 +380,6 @@ limit.
 - No drive was measured with this config. All hours are assumptions.
 - Tesla does not document how many fields the vehicle sends again after a
   reconnect.
-- The Home Assistant share is an owner reading of the dashboard.
 - The vendored protocol lists firmware 2026.44.3 and client 1.3.1 for
   `SelfDrivingSoftwareVersion`. Verify field 278 and actual paired
   timestamps after the vehicle applies the configuration. The version
@@ -397,11 +389,10 @@ limit.
 - The model counts the driving-dynamics fields at 0 outside driving. The
   noise case above counts the GPS fields in every awake hour; without
   the `minimum_delta` assumption of that case, the extreme month is
-  16.82 USD, or about 19.3 USD with Home Assistant. That is still below
-  the billing limit of 20 EUR in both readings of the limit.
+  16.82 USD before adding any other activity on the account.
 - The model counts each event field at 2 signals an hour. An event field
   that in fact changes at each interval of 1 s can send up to 3,600
-  signals an hour. The README send procedure checks the dashboard usage
-  two days after the send.
-- No source states an effect of the field set on sleep. The README send
-  procedure compares the awake hours before and after a config change.
+  signals an hour. Check the dashboard two days after sending the configuration.
+- No source states an effect of the field set on sleep. Compare awake
+  hours before and after a change as described in the
+  [vehicle guide](operations/vehicle-configuration.md#verify-the-stream).

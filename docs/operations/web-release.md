@@ -8,7 +8,9 @@ Railway settings in the table "Railway settings of the service
 the deployment test of the server (`crates/server/tests/deployment.rs`)
 checks the table against the image and the code.
 
-Rules:
+Use [installation](../installation.md) for a fresh environment. The
+examples assume a web service named `telemetry-web`. Always check the
+selected project, environment, and service before deploying.
 
 - Do not put a password, a password hash, a session token, an agent
   token or its digest, a database URL, a VIN, a location, or a signal
@@ -22,8 +24,8 @@ Rules:
   making changes. Never use a sample hostname for an authenticated request.
 - The web service has no TCP proxy and no `up.railway.app` domain. Its
   only public address is the configured custom domain. The
-  Railway edge ends TLS with a Let's Encrypt certificate. The Cloudflare
-  record `tesla` is DNS only: a proxied record lets Cloudflare read the
+  Railway edge ends TLS with a Let's Encrypt certificate. Use a DNS-only
+  record because a proxied record lets Cloudflare read the
   battery data and the session cookie (STACK.md section 15).
 - The web service reads vehicle data as the role `telemetry_web`
   (ADR 0013). It runs no migration. A raw data migration that the web
@@ -38,29 +40,27 @@ Rules:
    (`STACK.md` §14: a green `ci` job or one local `mise run verify`),
    green `vuln` and `image-check` jobs of the current PR head, and for a
    hard-line change the PASS of the independent review.
-2. If the service does not exist: create the service `telemetry-web` in
-   the selected Railway project from the GitHub repository, branch `main`
-   (ADR 0004, grant 2). Do not generate a Railway domain. Do not add a
-   TCP proxy.
-3. Before the first release that reads the database: create the role
-   `telemetry_web` on the branch `production`. Use the procedure of
-   README.md, "Database roles", and set only `TELEMETRY_WEB_PASSWORD`
-   (the web-only run). The script then does not change the password or
-   the LOGIN attribute of `telemetry_ingest` and `telemetry_migrator`, so
-   the ingest service can still log in. Expected: one JSON line
-   `roles_applied`. Run the script once, from a checkout of the head of
-   the PR to merge. Then check `pg_roles`: `telemetry_web` has LOGIN, and
-   the ingest roles keep their LOGIN. Do not run the first-run case of
-   `docs/operations/ingest-release.md`, section 1, step 2 for this release: it
-   rotates the ingest passwords. The script is idempotent. Run it again
-   without a password variable after a migration that adds a table or a
-   column that the web reads, and after a change of the web grants of the
-   script (`web_columns`). The snapshot of ADR 0020 needs the grants of
-   `bool_value` and `json_value`: run the script without a password
-   variable, from a checkout of the head of the PR to merge, before the
-   merge. Then check the grants as the role that ran the script:
-   `SELECT a.attname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid WHERE n.nspname = 'raw' AND c.relname = 'vehicle_signal' AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('telemetry_web', c.oid, a.attnum, 'SELECT') ORDER BY 1`
-   lists `bool_value` and `json_value`, and not `latitude` or `longitude`.
+2. Keep the web service on its own HTTPS domain with no TCP proxy or
+   additional generated domain. The [web settings](../../STACK.md#railway-settings-of-the-service-telemetry-web)
+   cover both images' shared build inputs.
+3. Confirm that the web role can log in. [Refresh the grants](../maintenance.md#refresh-database-grants)
+   after migrations that change the columns the web service needs.
+   Do not generate passwords during a routine release. Use the following
+   read-only grant check as the role that applied the grants. The result
+   should include `bool_value` and `json_value`, and exclude `latitude`
+   and `longitude`.
+
+   ```sql
+   SELECT a.attname
+   FROM pg_class c
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   JOIN pg_attribute a ON a.attrelid = c.oid
+   WHERE n.nspname = 'raw' AND c.relname = 'vehicle_signal'
+     AND a.attnum > 0 AND NOT a.attisdropped
+     AND has_column_privilege('telemetry_web', c.oid, a.attnum, 'SELECT')
+   ORDER BY 1;
+   ```
+
    Do not use `information_schema.column_privileges`: it shows no rows for
    the owner role, because that role does not inherit the grant roles.
 4. Set the service variables without a deployment. The values are the
@@ -73,22 +73,19 @@ Rules:
      It refuses an invalid setting or an unavailable login store. Check
      variable names only. A deployment needs no owner password or hash.
    - `WEB_AGENT_TOKEN_SHA256` is optional (ADR 0020). The owner sets it
-     (README, "Agent token"); the lead does not ask for the token or the
-     digest. Without it, agent access is off and every request with an
+     using the [agent guide](../authentication.md#agent-token). Keep both the token and digest private. Without it, agent access is off and every request with an
      `Authorization` header gets 401. A malformed value stops the server
      at the start with the event `invalid_configuration` and the field
      `name` `WEB_AGENT_TOKEN_SHA256`; the healthcheck then fails, and
      Railway keeps the old deployment.
    - `SPOT_PRICE_API_KEY` is optional and secret. Supply it only to
      `telemetry-web` through secret input. Never print it. Confirm the
-     account time zone and contract history privately. See README,
-     “Home electricity and the next charge”, for optional assumptions.
+     account time zone and contract history privately. Check the [charging assumptions](../configuration.md#web-service).
      Removing the variable and redeploying disables price reads without
      changing stored history.
    - `DATABASE_URL` is a secret:
      `postgresql://telemetry_web:<web password>@<host>/neondb?sslmode=verify-full`,
-     with the direct host of the owner URL of step 3, not the `-pooler`
-     host. Do not write the value into a document, a PR, or a log. Set it
+     with the direct host from the initial setup. Avoid pooled endpoints. Do not write the value into a document, a PR, or a log. Set it
      from standard input, so that the value does not reach the shell
      history: `railway variable set --skip-deploys --stdin DATABASE_URL`.
    - The release build does not start without `DATABASE_URL`. The log
@@ -104,10 +101,9 @@ Rules:
    `DATABASE_URL`, confirm only that the variable exists. Do not print
    its value.
 
-Order of the steps:
+### Release order
 
-- Steps 3 and 4 come before the merge of the first version that reads
-  the database. Without `DATABASE_URL`, the new deployment fails at
+- Check the database connection before the merge. Without `DATABASE_URL`, the new deployment fails at
   start-up, and Railway keeps the old deployment.
 - With `DATABASE_URL`, `GET /api/v1/battery` answers only a request with
   a valid session (the session guard of ADR 0012); without a session it
@@ -119,8 +115,7 @@ Order of the steps:
   privilege metadata without reapplying grants on a web-only release.
 - The grants of step 3 come before the merge of a version that reads a
   newly granted column. Without them, the new read fails with a privilege
-  error: 500 `internal_error`, never an empty answer. The battery and
-  consumption APIs do not read the new columns.
+  error: 500 `internal_error`, never an empty answer. Check that all affected endpoints still work.
 - `db/roles.sql` is an input of the ingest image (watch path `/db/**`).
   A merge that changes it also releases ingest
   (`docs/operations/ingest-release.md`). The ingest service reads no web grant.
@@ -129,48 +124,19 @@ Order of the steps:
 
 ## Owner login
 
-Use one web instance with zero overlap. The app loads public keys and
-session digests once on startup. A new process drops unfinished requests.
-The operator runs the isolated migration before setting the new URL.
-This leaves the old web release and the raw schema compatible throughout.
+Use one web instance with zero overlap. A new process reloads stored
+keys and session digests. It drops unfinished login requests. Preserve the
+login schema, grants, cookie key, and hostname across routine releases.
 
-1. With the reviewed version, use the direct owner connection to the
-   selected Neon branch. Confirm the project, branch, and role before
-   proceeding. On first installation only, generate a random application
-   password as below. On later migrations omit it to preserve the login.
-   Run this in a private shell without tracing or command echo of values.
-
-   ```sh
-   export OWNER_DATABASE_URL="$(neon connection-string production \
-     --project-id "${NEON_PROJECT_ID:?select the Neon project}" --role-name neondb_owner \
-     --database-name neondb --ssl verify-full)"
-   export TELEMETRY_AUTH_PASSWORD="$(openssl rand -hex 32)"
-   nice -n 19 mise run setup-passkeys
-   ```
-
-2. Check that the isolated role cannot use `raw`, that the telemetry
-   roles cannot use `telemetry_auth`, and that the authentication role
-   can read and update the owner row and manage its sessions. It must
-   lack DDL and migration access. Keep the existing web `DATABASE_URL`.
-   Use the same direct endpoint for the new role. On first install,
-   after a successful setup, pipe the new URL directly into Railway.
-
-   ```sh
-   printf 'postgresql://telemetry_auth:%s@%s' "$TELEMETRY_AUTH_PASSWORD" "${OWNER_DATABASE_URL##*@}" | \
-     railway variable set --skip-deploys --stdin WEB_AUTH_DATABASE_URL
-   unset OWNER_DATABASE_URL TELEMETRY_AUTH_PASSWORD
-   ```
-
-3. Release the web image. Confirm health, unauthenticated denials, and
-   the absence of a code issuer on HTTP. On first installation the owner
-   runs [first enrollment](../../README.md#owner-passkeys) privately. One
-   1Password key suffices for direct sign-in and phone approval of a QR
-   from the parked car. Confirm the comparison number and bookmark.
-4. Keep credentials and sessions across routine releases. Operator
-   recovery replaces every key and revokes all sessions, so never use
-   recovery as a release check. Verify recovery with the isolated tests.
-   Never store a passkey, recovery code, browser token, or service secret
-   in release evidence.
+- On first installation, follow [database setup](../installation.md#4-set-up-a-fresh-database-and-service-credentials)
+  and [enroll the first key](../authentication.md#first-passkey) privately.
+- When the login schema changes, [apply the migration](../maintenance.md#apply-a-login-migration)
+  before deploying the new web process. Verify role isolation and
+  `WEB_AUTH_DATABASE_URL` separately from the vehicle connection.
+- Confirm health, unauthenticated denials, and absence of an HTTP code
+  issuer. Never use live recovery as a release check. Completing recovery
+  replaces every passkey and closes every browser session. Keep all
+  credentials, QR values, session cookies, and codes out of release evidence.
 
 ## 2. The merge
 
@@ -199,20 +165,20 @@ with its reason.
 | Check                  | Command                                                                                     | Expected                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Deployed revision      | `railway ssh -- sh -c 'echo $RAILWAY_GIT_COMMIT_SHA'`, or the deployment view               | The merge commit SHA.                                                                                        |
-| Health and version     | `curl -s ${WEB_PUBLIC_ORIGIN:?}/health`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
+| Health and version     | `curl -s "${WEB_PUBLIC_ORIGIN:?}/health"`                                                | `200` and `{"status":"ok","version":"<merge commit SHA>"}`.                                                  |
 | User of the process    | `railway ssh -- grep -e ^Uid -e ^Gid /proc/1/status /proc/[0-9]*/status`                    | The server process has `Uid` and `Gid` 10001.                                                                |
 | No secret in the log   | `railway logs --since 1h`                                                                   | No line holds a variable value, a password, a hash, a cookie, an agent token, a price, or a price service key. Record only the count of such lines. |
-| API without a session  | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/session`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| API without a session  | `curl -s -i "${WEB_PUBLIC_ORIGIN:?}/api/v1/session"`                                     | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Password login retired | Same-origin JSON `POST /api/v1/session` with `{}` | `405 method_not_allowed` and no session cookie. A configured owner can use a local passkey or QR approval. |
-| Battery API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
-| Snapshot API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
-| Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
+| Battery API without a session | `curl -s -i "${WEB_PUBLIC_ORIGIN:?}/api/v1/battery"`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
+| Snapshot API without a session | `curl -s -i "${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot"`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
+| Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" "${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot"` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
 | Agent token (owner)    | The owner runs the [status-only token check](#agent-token-status-check) below. | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
 | Back-forward cache (owner) | After the login, the owner opens another site in the same tab, logs out in a second tab, and goes Back in the first tab | The login page, not the earlier data (the `pageshow` reload of ADR 0012, decision 14; no browser test covers this path). |
-| Login (owner)          | The owner opens `${WEB_PUBLIC_ORIGIN:?}/`, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
+| Login (owner)          | The owner opens the configured web origin, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
 | Dashboard bookmarks | Request `/auto`, `/ajot`, `/parkissa`, `/energia`, and `/lataus` without credentials | All return the SPA shell with the deployed revision and no vehicle data. The session check protects each view. |
 | Dashboard API | Request `GET /api/v1/activity` and same-origin `POST /api/v1/drive/previews` with `{}` without a cookie | Both return `401 unauthenticated` before parameter validation. |
-| Public checks          | `curl -sI ${WEB_PUBLIC_ORIGIN:?}/` and `curl -sI ${WEB_PUBLIC_ORIGIN:?}/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
+| Public checks          | `curl -sI "${WEB_PUBLIC_ORIGIN:?}/"` and `curl -sI "${WEB_PUBLIC_ORIGIN:?}/assets/missing.js"` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
 | Battery API read time  | Section 4                                                                                   | The read times are in the budgets of STACK.md section 4.                                                     |
 
 ### Agent token status check
@@ -293,13 +259,9 @@ use operator recovery before resuming use. After a rollback, compare the variabl
 STACK.md section 15 and repeat steps 4 to 6 of section 1 before the next
 merge.
 
-- **To an image that does not read the database.** Roll back.
-  `DATABASE_URL` can stay: that image ignores the variable.
-- **To stop all database reads.** Remove the variable `DATABASE_URL`.
-  The next deployment then fails at start-up, and the old deployment
-  keeps running. The running deployment keeps the variable in its
-  process, so it continues to read. To stop its reads at once, use the
-  next item, or roll back to an image that does not read the database.
+Removing `DATABASE_URL` from a future deployment does not stop reads by
+the running process. A failed startup leaves the previous version active.
+
 - **To stop all web reads at once, without a deployment.** Run
   `ALTER ROLE telemetry_web NOLOGIN` as the owner role `neondb_owner` on
   the branch `production`, for example in the Neon SQL Editor. The
@@ -308,10 +270,10 @@ merge.
   `internal_error`, because PostgreSQL refuses the login with an
   SQLSTATE of class 28. A read that runs already ends with its
   transaction. The ingest roles do not change. To undo it, run
-  `ALTER ROLE telemetry_web LOGIN`, or run the web-only procedure of
-  section 1, step 3, which also sets a new password.
+  `ALTER ROLE telemetry_web LOGIN`. If needed, separately
+  [rotate its password](../maintenance.md#rollback-and-credential-rotation).
 - **The role `telemetry_web`.** The role stays after a rollback. It can
-  only read, so it does no harm. Only a decision of the lead removes it.
+  read approved columns. Removing it requires an explicit operator decision.
 
 A failed web release does not affect the ingest service: the services
 have separate images, deployments, and watch paths. The ingest service
