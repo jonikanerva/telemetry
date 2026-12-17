@@ -74,9 +74,25 @@ are examples. Use the actual project and service for your installation.
    log; while the vehicle is awake,
    `railway logs --since 20m --filter "flushed"` shows a `flushed` line
    with `records` above 0 at least every 15 minutes. No such line while
-   the vehicle is asleep is expected; check again when it is awake. Read the settings back in the dashboard, and the variable names
-   with `railway variable list` (names only; do not copy values into a
-   PR). Expected: every value of the STACK.md section 15 table.
+   the vehicle is asleep is expected. Check again when it is awake.
+   Compare the settings in the dashboard with STACK.md section 15 and
+   [check the variable names](#check-variable-names) without displaying
+   secret values.
+
+### Check variable names
+
+Set `INGEST_SERVICE` to the receiver service in the selected Railway
+project and environment. Run the entire block in Bash or zsh. The CLI
+output can include secret values. Keep it in the pipe to `jq`.
+
+```sh
+(
+  set -eu
+  set -o pipefail
+  railway variable list --service "${INGEST_SERVICE:?select the ingest service}" --json |
+    jq -er 'keys[]'
+)
+```
 
 Why the merge deployment uses these values: a deployment reads the
 service variables and settings when it starts. The Railway guide for a
@@ -204,11 +220,40 @@ short-lived container has no persistent SSH target.
 | Child environment and descriptors (Linux check 6) | The child PID: `railway ssh -- sh -c 'for d in /proc/[0-9]*; do case "$(tr "\0" " " < "$d/cmdline" 2>/dev/null)" in "/fleet-telemetry -config "*) echo "${d#/proc/}";; esac; done'`. Then `railway ssh -- sh -c 'grep PPid /proc/<pid>/status; ls -l /proc/<pid>/fd'` and `railway ssh -- cat /proc/net/tcp` | `PPid` is the PID of `ingest`. No `socket:[<inode>]` of the child is a listening socket (state `0A`) of `ingest`: the gate port 4443 (hex `115B`) or the `PORT` of STACK.md section 15 (in hex). If the session cannot read `/proc/<pid>/fd` ("Permission denied"), record that; the CI job `image-check` is then the evidence. The environments of the child (empty) and of `ingest` (`DATABASE_URL`, no `TLS_CERT`, `TLS_KEY`, or `MIGRATION_DATABASE_URL`) come from the CI job `image-check`, because the session cannot read them (notes above). |
 | TLS files | `railway ssh -- stat -c "%a %u %n" /etc/fleet-telemetry/tls /etc/fleet-telemetry/tls/tls.crt /etc/fleet-telemetry/tls/tls.key` | `700 10001`, `600 10001`, `600 10001`. |
 | Kernel values | `railway ssh -- sh -c 'uname -r; cat /proc/sys/net/ipv4/tcp_retries2; cat /proc/sys/kernel/yama/ptrace_scope'` | Record all three. ADR 0001 assumes `tcp_retries2` 15. `ptrace_scope` 1 or higher keeps the child from reading the memory of `ingest` (STACK.md section 15, accepted risks); a missing file means that Yama is off, so record it as 0. |
-| No record in the log | `railway logs --since 1h --filter "<the VIN>"` on the lead's computer | No line. Record only the count. |
+| No record in the log | Run the [private VIN check](#count-vin-matches-privately) locally. | Zero matching lines. Record only the count. |
 | `dispatch_total` on the real binary (ADR 0001) | After the first records: `railway ssh -- perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new("127.0.0.1:9090") or die; print $s "GET /metrics HTTP/1.0\r\n\r\n"; print grep { /^dispatch_total/ } <$s>'` | Lines `dispatch_total{record_type="V"}` and others. The program prints only these lines; the other metric `vin_signal_count` holds the VIN. `perl-base` is part of every Debian image. |
 | Linux check 1 | The PR | Links to the green `ci` and `image-check` runs of the merged head. |
 | Release build: no `test_overrides` line (ADR 0001, "Test overrides") | `railway logs <deployment id> --filter "test_overrides"` | No line. The CI job `image-check` also starts the image with two `INGEST_TEST_*` variables and fails on this line. |
 | `V`, `alerts`, and `errors` go to `zmq` (ADR 0001, "SUB socket defences") | `railway ssh -- cat /etc/fleet-telemetry/config.json` | `records` sends each of `V`, `alerts`, `errors`, and `connectivity` to `["zmq"]` only. The deployment test checks the same file before merge. |
+
+#### Count VIN matches privately
+
+Use a private Bash or zsh shell with tracing off. Supply `TESLA_VIN`
+from your secret manager. Never type the VIN into a command or a Railway
+filter. Run the entire block. Only the local counter needs the VIN.
+
+```sh
+(
+  set +x
+  set -eu
+  set -o pipefail
+  : "${INGEST_SERVICE:?select the ingest service}"
+  : "${TESLA_VIN:?supply the VIN privately}"
+  hits="$(
+    (unset TESLA_VIN; railway logs --service "$INGEST_SERVICE" --since 1h --json) |
+      TESLA_VIN="$TESLA_VIN" awk '
+        BEGIN { vin = toupper(ENVIRON["TESLA_VIN"]) }
+        index(toupper($0), vin) { matches++ }
+        END { if (!NR || length(vin) != 17) exit 1; print matches + 0 }
+      '
+  )"
+  printf '%s\n' "$hits"
+)
+```
+
+An empty log, an invalid length, or a failed command leaves the check
+unverified. Investigate any nonzero count privately. Do not copy matching
+records into release evidence.
 
 ### 3.2 While the vehicle is awake
 

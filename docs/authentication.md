@@ -98,8 +98,13 @@ See [ADR 0024](adr/0024-owner-passkeys.md) for what the server checks.
 Agent access is off by default. A separate bearer token permits only
 `GET /api/v1/snapshot`, `GET /api/v1/battery?range=24h`, and
 `GET /api/v1/consumption?range=7d`. The ranges shown are examples. The
-token cannot create a session or change data. The agent can learn
-drive and charge times. Review who receives them before enabling it.
+token cannot create a session or change data.
+
+**Before sharing a token**, decide who may see drive and charge times
+and whether the car was last observed at home, at work, or at a favorite
+place. The snapshot includes the latest available `LocatedAtHome`,
+`LocatedAtWork`, and `LocatedAtFavorite` readings. They can be stale.
+The responses exclude the VIN and coordinates.
 
 On macOS, use a private shell with tracing disabled. Verify that Railway
 is linked to your web service. The command below saves the digest in

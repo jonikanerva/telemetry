@@ -154,7 +154,7 @@ Tesla budget.
 | Authentication database credential | Limit access to the private login store | Web service variables | Until rotation |
 | Price queries | Optional charging costs and estimates | Spot Price receives requested dates, durations, deadlines, and its own API key | Subject to the chosen account's terms |
 | Agent token | Optional access for an owner-selected reader | The reader stores the token. The web service stores the SHA-256 digest. | Until rotation or removal |
-| Snapshot, battery, and consumption results | Optional reader access to three routes | The reader sees drive and charge times without coordinates or VIN | Controlled by the owner and reader |
+| Snapshot, battery, and consumption results | Optional reader access to three routes | The reader can see drive and charge times and the last reported home, work, and favorite-place flags. The responses exclude coordinates and VIN. | Controlled by the owner and reader |
 | Map resources and tiles | Background of an opened drive | OpenFreeMap receives the IP address, requested area, and zoom | Controlled by the provider |
 | Development records | Support authorized work | An approved coding provider may receive the content shown to its model | Controlled by that provider |
 
@@ -171,9 +171,11 @@ Only approved data flows may leave the installation.
 - Only a configured Spot Price account receives price requests. The
   service can infer charging dates and requested durations. It receives
   no VIN, location, or vehicle measurements.
-- Enabling a reader token gives the selected reader access to the three
-  documented responses. They omit the VIN, coordinates, and location
-  flags but can reveal when the owner travels.
+- The reader can learn when the owner travels and charges. The snapshot
+  includes the latest available `LocatedAtHome`, `LocatedAtWork`, and
+  `LocatedAtFavorite` readings. They can reveal whether the car was last
+  observed at home, at work, or at a favorite place. The three responses
+  exclude the VIN and coordinates.
 - Access control (ADR 0024): one owner signs in with a passkey. The
   same page offers approval from a phone via QR and direct sign-in.
   The owner can manage keys and sign out everywhere. A server operator
