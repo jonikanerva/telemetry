@@ -4,7 +4,7 @@
 //!
 //! ```sh
 //! set -a; . ./.env.test; set +a
-//! cargo nextest run -p telemetry-web-server --locked --test battery_e3 \
+//! scripts/with-neon-test.sh cargo nextest run -p telemetry-web-server --locked --test battery_e3 \
 //!     --run-ignored ignored-only --no-capture
 //! ```
 //!
@@ -57,15 +57,11 @@ const DAILY_ROWS: [(i32, i64); 17] = [
     (71, 318),  // the other three tyre pressures
 ];
 
-fn url() -> String {
-    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
-    let lower = url.to_ascii_lowercase();
-    assert!(!lower.contains("ep-young-dawn-bgyaj83l") && !lower.contains("ep-aged-bar-bgrle4tp"));
-    url
-}
+#[path = "../../../tests/support/database.rs"]
+mod database;
 
 async fn connect(schema: &str) -> (PgConnection, Duration) {
-    let options = DatabaseOptions::with_schema(&url(), schema).unwrap();
+    let options = DatabaseOptions::with_schema(&database::checked_url(), schema).unwrap();
     let started = Instant::now();
     let conn = PgConnection::connect_with(options.options()).await.unwrap();
     (conn, started.elapsed())

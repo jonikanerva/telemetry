@@ -39,10 +39,21 @@
    role. They run locally and in CI.
 5. The two role tests that read the membership of `neon_superuser` run
    only in `mise run test-neon`, against the Neon branch `test`
-   (`NEON_TEST_DATABASE_URL`). Run it after a change of
+   (`NEON_PROJECT_ID` and `NEON_TEST_DATABASE_URL`). Run it after a change of
    `crates/ingest/src/storage/`, `db/`, `migrations/`, or a TLS crate in
    `Cargo.lock`, and before an ingest release. The local server has no
    `neon_superuser` role, and the tests create no copy of it.
+
+### Test target selection, 17 December 2026
+
+A production endpoint list protects only the installation that wrote it.
+The test launcher now identifies the expected target separately from the
+connection string. Local and CI tests use a temporary loopback server and
+its CA. SQLx only accepts that local target. For Neon, the CLI resolves
+the non-default, unprotected branch named `test` in the selected project
+and its direct read-write host. Refuse mismatches and routing overrides
+before opening a connection. The storage harness also refuses a `raw`
+schema. Never use a copy of production data for the test branch.
 
 ## Key alternatives
 
@@ -69,7 +80,7 @@
 - Agents in a sandbox that blocks the XPC service of Apple `container`
   must run the database commands outside the sandbox.
 - A local server cannot show these Neon facts. `test-neon` and the
-  release checks of `docs/ingest-release.md` cover them in part:
+  release checks of `docs/operations/ingest-release.md` cover them in part:
   - the TLS path of the Neon proxy (SNI routing, the Neon certificate,
     the Mozilla roots without a test CA);
   - the role `neon_superuser` and its privileges;

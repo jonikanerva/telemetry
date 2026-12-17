@@ -7,7 +7,7 @@
 ## Context
 
 Tesla's `fleet-telemetry` v0.10.1 terminates the vehicle mTLS WebSocket
-behind a Railway TCP proxy (`telemetry.calmdonut.com:57438` to port 4443).
+behind a Railway TCP proxy (assigned external port to port 4443).
 Its `logger` dispatcher wrote every record, with the VIN and the location,
 to the Railway log. The goal is a Rust process that stores every record in
 PostgreSQL on Neon (Free plan). The owner accepts a loss of up to 15
@@ -313,7 +313,7 @@ and truncates lines at 8 KiB.
 - Pre-deploy command `/usr/local/bin/ingest migrate`, timeout 1200 s.
 - A rollback restores the image and the variables. A rollback to the image
   before this decision needs the pre-deploy command and the healthcheck
-  path cleared first (`docs/ingest-release.md`).
+  path cleared first (`docs/operations/ingest-release.md`).
 - An absent `dispatch_total` series counts as 0, so the release reads the
   metrics of the real binary once.
 
@@ -347,7 +347,7 @@ TLS files (mode 0600, owner 10001), and starts `ingest run` through
 `/proc/self/environ` but not `/proc/1/environ`.
 
 **Exposure of an init that runs as UID 10001.** It applies again after a
-rollback to an image that starts as user 10001 (`docs/ingest-release.md`,
+rollback to an image that starts as user 10001 (`docs/operations/ingest-release.md`,
 "Recovery"). Precondition: code execution in `fleet-telemetry` (for example
 after the mTLS handshake, `docs/security/image-advisories.md`, fact 2) or
 in `ingest`. No path from outside the container reads the file.
@@ -481,8 +481,7 @@ protocol server would replace the gate and the child and keep the writer.
    60 CU-hours at the always-on rate.
 2. **Second database role `telemetry_migrator`** (ADR 0002), so
    `neondb_owner` stays out of Railway.
-3. **Fixed compute of 0.25 CU** for production (endpoint
-   `ep-young-dawn-bgyaj83l`) and `test`, confirmed by the owner on 27
+3. **Fixed compute of 0.25 CU** for production and `test`, confirmed by the owner on 27
    November 2026, together with a storage without a connection pool.
    Verify the effective size and the consumption after the first week of
    ingest.
@@ -503,8 +502,8 @@ protocol server would replace the gate and the child and keep the writer.
    (`.railway/railway.ts`) when it is possible and safe. The blocking facts for Infrastructure as Code
    (`.railway/railway.ts`) [R11][R12]: the reference does not document the
    Dockerfile path, watch paths, pre-deploy timeout, draining and overlap
-   time, restart policy, or TCP proxy, nor whether an apply keeps port
-   57438 or starts a deployment. The December 2026 reassessment is a
+   time, restart policy, or TCP proxy, nor whether an apply keeps the
+   existing TCP port or starts a deployment. The December 2026 reassessment is a
    separate task with a `railway config plan` dry run (owner decision).
    Adopt Infrastructure as Code only if the plan does not touch the TCP
    proxy port and starts no deployment. A plan cannot show whether an
@@ -512,7 +511,7 @@ protocol server would replace the gate and the child and keep the writer.
 
 ## To verify at first deployment
 
-`docs/ingest-release.md` gives the command and the expected result of each
+`docs/operations/ingest-release.md` gives the command and the expected result of each
 point. `image-check` covers the container part before the merge. Status
 after the releases of PR #23 and PR #30 (27 November 2026):
 

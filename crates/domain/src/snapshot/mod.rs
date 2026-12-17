@@ -51,7 +51,7 @@ pub const MAX_SAFE_INT: i64 = (1 << 53) - 1;
 macro_rules! fields {
     ($count:literal; $( $name:ident = $number:literal ),+ $(,)?) => {
         /// A field of the snapshot allowlist (ADR 0020). Each field is in
-        /// `config/telemetry_config.json`.
+        /// `config/telemetry_fields.json`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum SnapshotField {
             $(

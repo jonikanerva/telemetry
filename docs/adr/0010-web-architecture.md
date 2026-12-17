@@ -31,7 +31,7 @@
   (`docs/stack-web-profile.md`) for the web parts. The profile names Axum,
   utoipa, Hey API with Zod, React, Vite, and TanStack Router and Query.
 - The ingest service is live. A change that releases ingest needs the
-  checks of `docs/ingest-release.md`. The ingest image reads only
+  checks of `docs/operations/ingest-release.md`. The ingest image reads only
   `crates/ingest` in full (STACK.md §15).
 - utoipa 6.0.0 has only the feature `jiff_0_2`; the project uses jiff 1
   (`docs/stack-web-profile.md` §6, "Known conflict").
@@ -177,7 +177,7 @@
      when the base image or the linking of the server changes, or at the
      expiry date. (Superseded condition: the entries held only while the
      web service had no public network input. The service got the custom
-     domain `tesla.calmdonut.com`, so that condition no longer held.)
+     domain of the installation, so that condition no longer held.)
 
 ## Result of experiment E1
 

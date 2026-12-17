@@ -4,7 +4,7 @@ use super::*;
 use crate::battery::connection::{STATUS_CONNECTED, STATUS_DISCONNECTED};
 
 const PROTO: &str = include_str!("../../../ingest/proto/vehicle_data.proto");
-const CONFIG: &str = include_str!("../../../../config/telemetry_config.json");
+const CONFIG: &str = include_str!("../../../../config/telemetry_fields.json");
 
 fn at(text: &str) -> Timestamp {
     text.parse().unwrap()

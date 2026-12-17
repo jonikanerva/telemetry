@@ -180,7 +180,7 @@ test('Back after a logout in another tab and a full page load shows no data', as
   // test passed also without the listener, so the cache is probably not
   // active under Playwright. The listener has unit tests
   // (web/src/page-show.test.ts); the cache path in a real browser is a
-  // post-release check (docs/web-release.md).
+  // post-release check (docs/operations/web-release.md).
   await page.goto('/no-such-page');
   await expect(page.getByRole('heading', { level: 1, name: 'Sivua ei löydy' })).toBeVisible();
 

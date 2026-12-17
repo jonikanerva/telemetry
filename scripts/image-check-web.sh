@@ -294,7 +294,7 @@ start_container() {
     -e PORT="$container_port" \
     -e RAILWAY_GIT_COMMIT_SHA="$sha" \
     -e DATABASE_URL -e WEB_AUTH_DATABASE_URL \
-    -e WEB_PUBLIC_ORIGIN=https://tesla.calmdonut.com \
+    -e WEB_PUBLIC_ORIGIN=https://tesla.example.com \
     "$tag" >/dev/null
 }
 
@@ -435,9 +435,9 @@ expect_header Content-Type application/problem+json /api/v1/session
 jq -e '.code == "unauthenticated" and .status == 401' "$work/body" > /dev/null ||
   fail "/api/v1/session body: $(head -c 200 "$work/body")"
 
-[ "$(request /api/v1/session -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 405 ] ||
+[ "$(request /api/v1/session -H 'Origin: https://tesla.example.com' -H 'Content-Type: application/json' --data '{}')" = 405 ] ||
   fail "the retired password method did not return 405"
-[ "$(request /api/v1/pair -H 'Origin: https://tesla.calmdonut.com' -H 'Content-Type: application/json' --data '{}')" = 200 ] ||
+[ "$(request /api/v1/pair -H 'Origin: https://tesla.example.com' -H 'Content-Type: application/json' --data '{}')" = 200 ] ||
   fail "the server cannot read the empty login store"
 jq -e '. == {"pair":null}' "$work/body" >/dev/null || fail "expected recovery only before enrollment"
 case "$(request /test-only/auth/recovery -X POST)" in

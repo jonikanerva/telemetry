@@ -64,9 +64,9 @@ mod railway {
     pub const DRAINING_SECONDS: u64 = 15;
     /// The custom domain of the service: its only public address. The
     /// Railway edge ends TLS.
-    pub const CUSTOM_DOMAIN: &str = "tesla.calmdonut.com";
+    pub const CUSTOM_DOMAIN: &str = "tesla.example.com";
     /// The public origin of the CSRF rule (`WEB_PUBLIC_ORIGIN`, ADR 0012).
-    pub const PUBLIC_ORIGIN: &str = "https://tesla.calmdonut.com";
+    pub const PUBLIC_ORIGIN: &str = "https://tesla.example.com";
     /// The database variables that hold a secret, with the value cell of
     /// their row in the settings table. The table never holds the secret
     /// itself. `DATABASE_URL` is a URL of the role `telemetry_web`; the
@@ -1113,7 +1113,7 @@ fn ingest_files_and_documents_are_not_web_image_inputs() {
         "contract/openapi.json",
         "scripts/contract-check.sh",
         "scripts/image-check-web.sh",
-        "docs/web-release.md",
+        "docs/operations/web-release.md",
         "STACK.md",
         "README.md",
         ".github/workflows/ci.yml",

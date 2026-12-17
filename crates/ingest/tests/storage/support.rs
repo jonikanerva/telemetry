@@ -7,7 +7,7 @@
 //!
 //! - reads `TEST_DATABASE_URL` and stops with a clear message when it is
 //!   missing;
-//! - refuses the production endpoint, before any connection, and refuses a
+//! - requires a matching test target before connecting, then refuses a
 //!   database that has a schema `raw` (production gets that schema at the
 //!   release; the test branch must never have it);
 //! - runs the test body in a task of its own, removes the schema and the
@@ -23,7 +23,6 @@ use std::future::Future;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::str::FromStr;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -41,10 +40,8 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
 
-/// The Neon endpoints that hold production data (`STACK.md` §15): the
-/// production branch of `telemetry-19` and of the earlier project
-/// `telemetry`.
-const PRODUCTION_ENDPOINTS: [&str; 2] = ["ep-aged-bar-bgrle4tp", "ep-young-dawn-bgyaj83l"];
+#[path = "../../../../tests/support/database.rs"]
+mod database;
 
 /// Objects of earlier runs older than this are removed.
 const STALE_AFTER: Duration = Duration::from_hours(6);
@@ -52,40 +49,9 @@ const STALE_AFTER: Duration = Duration::from_hours(6);
 /// An invented VIN: a real VIN never contains `I`.
 pub const VIN: &str = "TESTVIN0000000001";
 
-/// Reads `TEST_DATABASE_URL` and applies the production guard.
+/// Only the launcher-selected test database is eligible.
 pub fn test_url() -> SecretString {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        panic!(
-            "TEST_DATABASE_URL is not set. Run the database tests with mise run test, \
-             or mise run test-neon for the tests that need Neon (README.md, Verification)."
-        );
-    };
-    assert!(
-        guard(&url).is_ok(),
-        "TEST_DATABASE_URL names the production endpoint; the tests refuse it"
-    );
-    SecretString::new(url)
-}
-
-/// Refuses a URL that names the production endpoint anywhere: in the host,
-/// in a `host` or `options` parameter, or with the `-pooler` suffix. The
-/// error text does not hold the URL.
-pub fn guard(url: &str) -> Result<(), &'static str> {
-    if names_production(url) {
-        return Err("production endpoint");
-    }
-    let options = PgConnectOptions::from_str(url).map_err(|_| "not a PostgreSQL URL")?;
-    if names_production(options.get_host()) {
-        return Err("production endpoint");
-    }
-    Ok(())
-}
-
-fn names_production(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    PRODUCTION_ENDPOINTS
-        .iter()
-        .any(|endpoint| text.contains(endpoint))
+    SecretString::new(database::checked_url())
 }
 
 /// The connection settings of the owner role for `schema`, as the storage
@@ -800,25 +766,4 @@ pub async fn sqlstate(conn: &mut PgConnection, sql: &str) -> Option<String> {
 /// difference in the TLS test.
 pub fn without_verification(options: PgConnectOptions) -> PgConnectOptions {
     options.ssl_mode(PgSslMode::Require)
-}
-
-#[test]
-fn the_guard_refuses_the_production_endpoint() {
-    for url in [
-        "postgresql://u:p@ep-young-dawn-bgyaj83l.c-9.eu-central-1.aws.neon.tech/neondb",
-        "postgresql://u:p@ep-young-dawn-bgyaj83l-pooler.c-9.eu-central-1.aws.neon.tech/neondb",
-        "postgresql://u:p@EP-YOUNG-DAWN-BGYAJ83L.c-9.eu-central-1.aws.neon.tech/neondb",
-        "postgresql://u:p@10.0.0.1/neondb?options=endpoint%3Dep-young-dawn-bgyaj83l",
-        "postgresql://u:p@other.invalid/neondb?host=ep-young-dawn-bgyaj83l.aws.neon.tech",
-        "postgresql://u:p@ep-aged-bar-bgrle4tp.c-9.eu-central-1.aws.neon.tech/neondb",
-        "postgresql://u:p@EP-AGED-BAR-BGRLE4TP-pooler.c-9.eu-central-1.aws.neon.tech/neondb",
-        "postgresql://u:p@10.0.0.1/neondb?options=endpoint%3Dep-aged-bar-bgrle4tp",
-    ] {
-        assert_eq!(guard(url), Err("production endpoint"), "{url}");
-    }
-    assert_eq!(
-        guard("postgresql://u:p@ep-other-test-12345.c-9.eu-central-1.aws.neon.tech/neondb"),
-        Ok(())
-    );
-    assert_eq!(guard("not a url"), Err("not a PostgreSQL URL"));
 }

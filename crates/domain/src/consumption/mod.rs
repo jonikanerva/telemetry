@@ -18,7 +18,7 @@
 //!   range, and its values in this range would be too short.
 //! - **Values.** Odometer (miles, Tesla documents the unit) and
 //!   `EnergyRemaining` (kWh) are sent on change, at most every 30 s
-//!   (`config/telemetry_config.json`). So the start value is the newest
+//!   (`config/telemetry_fields.json`). So the start value is the newest
 //!   sample at or before the drive start, at most [`LOOKBACK`] before it.
 //!   Without such a sample, the start value is the first sample inside the
 //!   drive, and a later sample must exist. The end value is the newest

@@ -85,7 +85,7 @@
    next month or a plan change. The read slots (2) bound the parallel
    load, not the total. Mitigation: the owner rotates the token
    (`new-agent-token`, set the variable, deploy), and the Neon usage
-   check of `docs/web-release.md` shows the CU-hours.
+   check of `docs/operations/web-release.md` shows the CU-hours.
 
 9. **Summaries.** The snapshot holds `last_drive` and `last_charge`: the
    last drive and the last charge session that start in the 720 hours

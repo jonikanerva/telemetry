@@ -419,7 +419,7 @@ fn the_settings_table_of_stack_md_holds_the_same_values() {
 /// its values, so the table stays the one documented place.
 #[test]
 fn the_runbook_refers_to_the_table_and_repeats_no_value() {
-    let runbook = read("docs/ingest-release.md");
+    let runbook = read("docs/operations/ingest-release.md");
     assert!(runbook.contains("\"Railway settings of the service `telemetry`\""));
     for value in [
         format!("{} s", railway::PRE_DEPLOY_TIMEOUT_SECONDS),
@@ -1119,7 +1119,7 @@ fn other_members_and_documents_are_not_image_inputs() {
     ];
     let outside_every_image = [
         ".sqlx/query-any.json",
-        "docs/ingest-release.md",
+        "docs/operations/ingest-release.md",
         "docs/adr/0001-ingest.md",
         "STACK.md",
         "README.md",

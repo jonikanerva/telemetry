@@ -6,7 +6,7 @@ and restart behaviour in ADR 0012. ADR 0020 still isolates the agent.
 
 ## Decision
 
-One owner has up to eight labelled credentials for `tesla.calmdonut.com`.
+One owner has up to eight labelled credentials for the configured web host.
 Use the exact HTTPS origin from `WEB_PUBLIC_ORIGIN`. One passkey in
 1Password is sufficient. Additional keys are optional. Passki verifies
 registration and assertion with mandatory user verification. Require
@@ -45,7 +45,8 @@ the phone in. No redirect, cookie, or vehicle data goes in the QR.
   and private route default remain. Any person using an unlocked browser
   with a live session can see the location history.
 - **Loss of every key.** An operator with shell access to this deployment
-  runs `reset-passkey`. A local Unix socket (0600, service UID or root)
+  runs `reset-passkey`. On Railway the CLI uses the linked project,
+  environment, and web service. A local Unix socket (0600, service UID or root)
   accepts only the digest of a random 256-bit code. No HTTP route issues
   codes. At most one code is live for 15 minutes. A restart or a new code
   cancels it. Only a verified new key consumes it and replaces all keys
@@ -102,4 +103,4 @@ release check found no successful password login between enrollment and
 disabling the password. Keep the sessions issued with passkeys. The
 session cookie and the login schema are unchanged. The service requires
 the login store and has no password route. Roll back only to a release
-with password access disabled. See [web release](../web-release.md).
+with password access disabled. See [web release](../operations/web-release.md).

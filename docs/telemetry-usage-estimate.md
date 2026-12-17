@@ -1,7 +1,7 @@
 # Telemetry usage estimate
 
 This document estimates the Tesla usage and the database growth of
-`config/telemetry_config.json` (202 fields). It states the billing rules,
+`config/telemetry_fields.json` (202 fields). It states the billing rules,
 the model, its assumptions, and what is not measured. ADR 0018 sets the
 budget that the estimate is checked against.
 

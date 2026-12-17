@@ -56,7 +56,7 @@ Experiment E3 (Neon branch `test`, 27 November 2026, 90 days at the
 planning rate): server work under 0.1 s for every range; the read time is
 mostly round trips, about 4.7 s from a client with a 240 ms round trip.
 The post-release check measures the read on Railway
-(`docs/web-release.md`, "Battery API read time").
+(`docs/operations/web-release.md`, "Battery API read time").
 
 ## Key alternative
 

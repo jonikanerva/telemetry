@@ -48,7 +48,7 @@
 # not end, and the pre-deploy timeout fails the deployment; if the command
 # got CMD as extra arguments, ingest rejects them (exit 2) and the
 # deployment stops. The migrated line of the first release showed the
-# first outcome (docs/ingest-release.md, section 2).
+# first outcome (docs/operations/ingest-release.md, section 2).
 #
 # The vuln task of mise.toml pins the git blob ID of this file. Update the
 # pin in the same change as this file.

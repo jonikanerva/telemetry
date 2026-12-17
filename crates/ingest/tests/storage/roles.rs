@@ -321,7 +321,7 @@ async fn a_run_with_only_the_web_password_keeps_the_other_logins() {
             .unwrap();
         assert_eq!(can_log_in(&mut owner, &roles).await, (false, false, true));
         // NOLOGIN refuses the login also with the right password, with an
-        // SQLSTATE of class 28 (`docs/web-release.md`, "Recovery").
+        // SQLSTATE of class 28 (`docs/operations/web-release.md`, "Recovery").
         let code = refused_login(&roles.ingest).await;
         assert!(code.starts_with("28"), "{code}");
 

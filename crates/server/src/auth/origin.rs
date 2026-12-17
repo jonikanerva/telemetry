@@ -25,7 +25,7 @@ use crate::config::ConfigError;
 pub const ORIGIN_VARIABLE: &str = "WEB_PUBLIC_ORIGIN";
 
 /// The serialised origin of the application, for example
-/// `https://tesla.calmdonut.com`.
+/// `https://tesla.example.com`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicOrigin(String);
 
@@ -127,7 +127,7 @@ mod tests {
 
     use super::*;
 
-    const PUBLIC: &str = "https://tesla.calmdonut.com";
+    const PUBLIC: &str = "https://tesla.example.com";
 
     fn origin() -> PublicOrigin {
         PublicOrigin::parse(PUBLIC).unwrap()
@@ -157,21 +157,21 @@ mod tests {
     fn rejects_other_origin_forms() {
         for text in [
             "",
-            "http://tesla.calmdonut.com",
+            "http://tesla.example.com",
             "https://",
-            "https://Tesla.calmdonut.com",
-            "https://tesla.calmdonut.com/",
-            "https://tesla.calmdonut.com/path",
-            "https://tesla.calmdonut.com?x",
-            "https://user@tesla.calmdonut.com",
-            "https://tesla.calmdonut.com:443",
-            "https://tesla.calmdonut.com:0",
-            "https://tesla.calmdonut.com:08080",
-            "https://tesla.calmdonut.com:65536",
-            "https://tesla.calmdonut.com:",
+            "https://Tesla.example.com",
+            "https://tesla.example.com/",
+            "https://tesla.example.com/path",
+            "https://tesla.example.com?x",
+            "https://user@tesla.example.com",
+            "https://tesla.example.com:443",
+            "https://tesla.example.com:0",
+            "https://tesla.example.com:08080",
+            "https://tesla.example.com:65536",
+            "https://tesla.example.com:",
             "https://-a.example",
             "https://a..example",
-            " https://tesla.calmdonut.com",
+            " https://tesla.example.com",
             "https://[::1]",
         ] {
             assert!(PublicOrigin::parse(text).is_err(), "{text:?}");
@@ -232,11 +232,11 @@ mod tests {
             &[],
             &[("origin", "https://evil.example")],
             &[("origin", "null")],
-            &[("origin", "http://tesla.calmdonut.com")],
-            &[("origin", "https://tesla.calmdonut.com:443")],
-            &[("origin", "https://tesla.calmdonut.com/")],
-            &[("origin", "https://TESLA.calmdonut.com")],
-            &[("origin", "https://tesla.calmdonut.com.evil.example")],
+            &[("origin", "http://tesla.example.com")],
+            &[("origin", "https://tesla.example.com:443")],
+            &[("origin", "https://tesla.example.com/")],
+            &[("origin", "https://TESLA.example.com")],
+            &[("origin", "https://tesla.example.com.evil.example")],
             &[("origin", PUBLIC), ("origin", PUBLIC)],
             &[("sec-fetch-site", "same-site")],
             &[
