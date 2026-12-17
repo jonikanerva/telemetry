@@ -207,13 +207,35 @@ with its reason.
 | Battery API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/battery`                              | `401` and a problem with the code `unauthenticated`. The session guard answers before the battery handler, so no database query runs. |
 | Snapshot API without a session | `curl -s -i ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot`                            | `401` and a problem with the code `unauthenticated`. No database query runs.                                 |
 | Wrong agent token      | `curl -s -i -H "Authorization: Bearer $(printf '0%.0s' $(seq 64))" ${WEB_PUBLIC_ORIGIN:?}/api/v1/snapshot` | `401` and a problem with the code `unauthenticated`. The log has one `request_refused` line with the reason `agent_token`, or `agent_off` when the owner has not set the variable. |
-| Agent token (owner)    | The owner uses the authenticated request in the agent token instructions for `/api/v1/snapshot` and `/api/v1/session`. Record status codes only. | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
+| Agent token (owner)    | The owner runs the [status-only token check](#agent-token-status-check) below. | `200` for the snapshot and `401` for the session route. The log has one `agent_request` line. Pending until the owner sets the variable and reports the result. |
 | Back-forward cache (owner) | After the login, the owner opens another site in the same tab, logs out in a second tab, and goes Back in the first tab | The login page, not the earlier data (the `pageshow` reload of ADR 0012, decision 14; no browser test covers this path). |
 | Login (owner)          | The owner opens `${WEB_PUBLIC_ORIGIN:?}/`, logs in, opens a drive from Auto, returns, selects the battery gauge, and signs out at `/ulos` | The login page, Auto after login, the selected drive, the battery history, and the login page after logout. The log has one `login_succeeded` and one `logout` line. The release verification stays pending until the owner reports the result. |
 | Dashboard bookmarks | Request `/auto`, `/ajot`, `/parkissa`, `/energia`, and `/lataus` without credentials | All return the SPA shell with the deployed revision and no vehicle data. The session check protects each view. |
 | Dashboard API | Request `GET /api/v1/activity` and same-origin `POST /api/v1/drive/previews` with `{}` without a cookie | Both return `401 unauthenticated` before parameter validation. |
 | Public checks          | `curl -sI ${WEB_PUBLIC_ORIGIN:?}/` and `curl -sI ${WEB_PUBLIC_ORIGIN:?}/assets/missing.js` | A valid TLS certificate, `200` with `content-type: text/html` for `/`, the security headers of ADR 0010 (with HSTS and the CSP), and `404` for the missing asset. |
 | Battery API read time  | Section 4                                                                                   | The read times are in the budgets of STACK.md section 4.                                                     |
+
+### Agent token status check
+
+Run this only if agent access is enabled. In a private shell with tracing
+off, confirm that `WEB_PUBLIC_ORIGIN` is your own HTTPS web origin and
+supply `AGENT_TOKEN` from your secret manager. Run the following block
+without changing the output options. It sends the header over stdin and
+discards both response bodies. The expected output is `200` followed by
+`401`. Record only the two status codes.
+
+```sh
+(
+  set -eu
+  : "${WEB_PUBLIC_ORIGIN:?select your HTTPS web origin}"
+  : "${AGENT_TOKEN:?set the agent token privately}"
+  for route in /api/v1/snapshot /api/v1/session; do
+    printf 'Authorization: Bearer %s\n' "$AGENT_TOKEN" |
+      curl -q --proto '=https' -sS -H @- -o /dev/null -w '%{http_code}\n' \
+        "$WEB_PUBLIC_ORIGIN$route"
+  done
+)
+```
 
 ## 4. Battery API read time
 
