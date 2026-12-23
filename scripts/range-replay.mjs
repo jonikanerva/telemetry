@@ -32,7 +32,9 @@ export function outcome(start, end, drives, energy, loss) {
   if (loss || first == null || last == null || end <= start) return null;
   let km = 0;
   for (const drive of drives) {
-    if (drive.end <= start || drive.start >= end) continue;
+    if (drive.start >= end) continue;
+    if (drive.end == null) return null;
+    if (drive.end <= start) continue;
     if (drive.start < start || drive.end > end || drive.km == null || drive.km < 0 || drive.loss) return null;
     km += drive.km;
   }
@@ -52,7 +54,7 @@ function pooled(drives, minimum) {
 
 // A snapshot of the ledger must be rebuilt from the visible prefix. Never
 // substitute today's journal for an earlier windowSummary.
-export function issue(target, at, observations, { delayed = false, days = 30, minimum = 3 } = {}) {
+export function issue(target, at, observations, { delayed = false, days = 30, minimum = 3, stopAt } = {}) {
   const cutoff = at - (delayed ? 15 * minute : 0);
   const visible = observations.filter((row) => row.at <= at && row.received <= cutoff);
   const state = visible.findLast((row) => row.kind === 'state');
@@ -69,6 +71,9 @@ export function issue(target, at, observations, { delayed = false, days = 30, mi
     state.levelAt > at
   )
     return null;
+  // A pre-charge state can still be fresh after a short top-up. Require
+  // the visible state to include the stop that anchored this attempt.
+  if (target === 'everyday' && (!Number.isFinite(stopAt) || state.lastEnd !== stopAt || state.at < stopAt)) return null;
   const drives = visible.filter((row) => row.kind === 'drive' && row.start < at);
   const rolling = drives.filter((row) => row.start >= at - 720 * hour);
   const baseline = pooled(rolling, 1);
@@ -159,10 +164,10 @@ export function replay(target, blocks, settings) {
     return pilot(
       target,
       blocks.map((rows) =>
-        rows.map(({ group, at, observations, actual }) => ({
+        rows.map(({ group, at, stopAt, observations, actual }) => ({
           group,
           actual,
-          rates: issue(target, at, observations, { ...settings, delayed }),
+          rates: issue(target, at, observations, { ...settings, delayed, stopAt }),
         })),
       ),
     );

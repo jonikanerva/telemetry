@@ -64,6 +64,42 @@ test('one depletion includes preparation, parking and short moves, never bridges
   );
 });
 
+test('an open movement inside a discharge invalidates the whole distance', () => {
+  const energy = new Map([
+    [t, 50],
+    [t + hour, 46],
+  ]);
+  const completed = { start: t, end: t + hour / 4, km: 7 };
+  const open = { start: t + hour / 3, end: null, km: null };
+  assert.equal(outcome(t, t + hour, [completed, open], energy, false), null);
+  assert.deepEqual(outcome(t, t + hour, [completed, { ...open, start: t + hour }], energy, false), { km: 7, kwh: 4 });
+});
+
+test('a short top-up must be visible even when the delayed ledger and a previous state are ready', () => {
+  const cutoff = t - hour / 4;
+  const previous = { ...state, lastEnd: state.at };
+  const charging = { ...state, at: t - hour / 6, received: t - hour / 6, charging: true };
+  const stopped = { ...state, at: t, received: t, lastEnd: t, levelAt: t };
+  const ledger = {
+    kind: 'ledger',
+    at: t,
+    from: '2026-03-01',
+    cutoff,
+    received: cutoff,
+    aligned: true,
+    partial: false,
+    batteryPer100: 25,
+  };
+  const history = [previous, charging, stopped, ledger, { ...ledger, cutoff: t, received: t }];
+  assert.equal(issue('everyday', t, history, { stopAt: t }).candidate, 250);
+  const rates = issue('everyday', t, history, { stopAt: t, delayed: true });
+  assert.equal(rates, null);
+  const block = score('everyday', [{ group: 1, rates, actual: { km: 10, kwh: 2 } }]);
+  assert.equal(block.eligible, 1);
+  assert.equal(block.issued, 0);
+  assert.equal(issue('everyday', t, [previous, ledger], { stopAt: previous.at, delayed: true }).candidate, 250);
+});
+
 test('freeze receipt and event times, including delayed observations and signed gains', () => {
   const past = [
     state,
@@ -83,7 +119,7 @@ test('freeze receipt and event times, including delayed observations and signed 
 
 test('Helsinki calendar window crosses DST and excludes the preceding date', () => {
   const first = Date.parse('2026-03-01T00:00:00+02:00');
-  const past = [state, drive(50, 10, first), drive(50, 20, first - 1)];
+  const past = [{ ...state, lastEnd: state.at }, drive(50, 10, first), drive(50, 20, first - 1)];
   assert.equal(issue('continuous', t, past).candidate, 200);
   assert.equal(issue('continuous', t, past).baseline, 300);
   const ledger = {
@@ -96,11 +132,11 @@ test('Helsinki calendar window crosses DST and excludes the preceding date', () 
     partial: false,
     batteryPer100: 25,
   };
-  assert.equal(issue('everyday', t, [...past, ledger]).candidate, 250);
+  assert.equal(issue('everyday', t, [...past, ledger], { stopAt: state.at }).candidate, 250);
   for (const change of [{ partial: true }, { aligned: false }, { from: '2026-03-02' }, { cutoff: t + 1 }]) {
-    assert.equal(issue('everyday', t, [...past, { ...ledger, ...change }]).candidate, null);
+    assert.equal(issue('everyday', t, [...past, { ...ledger, ...change }], { stopAt: state.at }).candidate, null);
   }
-  assert.equal(issue('everyday', t, [...past, ledger], { delayed: true }).candidate, null);
+  assert.equal(issue('everyday', t, [...past, ledger], { delayed: true, stopAt: state.at }).candidate, null);
 });
 
 test('count all starts, pair identical outcomes once, and stop on sparse or optimistic results', () => {
@@ -130,7 +166,7 @@ test('replay both targets and detect when delayed receipt changes the verdict', 
       const group = offset + i;
       const at = t + group * hour;
       const observations = [
-        { ...state, at, received: at, levelAt: at },
+        { ...state, at, received: at, levelAt: at, lastEnd: at },
         drive(60, 12, at - 4 * hour),
         drive(5, 2, at - 2 * hour),
         {
@@ -154,7 +190,7 @@ test('replay both targets and detect when delayed receipt changes the verdict', 
         ]),
         false,
       );
-      return { at, group, observations, actual };
+      return { at, stopAt: at, group, observations, actual };
     });
   }
   assert.throws(() => replay('continuous', [block(10), block(0)]), /chronological/);

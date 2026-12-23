@@ -33,6 +33,10 @@ to empty.
   Keep a group in one block. Count all starts, including abstentions.
   Use the minute immediately before each departure or the first stationary
   observation of charging cessation. Do not look back for a better start.
+  For everyday attempts, set `stopAt` to the vehicle timestamp of that
+  specific charging cessation. Keep it fixed across both runs. The visible
+  state must include that stop as `lastEnd` and its receipt time in
+  `received`. Otherwise count an abstention, even with a usable ledger.
   A later merged pause invalidates the outcome only.
 - Each state reports connection, parking, charging, last drive or charge
   end and level observation time. For each completed drive supply start,
@@ -45,6 +49,7 @@ to empty.
   Set aligned only after accounting for every move including those under
   1 km. A complete day list alone does not establish alignment.
 - Derive truth separately using discharges and outcome with exact readings.
+  An open movement before the closing boundary invalidates the interval.
   Supply null for an unscorable outcome, including unknown ends, intervening
   charging, missing edges, losses and cuts. Retain signed energy gains.
   The continuous trial scores only drives of at least 50 km.
