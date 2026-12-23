@@ -126,7 +126,7 @@ class.
   for the generator in `packages/api-client`, and the generated directory
   has its own `tsconfig.generated.json` that turns off only
   `exactOptionalPropertyTypes`.
-- Node.js 26.15.0 (LTS) and pnpm 12.29.0, pinned in `mise.toml`. Node is a
+- Node.js 26.15.1 (LTS) and pnpm 12.29.0, pinned in `mise.toml`. Node is a
   build-time runtime only.
 - pnpm workspace (`pnpm-workspace.yaml`): exact versions, committed
   `pnpm-lock.yaml`, `--frozen-lockfile` installs, `minimumReleaseAge: 1440`
@@ -203,7 +203,7 @@ Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the me
 Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.3, cargo-shear 1.14.1,
 Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `rustls`, built from source, both programs `sqlx` and `cargo-sqlx`), jq
-1.8.2, crane 0.22.1, Node.js 26.15.0, and pnpm 12.29.0. `package.json` and
+1.8.2, crane 0.22.1, Node.js 26.15.1, and pnpm 12.29.0. `package.json` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
@@ -728,8 +728,8 @@ start with "CI" and the row "Test PostgreSQL image" for its pins.
 | Ingest builder image | `rust:1.100.1-slim-trixie` | Rust 1.100.1 (`--profile minimal`) with gcc and libc6-dev. Only the `ingest` binary leaves the stage (§13). |
 | Railway web service | Hobby plan, linked project, service `telemetry-web` | Builds `webapp/Dockerfile` from `main` (ADR 0010). Public address: the configured web domain; the Railway edge ends TLS with a Let's Encrypt certificate. No TCP proxy. Created by the lead before the first web release (ADR 0004, grant 2). |
 | Web base image | `debian:trixie-slim` | The same image as the ingest base; the build runs `apt-get upgrade`. The final stage installs no package. |
-| Web builder images | `node:26.15.0-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
-| Node.js | 26.15.0 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
+| Web builder images | `node:26.15.1-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
+| Node.js | 26.15.1 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
 | pnpm | 12.29.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | Assigned TCP endpoint to container port 4443 | The signed vehicle configuration uses the DNS name and external port of this installation. |
@@ -746,7 +746,7 @@ start with "CI" and the row "Test PostgreSQL image" for its pins.
 | CI mise | 2026.12.9 | `version` input of the mise action. Local mise is installed separately. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
 | CI action: mise | `jdx/mise-action` v5.6.1, commit `ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd` | Full commit SHA. |
-| Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
+| Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
 | Apple `container` | 1.7.1 on the development machine; version 1 or later required | Runs the local test server. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
 
 ### Release rules of the ingest service
