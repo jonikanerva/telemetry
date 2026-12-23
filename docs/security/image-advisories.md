@@ -1,6 +1,6 @@
 # Image advisories: triage of the ingest image and the web image
 
-Updated on 16 December 2026 for Tesla v0.10.2 and Debian 13.8.
+Updated on 23 December 2026 for Tesla v0.10.2 and Debian 13.8.
 The image filters record individual decisions for the Go binary and
 both uses of Debian 13. See [the expiry rules](#ignore-files-and-deployment-facts)
 and [the resolver checks](#resolver-settings). The separate Debian 12
@@ -28,22 +28,19 @@ is a version detection error.
 | C | 7 | A symbol is present, but the configured paths lack the required condition. |
 | F | 1 | False positive (GO-2026-5553). |
 
-The 59 gating Debian 12 groups of the upstream image are not in the
+The 60 gating Debian 12 groups of the upstream image are not in the
 production image, because the Dockerfile copies only the binary.
 
-**What the build fixes.** The Debian 13 base image `debian:trixie-slim` has 29
-advisory groups with a Debian fix (libzstd DSA-6657-1, shadow DSA-6661-1 and DSA-6714-1,
-openssl DSA-6682-1, glibc DSA-6693-1). Debian published the fixes after the newest base image. The Dockerfile
-runs `apt-get upgrade`, so each Railway build installs them. A running
-service has a fix only after a build that installed it; the build log of
-the release shows this (STACK.md §15). The 60 Debian 13 groups with
-no Debian fix carry reassessment conditions. Eleven concern libraries
-loaded in the ingest container (glibc, libstdc++, and libgcc).
+**Debian runtime.** The 18 December base already contains fixes for
+29 groups. Both filters drop those entries. Of the 74 remaining groups,
+11 concern libraries loaded by the ingest processes. The 14 new groups
+concern unused SQLite and Debian OpenSSL libraries. See the [package
+decisions](#debian-13-base) and [web checks](#web-image).
 
-**Known exploited.** On 16 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
-(version 2026.12.15, 1,828 entries) matched none of 196 distinct CVEs.
-The counts before deduplication across sets are 71 for the upstream
-archive, 110 for the base and 66 for static C. These include the OSV
+**Known exploited.** On 23 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
+(version 2026.12.22, 1,863 entries) matched none of 207 distinct CVEs.
+The counts before deduplication across sets are 72 for the upstream
+archive, 100 for the base and 65 for static C. These include the OSV
 aliases and upstream CVE references, including lower-priority image
 findings. Absence from the catalog does not establish safety.
 
@@ -60,19 +57,19 @@ the existing expiry dates, scan scope and independent review rule.
 | Upstream image | `tesla/fleet-telemetry:v0.10.2`, linux/amd64 digest `sha256:2e0204e2b56c1c739185d0638db824bc9f8661f367c05701a15e418afd9eb93b`, created 2026-12-01 |
 | Upstream source | tag `v0.10.2` = commit [`012d543`](https://github.com/teslamotors/fleet-telemetry/tree/012d543829d47f28ed1c3bedeef25bd2c1a3cd8d). On 15 December 2026, upstream `main` is at the same commit. |
 | Binary | `/fleet-telemetry`, SHA-256 `8e9460e8cf49a6e5faf0f219dc1ff7318ae7449dcbd20d49974c42b64903c066`, Go 1.27.4, `CGO_ENABLED=1`, linux/amd64 |
-| Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d`. This is the same image as `trixie-20261123-slim`, the newest dated tag. Debian 13.8. |
+| Base image | `debian:trixie-slim`, linux/amd64 digest `sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea`, created 18 December 2026. Debian 13.8. |
 | Scanner | osv-scanner 2.7.1 (commit `02f96a4`), through `mise run vuln` |
 | Call-graph check | govulncheck v1.11.0, vulnerability database of 2026-12-11 |
-| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.15 |
+| Known exploited list | CISA KEV JSON feed, catalog version 2026.12.22 |
 
 Counts of the scan without ignore files:
 
-- `tesla/fleet-telemetry:v0.10.2` has 90 rows. The binary accounts
+- `tesla/fleet-telemetry:v0.10.2` has 91 rows. The binary accounts
   for 13 Go package/group rows across 11 groups. Two affect both the
-  standard library and x/net. The remaining 77 Debian 12 rows cover
-  59 gating groups. The scanner counts gcc-12 against four files and
+  standard library and x/net. The remaining 78 Debian 12 rows cover
+  60 gating groups. The scanner counts gcc-12 against four files and
   hides 12 additional low-priority rows.
-- `debian:trixie-slim` has 99 rows across 89 gating groups. Five
+- `debian:trixie-slim` has 84 rows across 74 gating groups. Five
   util-linux groups each occur at three versions. The scanner hides
   another 28 low-priority rows.
 
@@ -249,7 +246,7 @@ check ("Ignore files and deployment facts").
   rule apply.
 - **Needs action:** a fix is due. No ignore entry is allowed.
 
-The KEV column shows "no" when the catalog version 2026.12.15 does not
+The KEV column shows "no" when the catalog version 2026.12.22 does not
 list the CVE. The catalog lists only CVE IDs, so an advisory without a CVE
 ID cannot be in it. Severity is the GitHub advisory rating with the score
 that osv-scanner shows. "not rated" means that OSV has no severity for the
@@ -419,7 +416,7 @@ functions (`go tool objdump`). The glibc start code calls `_init`
 
 | Start path | What it runs | Input | Evidence |
 | ---------- | ------------ | ----- | -------- |
-| ELF `_init` | `OPENSSL_cpuid_setup` of OpenSSL 3.5.8: CPU feature detection. It reads the environment variable `OPENSSL_ia32cap` (`getenv`), parses it with `ossl_strtouint64`, and runs `OPENSSL_ia32_cpuid` (the `CPUID` instruction). | The process environment and the CPU. No network input. The environment comes from the Railway service variables; no file of this repository sets `OPENSSL_ia32cap`. | `_init` at `0x408000` calls `OPENSSL_cpuid_setup`; its only calls are `getenv@plt`, `ossl_strtouint64`, and `OPENSSL_ia32_cpuid`. OpenSSL 3.5.8 [`crypto/cpuid.c#L94-L171`](https://github.com/openssl/openssl/blob/openssl-3.5.8/crypto/cpuid.c#L94-L171). None of the 27 OSV records for OpenSSL 3.5.8 contains `cpuid` or `ia32cap` in its summary or details. |
+| ELF `_init` | `OPENSSL_cpuid_setup` of OpenSSL 3.5.8: CPU feature detection. It reads the environment variable `OPENSSL_ia32cap` (`getenv`), parses it with `ossl_strtouint64`, and runs `OPENSSL_ia32_cpuid` (the `CPUID` instruction). | The process environment and the CPU. No network input. The environment comes from the Railway service variables; no file of this repository sets `OPENSSL_ia32cap`. | `_init` at `0x408000` calls `OPENSSL_cpuid_setup`; its only calls are `getenv@plt`, `ossl_strtouint64`, and `OPENSSL_ia32_cpuid`. OpenSSL 3.5.8 [`crypto/cpuid.c#L94-L171`](https://github.com/openssl/openssl/blob/openssl-3.5.8/crypto/cpuid.c#L94-L171). None of the 26 OSV records for OpenSSL 3.5.8 contains `cpuid` or `ia32cap` in its summary or details. |
 | ELF `.init_array` | `frame_dummy` (C run time) and the libzmq constructor of `ctx.cpp`, which only sets `zmq::ctx_t::max_socket_id` to 0. | None. | Disassembly of both entries. |
 | Go `zmq4.init.0` | `zmq_version`, then `zmq4_ctx_new` (libzmq `zmq_ctx_new`): it allocates a `ctx_t`, reads `getpid`, and creates the local signalling descriptor of the terminate mailbox (`eventfd`). `zmq::random_open()` is a single `retq` in this build, so no random source is read. It opens no network socket and starts no I/O thread: libzmq starts the reaper and the I/O threads only with the first socket. | None (the process ID only). No network input. | `go tool objdump`: the only Go `init` with a direct call into C is `zmq4.init.0` (calls `Version` and `_C2func_zmq4_ctx_new`); [`zmq4.go#L129-L158`](https://github.com/pebbe/zmq4/blob/v1.2.10/zmq4.go#L129-L158). libzmq 4.3.5 [`zmq.cpp#L109-L126`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/zmq.cpp#L109-L126), [`ctx.cpp#L49-L79`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/ctx.cpp#L49-L79), [`ctx.cpp#L458-L497`](https://github.com/zeromq/libzmq/blob/v4.3.5/src/ctx.cpp#L458-L497) (`start` only in `create_socket`). |
 
@@ -504,7 +501,7 @@ scanner result):
 
 | Component | Release commit | OSV records | Decision |
 | --------- | -------------- | ----------- | -------- |
-| OpenSSL 3.5.8 | `f4dc4d5` (tag `openssl-3.5.8`) | 27 (27 CVE IDs) | Not affected while the `kafka` dispatcher is not configured (class D). The records were not compared one by one. |
+| OpenSSL 3.5.8 | `f4dc4d5` (tag `openssl-3.5.8`) | 26 (26 CVE IDs) | Not affected while the `kafka` dispatcher is not configured (class D). The records were not compared one by one. |
 | libcurl 8.22.0 | `0134682` (tag `curl-8_22_0`) | 38 (38 CVE IDs) | Class D, as above. Not compared one by one. |
 | zlib 1.3.2 | `da607da` (tag `v1.3.2`) | 1 (CVE-2026-85091) | Not affected: the fault is in `gzwrite`, and the gzip file functions are not linked (no `gzwrite.o`, no `gzwrite` symbol). |
 | zstd 1.5.7 | `f8745da` (tag `v1.5.7`) | 0 | No record. |
@@ -514,8 +511,8 @@ scanner result):
 | SHA-1 (libzmq copy) | none of its own | not applicable | A file of the libzmq repository, covered by the libzmq 4.3.5 query. Reachable only through the WebSocket transport, which is not configured. |
 | libsodium 1.0.22 | `77e1ce5` (tag `1.0.22-RELEASE`) | 0 | Not linked (see above). |
 
-An empty OSV answer does not prove that no vulnerability exists. The 66
-CVE IDs of these records are not in the CISA KEV catalog 2026.12.15. The
+An empty OSV answer does not prove that no vulnerability exists. The 65
+CVE IDs of these records are not in the CISA KEV catalog 2026.12.22. The
 OpenSSL and curl records are not compared one by one, because the code is
 not reachable in this deployment; the dispatcher check of the deployment
 test guards this decision. Compare them before any change enables the `kafka`
@@ -526,8 +523,8 @@ STACK.md §13 records this surface as a gap without a scanner.
 ## Debian 12 packages of the upstream image
 
 The upstream image is based on `gcr.io/distroless/cc-debian12`. The scan
-finds 59 gating Debian 12 groups across `ca-certificates` (1),
-`gcc-12` (6), `glibc` (29), `openssl` (20), and `tzdata` (3).
+finds 60 gating Debian 12 groups across `ca-certificates` (1),
+`gcc-12` (6), `glibc` (29), `openssl` (21), and `tzdata` (3).
 
 Decision: **not in the production image.** Evidence: the production
 `Dockerfile` copies only `/fleet-telemetry` from the stage `upstream`
@@ -541,7 +538,7 @@ fails when the Dockerfile copies another file between stages.
 The production image is `debian:trixie-slim` with `ca-certificates` and
 `libstdc++6`. `libstdc++6` is already in the base image.
 
-### Fixed in the build
+### Fixes now in the base image
 
 | Source package | Groups | Fixed version | Evidence |
 | -------------- | ------ | ------------- | -------- |
@@ -549,14 +546,13 @@ The production image is `debian:trixie-slim` with `ca-certificates` and
 | shadow | DEBIAN-CVE-2026-135901, DSA-6661-1 (25 November 2026) | 1:4.17.4-2+deb13u1 | The same index lists `passwd` and `login.defs` 1:4.17.4-2+deb13u1. |
 | shadow | [DEBIAN-CVE-2026-150246](https://security-tracker.debian.org/tracker/CVE-2026-150246), DSA-6714-1 | 1:4.17.5-0+deb13u1 | The 16 December `trixie-security` amd64 index lists this version for both `passwd` and `login.defs`. The two OSV records agree on the fixed version. |
 | openssl | DEBIAN-CVE-2026-35190, -84785, -84786, -88822, -88823, -95691, -95692, -107493, -107494, -107496, -120666, -121482, -124709, DSA-6682-1 (4 December 2026) | 3.5.10-1~deb13u1 | `trixie-security` Packages index of 6 December 2026 lists `libssl3t64`, `openssl`, and `openssl-provider-legacy` 3.5.10-1~deb13u1. The OSV `Debian:13` ranges of the 13 DEBIAN-CVE groups have the `fixed` event 3.5.10-1~deb13u1. The running services do not load the Debian OpenSSL (see below). |
-| glibc | DEBIAN-CVE-2026-84243, -100290, -115819, -121757, -121758, -124024, -126765, -136270, DSA-6693-1 (8 December 2026) | 2.41-12+deb13u6 | `trixie-security` Packages index of 9 December 2026 (Release file 03:17 UTC; SHA-256 of `Packages.xz` checked against it) lists `libc6` and `libc-bin` 2.41-12+deb13u6. The OSV `Debian:13` ranges of the 8 DEBIAN-CVE groups and of DSA-6693-1 have the `fixed` event 2.41-12+deb13u6. The base image has 2.41-12+deb13u5. A local build of both Dockerfiles for linux/amd64 on 9 December 2026 installed 2.41-12+deb13u6 (`/var/lib/dpkg/status` of the built images). |
+| glibc | DEBIAN-CVE-2026-84243, -100290, -115819, -121757, -121758, -124024, -126765, -136270, DSA-6693-1 (8 December 2026) | 2.41-12+deb13u6 | `trixie-security` Packages index of 9 December 2026 (Release file 03:17 UTC; SHA-256 of `Packages.xz` checked against it) lists `libc6` and `libc-bin` 2.41-12+deb13u6. The OSV `Debian:13` ranges of the 8 DEBIAN-CVE groups and of DSA-6693-1 have the `fixed` event 2.41-12+deb13u6. The 9 December base had 2.41-12+deb13u5. A local build of both Dockerfiles for linux/amd64 on 9 December 2026 installed 2.41-12+deb13u6 (`/var/lib/dpkg/status` of the built images). |
 
-No newer base image contains these fixes: `trixie-slim` has the same
-digest as `trixie-20261123-slim` (index digest `sha256:8aa5a7bf…`
-on 9 December 2026), and the advisories are from 24 and
-25 November and 4, 8, and 15 December. The base image lists `trixie-security` in
-`/etc/apt/sources.list.d/debian.sources`. The Dockerfile therefore runs
-`apt-get upgrade` after `apt-get update`.
+On 23 December the linux/amd64 base archive already lists the
+versions above or newer in `/var/lib/dpkg/status`. In particular,
+`passwd` is 1:4.17.5-0+deb13u1 and `libc6` is 2.41-12+deb13u6.
+OSV no longer reports these 29 groups. Remove their filters so that a
+regression fails the scan. Both Dockerfiles still upgrade packages.
 
 Trade-off: the build installs the security fixes of the build date, so
 two builds of the same commit can differ. The base tag stays
@@ -565,20 +561,10 @@ build, but holds back every security fix until the next pin update. The
 built image is not scanned (STACK.md §13). The post-release check reads
 the build log (STACK.md §15).
 
-The scan reads the `FROM` image, not the built image, so these 29 groups
-stay in the scan result. Their ignore entries have the reason "fixed in
-the build".
-
 ### No Debian fix: accepted as a group
 
-On 16 December 2026, 60 groups had no Debian 13 fix. The acceptance
-depends on the individual conditions below. On 16 December the
-`trixie-security` Release file (13:51 UTC) matched the SHA-256 digest
-`2197ec46290cdc4d5cb8419d0037cb8ca17027a92c0d3e52468b52fcf0a1d758`
-of `main/binary-amd64/Packages.xz`. The new shadow advisory concerns
-account administration commands. Neither service invokes them. Check
-the installed version in each service's next build log. A running
-container may predate the fix.
+On 23 December 2026, 74 groups had no Debian 13 fix. The acceptance
+depends on the individual conditions below.
 
 Loaded by the ingest processes (11 groups). The Rust binary loads glibc
 and libgcc_s. The Tesla binary also loads libstdc++. CI checks the Rust
@@ -626,7 +612,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (44 groups). Besides its shell builtins, the entrypoint runs
+packages (58 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -644,6 +630,22 @@ named above. The `chmod` and `install` steps run at build time.
 | sqlite3 | DEBIAN-CVE-2026-50812 (5.5), -50813 (6.1), -119371 (6.8), -119372 (6.8), -119373 (8.5), -119374 (8.5), -119375 (6.8), -119376 (6.8), -119377 (3.3), -119378 (6.8), -119379 (8.5), -119586 (8.5), -119591 (6.8), -145576 (4.8), -145577 (2.0), -152923 (unrated) |
 | systemd | DEBIAN-CVE-2026-15059 (5.5), -16742 (6.7) |
 | tar | DEBIAN-CVE-2026-5704 (5.5), -18477 (4.4), -18508 (4.4) |
+
+On 23 December the Debian tracker lists the following 14 additional
+groups as open in trixie. OSV reports no fix for the installed versions.
+
+| Library | Additional groups (DEBIAN-CVE-2026- prefix) | Decision |
+| --- | --- | --- |
+| [OpenSSL](https://security-tracker.debian.org/tracker/CVE-2026-120664) 3.5.10-1~deb13u1 | 120664 | The RFC 3779 chain verification issue requires accepting verification errors. Neither server uses Debian OpenSSL for TLS. |
+| [SQLite](https://security-tracker.debian.org/tracker/source-package/sqlite3) 3.46.1-7+deb13u2 | 154739, 154740, 154741, 154742, 156327, 156328, 156329, 156330, 156331, 156332, 156333, 156334, 156335 | Neither server nor the entrypoint runs SQLite. |
+
+Classify these groups as on disk only for both services. Before release,
+`ldd` on the deployed ingest binary, Tesla binary, shell, rm, chown,
+setpriv and web server showed no libssl, libcrypto or libsqlite3.
+The separate static OpenSSL copy has no certificate verification path
+with Kafka disabled (see Static C libraries). Web checks W2 and W3
+apply. Reassess on a linkage, command or dispatcher change, a Debian
+fix, a KEV listing or the existing 25 January 2027 expiry.
 
 [CVE-2026-152923](https://security-tracker.debian.org/tracker/CVE-2026-152923)
 affects SQLite FTS5. On 16 December the Debian tracker lists it as open
@@ -691,7 +693,7 @@ Reassess if the package set, entrypoint, or runtime use changes.
 ### Resolver settings
 
 [DEBIAN-CVE-2026-148716](https://security-tracker.debian.org/tracker/CVE-2026-148716)
-affects both glibc 2.41-12+deb13u5 in the base and u6 after the upgrade.
+affects glibc 2.41-12+deb13u6 in the December base.
 A malformed DNS reply can crash a process when `RES_NOAAAA` is set.
 [Upstream](https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=advisories/GLIBC-SA-2026-0037)
 rates this 3.1. Debian lists no trixie fix. Both Rust services resolve
@@ -790,9 +792,8 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
-| Fixed in the build (29) | Applies | The same `apt-get upgrade` line; the same build-log check after a release. |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (44) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (58) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (3) | Accepted, not affected | The server does not import the listed functions (W4, W5). |
 | glibc resolver (1) | Conditional acceptance | [Resolver settings](#resolver-settings) and W5. |
@@ -833,7 +834,7 @@ Limits of the glibc decisions:
 - The three earlier glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 89
+`osv-scanner-web-debian.toml` holds one entry for each of these 74
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -847,9 +848,9 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 11 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 89 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 74 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 89 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 74 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
   2027-01-25. The 11 glibc and gcc-14 decisions rest on W3, W4,
   W5 and the resolver settings.
@@ -923,13 +924,13 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 16 December 2026:
+1. `mise run vuln` (needs the network). Expected on 23 December 2026:
    exit 0; "Filtered 15 vulnerabilities" for the upstream image and
-   "Filtered 189 vulnerabilities" for each of the two Debian scans
+   "Filtered 148 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 16 December 2026: 90 and 99 in the summary lines.
+   writes. Expected on 23 December 2026: 91 and 84 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
@@ -937,9 +938,9 @@ days (ADR 0005).
    rerun the archive scans with `--all-vulns --format json`,
    collect the CVE IDs, aliases, and `upstream` CVE IDs of the osv-scanner JSON
    output and of the OSV records of the ignore entries, add the CVE IDs
-   of the OSV commit queries for the static C libraries (66 IDs), and
-   intersect with `.vulnerabilities[].cveID` of the catalog (196 distinct
-   IDs on 16 December 2026).
+   of the OSV commit queries for the static C libraries (65 IDs), and
+   intersect with `.vulnerabilities[].cveID` of the catalog (207 distinct
+   IDs on 23 December 2026).
 5. Static C libraries: `POST https://api.osv.dev/v1/query` with
    `{"commit": "<release commit>"}` for each release commit of the table
    in "Static C libraries". Versions in the binary: search the binary for
