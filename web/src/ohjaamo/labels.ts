@@ -26,4 +26,7 @@ export const dashboard = {
   home: 'Koti',
   work: 'Työpaikka',
   favourite: 'Suosikki',
+  ownRange: 'Viime ajojen kulutuksella',
+  teslaRange: 'Teslan nimellisarvio',
+  overdue: 'Auton tiedot ovat vanhentuneet.',
 } as const;

@@ -9,6 +9,7 @@ import type {
   VehicleSnapshot,
   CalendarQuery,
   CalendarEvent,
+  ConsumptionView,
 } from 'telemetry-web-api-client';
 import { api, unwrap } from 'telemetry-web-api-client';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -133,28 +134,105 @@ export function hasPreheat(item: ActivityItem) {
 export function tadFor(tad: readonly TadDrive[], event: ActivityItem) {
   return tad.find((d) => d.start === event.event.start && d.end === event.event.end)?.evidence;
 }
-export function currentLevel(snapshot: VehicleSnapshot | undefined) {
-  const n = numeric(snapshot?.signals.BatteryLevel) ?? numeric(snapshot?.signals.Soc);
-  return n !== null && n >= 0 && n <= 100 ? n : null;
+const percent = (n: number | null) => (n !== null && n >= 0 && n <= 100 ? n : null);
+/** The level that the capacity fit uses. `Soc` has another scale. */
+export function batteryLevel(snapshot: VehicleSnapshot) {
+  return percent(numeric(snapshot.signals.BatteryLevel));
+}
+/** The percentage reading and its source. `Soc` is only a fallback. */
+export function levelReading(snapshot: VehicleSnapshot | undefined) {
+  const { BatteryLevel = null, Soc = null } = snapshot?.signals ?? {};
+  const signal = numeric(BatteryLevel) !== null ? BatteryLevel : Soc;
+  const value = percent(numeric(signal));
+  return value === null || signal === null ? null : { value, at: signal.created_at };
 }
 export function rated(snapshot: VehicleSnapshot | undefined) {
   const miles = numeric(snapshot?.signals.RatedRange);
   return miles !== null && miles >= 0 ? miles * mile : null;
 }
+/**
+ * The pooled use of the measured, completed drives without a recorded loss.
+ * The server gives a consumption only from 1 km. A cut drive list or a cut
+ * loss list gives no rate, because an unseen loss can affect any drive.
+ */
+export function recentUse(view: ConsumptionView) {
+  let count = 0,
+    km = 0,
+    longest = 0,
+    used = 0;
+  for (const d of view.drives) {
+    if (d.end === null || d.consumption === null || d.data_loss || d.distance === null || d.energy_used === null)
+      continue;
+    const length = d.distance * mile;
+    count++;
+    km += length;
+    longest = Math.max(longest, length);
+    used += d.energy_used;
+  }
+  const cut = view.truncated || view.gaps.truncated;
+  const rate = !cut && km > 0 && used > 0 ? (used * 1000) / km : null;
+  return { count, excluded: view.drives.length - count, km, longest, used, cut, rate };
+}
+export type RecentUse = ReturnType<typeof recentUse>;
 export function useRange() {
   const snapshot = useQuery(snapshotQuery);
   const recent = useQuery(consumptionQuery('30d'));
-  const valid =
-    recent.data?.drives.filter(
-      (d) => d.end !== null && d.consumption !== null && !d.data_loss && d.distance !== null && d.energy_used !== null,
-    ) ?? [];
-  const km = valid.reduce((sum, d) => sum + (d.distance ?? 0) * mile, 0);
-  const used = valid.reduce((sum, d) => sum + (d.energy_used ?? 0), 0);
-  const rate = !recent.data?.truncated && km > 0 && used > 0 ? (used * 1000) / km : null;
-  return { snapshot, rate, tesla: rated(snapshot.data), level: currentLevel(snapshot.data) };
+  const use = useMemo(() => (recent.data ? recentUse(recent.data) : undefined), [recent.data]);
+  const reading = levelReading(snapshot.data);
+  return {
+    snapshot,
+    recent,
+    use,
+    rate: use?.rate ?? null,
+    tesla: rated(snapshot.data),
+    level: reading?.value ?? null,
+    levelAt: reading?.at ?? null,
+  };
 }
 export function reach(kwh: number | null | undefined, wh: number | null) {
   return kwh !== null && kwh !== undefined && kwh >= 0 && wh !== null && wh > 0 ? (1000 * kwh) / wh : null;
+}
+/**
+ * The personal estimate of Auto and Akku, or the reason that it is missing.
+ * An undefined input has no response. A null input has no usable measurement.
+ */
+export function personalRange({
+  level,
+  capacity,
+  use,
+  pending,
+  refreshFailed,
+}: {
+  readonly level: number | null | undefined;
+  readonly capacity: number | null | undefined;
+  readonly use: RecentUse | undefined;
+  readonly pending: boolean;
+  readonly refreshFailed: boolean;
+}): { readonly km: number | null; readonly kwh: number | null; readonly reason: string | null } {
+  const kwh = level == null || capacity == null ? null : (capacity * level) / 100;
+  const km = reach(kwh, use?.rate ?? null);
+  if (km !== null) return { km, kwh, reason: refreshFailed ? 'Arvion päivitys epäonnistui.' : null };
+  const missing = (reason: string) => ({ km: null, kwh, reason });
+  if (level === undefined || capacity === undefined || use === undefined)
+    return missing(pending ? t.loading : t.failure);
+  if (use.cut) return missing('Ajotiedot ovat vajaat.');
+  if (use.count === 0) return missing('Ei kelvollisia ajoja 30 päivältä.');
+  if (use.rate === null) return missing('Ajokulutus ei ole positiivinen.');
+  if (level === null) return missing('Akun varaustaso puuttuu.');
+  return missing('Akun kapasiteettia ei voi arvioida.');
+}
+/** Call with the 30-day journal that the page already reads. */
+export function usePersonalRange(journal: ReturnType<typeof useJournal>) {
+  const range = useRange();
+  const { snapshot, recent, use } = range;
+  const personal = personalRange({
+    level: snapshot.data && batteryLevel(snapshot.data),
+    capacity: journal.data?.capacity,
+    use,
+    pending: snapshot.isPending || recent.isPending || journal.pending,
+    refreshFailed: recent.isError || journal.failed,
+  });
+  return { ...range, personal };
 }
 
 export const activityQuery = (end: string, prices = false) =>

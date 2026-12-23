@@ -36,15 +36,51 @@ moves without a distance. List filters never delete observations.
 
 ## Range estimates
 
-The estimated driving range uses the energy divided by distance of
-measured, completed trips of at least one kilometre without recorded
-losses over the last 30 days. The energy per percentage point is the
-slope of `EnergyRemaining` against simultaneous `BatteryLevel` readings.
-The fit allows a buffer at zero. It needs at least ten paired readings
-between 10% and 95%, at least 20 percentage points of spread, and
-R² of at least 0.98. A missing fit or nonpositive consumption yields
-no personal estimate. Nominal capacity is separate. The car estimate
-uses the reported `RatedRange` in miles converted to kilometres.
+**Auto** and **Energia → Akku** show two estimates. Each estimate has a
+fixed place and meaning. One estimate never replaces the other.
+
+| Label | Meaning |
+| --- | --- |
+| Viime ajojen kulutuksella | The distance at the average consumption of your recent drives. |
+| Teslan nimellisarvio | The `RatedRange` of the car, converted from miles to kilometres. |
+
+The first estimate is the usable energy divided by the recent
+consumption. The two parts have these rules:
+
+- **Consumption.** Add the net battery energy of the eligible drives.
+  Divide the sum by the total distance of the same drives. A drive is
+  eligible when it started in the last 720 hours, has ended, covers at
+  least one kilometre, has a measured distance and energy, and has no
+  recorded loss. A net energy gain in a drive reduces the sum.
+- **Energy.** Fit a line to `EnergyRemaining` against simultaneous
+  `BatteryLevel` readings. The slope gives the capacity. Multiply the
+  capacity by the current `BatteryLevel`. The fit allows a buffer at
+  zero. The fit needs at least ten paired readings between 10% and 95%,
+  at least 20 percentage points of spread, and R² of at least 0.98.
+  Nominal capacity is separate.
+
+A missing estimate shows a dash and a reason. The reason can be a
+missing `BatteryLevel`, a missing capacity fit, no eligible drives,
+nonpositive consumption, a failed request, or a drive list or loss list
+that a read limit cut. A cut list also removes the kilometres and the
+cost per 100 km on **Lataus**, and the estimated lost distance on
+**Parkissa**. A battery level of zero gives zero kilometres.
+The percentage reading can use `Soc` when `BatteryLevel` is missing.
+The personal estimate never uses `Soc`.
+
+Auto shows the time of the percentage reading. Both pages show a notice
+when the vehicle data is overdue. The last estimates stay visible while
+the car sleeps, drives, or charges.
+
+In **Akku**, open **Miten toimintamatka on arvioitu?** to see the time
+window, the number of included and excluded drives, the total distance,
+the longest drive, the consumption, and the energy.
+
+The estimate has limits. The estimate does not include battery use
+while parked. The first energy sample of a drive can be up to one hour
+older than the drive, so the consumption can include a part of the
+preheating. The estimate has no evidence for a journey that is longer
+than the longest included drive.
 
 ## Inspect a drive
 

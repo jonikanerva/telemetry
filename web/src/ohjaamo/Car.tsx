@@ -8,12 +8,13 @@ import { batteryQuery } from '../battery/battery-query.js';
 import { tyres, pressurePsi, readingText } from '../vehicle/readings.js';
 import { Glyph } from './Glyph.js';
 import { Feedback } from './Shared.js';
+import { dashboard as t } from './labels.js';
+import { formatDateTimeNear } from '../format/format.js';
 import { TripRows } from './TripRow.js';
 import {
   flag,
   numeric,
-  useRange,
-  reach,
+  usePersonalRange,
   show,
   mile,
   useJournal,
@@ -71,18 +72,20 @@ function point(n: number, r: number) {
 function Dial({
   level,
   own,
+  reason,
   rated,
   limit,
+  observed,
 }: {
   readonly level: number | null;
   readonly own: number | null;
+  readonly reason: string | null;
   readonly rated: number | null;
   readonly limit: number | null;
+  readonly observed: string | null;
 }) {
   const arc = 'M' + point(0, 130).join(' ') + ' A130 130 0 1 1 ' + point(100, 130).join(' ');
   const tip = level === null ? null : point(level, 130);
-  const distance = show(own, 'km', 0),
-    estimate = show(rated, 'km', 0);
   return (
     <Link className="dial-link" to="/energia/akku">
       <span className="visually-hidden">Varaushistoria, akku </span>
@@ -128,18 +131,16 @@ function Dial({
             {show(level, '', 0)}
             {level !== null && <span>%</span>}
           </span>
-          <b>
-            {own !== null ? (
-              <>
-                <span className="visually-hidden">Oma arvio </span>
-                {distance}
-              </>
-            ) : (
-              estimate
-            )}
-          </b>
-          {rated !== null && <small>Teslan arvio {own !== null ? estimate : ''}</small>}
+          <b>{show(own, 'km', 0)}</b>
         </span>
+      </span>
+      <span className="dial-notes">
+        <span>{t.ownRange}</span>
+        {reason !== null && <small>{reason}</small>}
+        <span>
+          {t.teslaRange} <b>{show(rated, 'km', 0)}</b>
+        </span>
+        {observed !== null && <small>Akkulukema {observed}</small>}
       </span>
     </Link>
   );
@@ -215,9 +216,9 @@ function installed(signal: Signal | null) {
 }
 export function Car() {
   const client = useQueryClient();
-  const { snapshot, rate, tesla, level } = useRange();
   const today = useToday();
   const current = useJournal(today, 30);
+  const { snapshot, tesla, level, levelAt, personal } = usePersonalRange(current);
   const extra = useExtras(today, 30, 'tad');
   const battery = useQuery(batteryQuery('24h'));
   const view = snapshot.data,
@@ -225,10 +226,6 @@ export function Car() {
   const tadVersion = extra.data?.softwareVersion;
   const carVersion = installed(s?.Version ?? null);
   const odo = numeric(s?.Odometer);
-  const own = reach(
-    level !== null && current.data?.capacity != null ? (current.data.capacity * level) / 100 : null,
-    rate,
-  );
   const rows = current.data?.items.filter((x) => isDrive(x) && !isShort(x)).slice(0, 3) ?? [];
   if (!view)
     return (
@@ -255,13 +252,20 @@ export function Car() {
         </div>
       </header>
       {snapshot.isError || view.vehicle.freshness === 'overdue' ? (
-        <Feedback kind="partial">Auton tiedot ovat vanhentuneet.</Feedback>
+        <Feedback kind="partial">{t.overdue}</Feedback>
       ) : view.vehicle.last_received_at === null ? (
         <Feedback kind="empty" />
       ) : null}
       {extra.isError && <Feedback kind="partial">TAD-tietoja ei saatu.</Feedback>}
       <div className="cockpit">
-        <Dial level={level} own={own} rated={tesla} limit={numeric(s?.ChargeLimitSoc)} />
+        <Dial
+          level={level}
+          own={personal.km}
+          reason={personal.reason}
+          rated={tesla}
+          limit={numeric(s?.ChargeLimitSoc)}
+          observed={levelAt && formatDateTimeNear(Date.parse(levelAt), Date.parse(view.generated_at))}
+        />
         <Juniper />
         <div className="b-readouts">
           <div className="instruments">
