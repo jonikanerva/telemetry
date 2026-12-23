@@ -178,7 +178,7 @@ run = [
   "sh scripts/image-check-web-test.sh",
   "sh -n scripts/contract-check.sh",
   "sh -n scripts/bundle-size.sh",
-  "node --test scripts/generate-telemetry-config.test.mjs",
+  "node --test scripts/generate-telemetry-config.test.mjs scripts/range-replay.test.mjs",
   "sh -n e2e/tls-cert.sh",
   "! git ls-files | grep -E '(^|/)(\\.env|secrets/|\\.bin/|node_modules/)'",
 ]
