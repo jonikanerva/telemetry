@@ -51,7 +51,9 @@ for (const size of sizes) {
       const dial = page.getByRole('link', { name: /Varaushistoria/ });
       await expect(dial).toContainText('54%');
       await expect(dial).toContainText('214 km');
-      await expect(dial).toContainText('Teslan arvio 245 km');
+      await expect(dial).toContainText('Viime ajojen kulutuksella');
+      await expect(dial).toContainText('Teslan nimellisarvio 245 km');
+      await expect(dial).toContainText('Akkulukema tänään klo 13:55');
       await expect(page.locator('.temps')).toContainText('12–15 °C');
       await expect(page.locator('.odometer')).toContainText('12 801 km');
       await expect(page.locator('.pressure b')).toHaveCount(4);
@@ -142,6 +144,53 @@ test('a short transfer is hidden until explicitly selected and does not change t
   await expect(page.locator('.journey-row').filter({ hasText: 'alle 1 min' })).toHaveCount(1);
   await control.uncheck();
   await expect(page.locator('.journey-row')).toHaveCount(3);
+});
+test('a cut loss list removes the personal estimate from every consumer and keeps the Tesla estimate', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/consumption?**', async (r) => {
+    const response = await r.fetch();
+    const body = (await response.json()) as { gaps: { truncated: boolean } };
+    body.gaps.truncated = true;
+    await r.fulfill({ response, json: body });
+  });
+  await page.goto('/auto');
+  const dial = page.getByRole('link', { name: /Varaushistoria/ });
+  await expect(dial.locator('.dial-numbers b')).toHaveText('–');
+  await expect(dial).toContainText('Ajotiedot ovat vajaat.');
+  await expect(dial).toContainText('Teslan nimellisarvio 245 km');
+  await accessible(page);
+  await dial.click();
+  const estimates = page.locator('.distance-est');
+  await expect(estimates.first().locator('strong')).toHaveText('–');
+  await expect(estimates.first()).toContainText('Ajotiedot ovat vajaat.');
+  await expect(estimates.last()).toContainText('245 km');
+  await page.getByRole('link', { name: 'Parkissa', exact: true }).click();
+  await page.locator('.park-row').filter({ hasText: '10,9 → 7,3 kW' }).click();
+  await expect(page.locator('.stop-counter').first()).toContainText('1,5 kWh');
+  await expect(page.locator('.stop-counter').last().locator('b')).toHaveText('–');
+  await page.getByRole('link', { name: 'Lataus', exact: true }).click();
+  await expect(page.locator('.battery-endpoint.now .reading-pair > span')).toHaveText('–');
+  await expect(page.locator('.price-sub')).not.toContainText('€/100 km');
+});
+test('an overdue vehicle keeps both historical estimates and their observation time', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/snapshot', async (r) => {
+    const response = await r.fetch();
+    const body = (await response.json()) as { vehicle: { freshness: string } };
+    body.vehicle.freshness = 'overdue';
+    await r.fulfill({ response, json: body });
+  });
+  await page.goto('/auto');
+  const dial = page.getByRole('link', { name: /Varaushistoria/ });
+  await expect(page.getByText('Auton tiedot ovat vanhentuneet.')).toBeVisible();
+  await expect(dial).toContainText('214 km');
+  await expect(dial).toContainText('Akkulukema tänään klo 13:55');
+  await dial.click();
+  await expect(page.getByText('Auton tiedot ovat vanhentuneet.')).toBeVisible();
+  await expect(page.locator('.distance-est').first()).toContainText('214 km');
 });
 test('failed archive refresh does not relabel old information as empty', async ({ page, baseURL }) => {
   await dashboard(page, baseURL, 'ohjaamo');

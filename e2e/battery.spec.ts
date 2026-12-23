@@ -8,15 +8,28 @@ for (const size of sizes) {
     test('battery history shows measured range, marks charging, and switches to daily and weekly bounds', async ({
       page,
       baseURL,
-    }) => {
+    }, info) => {
       await dashboard(page, baseURL, 'ohjaamo');
       const foreign = recordForeignRequests(page, baseURL ?? '');
       await page.goto('/energia/akku');
       const slider = page.getByRole('slider', { name: 'Varaushistoria' });
       await expect(slider).toBeVisible();
-      await expect(page.locator('.history-sums')).toContainText('Teslan arvio');
+      await expect(page.locator('.history-sums')).toContainText('Teslan nimellisarvio');
+      await expect(page.locator('.history-sums')).toContainText('Viime ajojen kulutuksella');
       await expect(page.locator('.history-sums')).toContainText('214 km');
       await expect(page.locator('.battery-more')).toContainText('10 %');
+      const basis = page.locator('.range-basis');
+      await basis.locator('summary').click();
+      const row = (label: string) => basis.locator('dl > div').filter({ hasText: label }).locator('dd');
+      await expect(row('Mukana olevat ajot')).toHaveText('3 (pois jätetty 0)');
+      await expect(row('Pisin ajo')).toHaveText('30 km');
+      await expect(row('Ajokulutus')).toHaveText('190 Wh/km');
+      await expect(row('Akkulukema')).toHaveText('27.11.2026 klo 13:55');
+      // The sticky navigation of the phone layout can cover a scrolled target.
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+      });
+      await page.screenshot({ path: info.outputPath('akku.png'), fullPage: true });
       await expect(slider.locator('path[stroke="var(--amber)"]')).toHaveCount(1);
       await slider.press('Home');
       await expect(slider).toHaveAttribute('aria-valuenow', '0');

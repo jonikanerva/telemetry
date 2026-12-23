@@ -264,10 +264,6 @@
   font-weight: 520;
   letter-spacing: -0.025em;
 }
-.dial-numbers small {
-  font-size: 15px;
-  color: var(--muted);
-}
 .showroom {
   position: relative;
   display: flex;
@@ -440,11 +436,6 @@
 .dial-numbers {
   inset: 13% 0 0;
 }
-.dial-numbers small {
-  position: absolute;
-  top: 100%;
-  font-size: clamp(14px, 1.08vw, 16px);
-}
 .dial {
   margin-bottom: 20px;
 }
@@ -554,9 +545,6 @@
   .b .dial-numbers > .big-soc {
     font-size: 54px;
   }
-  .b .dial-numbers small {
-    font-size: 14px;
-  }
   .b .b-pressure .pressure {
     font-size: 17px;
   }
@@ -618,9 +606,6 @@
   }
   .b .b-pressure .pressure {
     column-gap: 3px;
-  }
-  .b .dial-numbers small {
-    font-size: 13px;
   }
   .b .dial-numbers b {
     font-size: 18px;
@@ -684,9 +669,6 @@
   }
   .b .dial-numbers b {
     font-size: 17px;
-  }
-  .b .dial-numbers small {
-    font-size: 12px;
   }
   .b .cockpit {
     grid-template-columns: 26% 1fr 24%;
@@ -758,10 +740,6 @@
   }
   .b .dial-numbers b {
     font-size: clamp(16px, 4.4vw, 20px);
-  }
-  .b .dial-numbers small {
-    font-size: 12.5px;
-    top: 103%;
   }
   .b .showroom {
     align-self: stretch;
@@ -904,9 +882,6 @@
     grid-template-columns: minmax(28px, 1fr) repeat(3, auto) 12px;
     padding-inline: 8px;
   }
-  .b .dial-numbers small {
-    font-size: 12px;
-  }
   .b .b-pressure > span {
     font-size: 12px;
   }
@@ -1046,9 +1021,6 @@
 }
 .dial-link:hover .dial > svg {
   filter: drop-shadow(0 0 12px #65d8ff41);
-}
-.b .dial-numbers small {
-  top: 99%;
 }
 .b .b-top,
 .b .b-versions {
@@ -1388,4 +1360,34 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.b .cockpit .dial-link .dial {
+  margin: 0 auto 4px;
+}
+.dial-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: -8px;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.dial-notes b {
+  color: var(--ink);
+  font-weight: 540;
+  white-space: nowrap;
+}
+.dial-notes small {
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .dial-notes,
+  .dial-notes small {
+    font-size: 12.5px;
+  }
 }

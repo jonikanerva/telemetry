@@ -2,12 +2,13 @@ import './battery.css';
 import { useQuery } from '@tanstack/react-query';
 import type { Series, ActivityItem } from 'telemetry-web-api-client';
 import { batteryQuery } from '../battery/battery-query.js';
-import { formatDate, formatDayMonth, formatClock } from '../format/format.js';
+import { formatDate, formatDateTime, formatDayMonth, formatClock } from '../format/format.js';
 import { EnergyPage, Feedback, keys, Range } from './Shared.js';
 import { Glyph } from './Glyph.js';
 import { Plot, type Dot } from './Plot.js';
 import { usePeriod, grouping } from './reports.js';
-import { chargeQuery, show, useRange, useToday, useJournal, reach, day, dates } from './data.js';
+import { chargeQuery, show, usePersonalRange, useToday, useJournal, day, dates } from './data.js';
+import { dashboard as t } from './labels.js';
 import { chartSummary } from '../chart/summary.js';
 import { moduleRange } from './temperature.js';
 
@@ -69,20 +70,71 @@ function Capacity({ series, value }: { readonly series: Series; readonly value: 
     </details>
   );
 }
+function RangeBasis({
+  range,
+  capacity,
+}: {
+  readonly range: ReturnType<typeof usePersonalRange>;
+  readonly capacity: number | null | undefined;
+}) {
+  const { snapshot, recent, use, levelAt, personal } = range;
+  const signals = snapshot.data?.signals;
+  const stamp = (at: string | null | undefined) => (at ? formatDateTime(Date.parse(at)) : '–');
+  const window = recent.data?.range;
+  const rows = [
+    ['Aikaväli', window ? dates(day(window.from), day(window.to)) : '–'],
+    ['Mukana olevat ajot', use ? String(use.count) + ' (pois jätetty ' + String(use.excluded) + ')' : '–'],
+    ['Matka yhteensä', show(use?.km, 'km')],
+    ['Pisin ajo', use?.count ? show(use.longest, 'km') : '–'],
+    ['Ajokulutus', show(use?.rate, 'Wh/km', 0)],
+    ['Arvioitu käyttökapasiteetti', show(capacity, 'kWh')],
+    ['Energiaa nykyisellä varauksella', show(personal.kwh, 'kWh')],
+    ['Akkulukema', stamp(levelAt)],
+    ['Teslan arvion lukema', stamp(signals?.RatedRange?.created_at)],
+  ] as const;
+  return (
+    <details className="range-basis">
+      <summary>
+        Miten toimintamatka on arvioitu?
+        <Glyph name="down" size={19} className="expand-arrow" />
+      </summary>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        <b>{t.ownRange}</b> kertoo, kuinka pitkälle nykyinen varaus riittää, jos kulutus pysyy viimeisten 30 päivän
+        ajojen tasolla. Kulutus on ajojen akkuenergian nettomuutos jaettuna niiden yhteismatkalla. Käyttökapasiteetti
+        sovitetaan samanaikaisista varaustason ja jäljellä olevan energian mittauksista.
+      </p>
+      <p>
+        Mukana ovat päättyneet, vähintään kilometrin ajot, joiden matka ja energia on mitattu ilman tallennettua katkoa.
+        Pysäköinnin kulutus ei kuulu arvioon, mutta osa lähtöä edeltävästä esilämmityksestä voi näkyä kulutuksessa.
+        Pisintä mukana olevaa ajoa pidemmistä matkoista ei ole näyttöä.
+      </p>
+      <p>
+        <b>{t.teslaRange}</b> on auton ilmoittama nimellinen toimintamatka kilometreinä.
+      </p>
+    </details>
+  );
+}
 export function Battery() {
   const today = useToday();
   const { period, choose } = usePeriod(7, true);
   const history = useQuery(batteryQuery(keys[period || 7]));
   const current = useJournal(today, 30);
-  const { level, rate, tesla } = useRange();
+  const range = usePersonalRange(current);
+  const { snapshot, level, tesla, personal } = range;
   const report = history.data?.report;
   const charging = useQuery(chargeQuery({ end: today, days: '30' }));
   const latest = charging.data?.sessions
     .filter((c) => c.event.state === 'ended')
     .sort((a, b) => Date.parse(b.event.start) - Date.parse(a.event.start))[0];
   const loss = latest?.efficiency_percent;
-  const usable = current.data?.capacity;
-  const distance = reach(level !== null && usable != null ? (usable * level) / 100 : null, rate);
   const dots =
     report?.state === 'available' ? batteryDots(report.charts.soc, period, current.data?.items ?? [], today) : [];
   const from =
@@ -100,6 +152,9 @@ export function Battery() {
   });
   return (
     <EnergyPage className="battery-page">
+      {snapshot.data && (snapshot.isError || snapshot.data.vehicle.freshness === 'overdue') && (
+        <Feedback kind="partial">{t.overdue}</Feedback>
+      )}
       <article className="battery-card">
         <div className="history-top">
           <h2>Varaustaso</h2>
@@ -122,12 +177,13 @@ export function Battery() {
                 <span>%</span>
               </div>
               <div className="distance-est">
-                <strong>{show(distance, 'km', 0)}</strong>
-                <span>Oma arvio</span>
+                <strong>{show(personal.km, 'km', 0)}</strong>
+                <span>{t.ownRange}</span>
+                {personal.reason !== null && <small>{personal.reason}</small>}
               </div>
               <div className="distance-est">
                 <strong>{show(tesla, 'km', 0)}</strong>
-                <span>Teslan arvio</span>
+                <span>{t.teslaRange}</span>
               </div>
               <span className="span-label">
                 {period === 1 ? formatDate(to) : dates(day(report.range.from), day(report.range.to))}
@@ -192,6 +248,7 @@ export function Battery() {
           <strong>{loss == null || loss > 100 ? '–' : show(100 - loss, '%')}</strong>
         </div>
       </section>
+      <RangeBasis range={range} capacity={current.data?.capacity} />
       {charging.isError && <Feedback kind="partial">Edellisen latauksen tietoja ei saatu.</Feedback>}
     </EnergyPage>
   );
