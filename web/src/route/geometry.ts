@@ -104,3 +104,18 @@ export function closest(points: readonly XY[], target: XY) {
 export function lines(fixes: readonly Fix[], points: readonly XY[]) {
   return points.map((p, i) => (fixes[i]?.join ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1));
 }
+
+// The part of the line between two instants, without its gaps.
+export function stretch(fixes: readonly Fix[], points: readonly XY[], { from, to }: { from: string; to: string }) {
+  const start = Date.parse(from),
+    end = Date.parse(to);
+  return fixes
+    .flatMap((fix, i) => {
+      const prior = fixes[i - 1],
+        a = points[i - 1],
+        b = points[i];
+      if (!fix.join || !prior || !a || !b || fix.ms <= start || prior.ms >= end) return [];
+      return ['M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + 'L' + b.x.toFixed(1) + ' ' + b.y.toFixed(1)];
+    })
+    .join(' ');
+}

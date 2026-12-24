@@ -3063,8 +3063,9 @@ async fn tad_pairs_exact_instants_and_keeps_whole_drives_across_midnight() {
                     from: at(start),
                     to: at(end),
                     assisted_km: 6.0 * MILE_IN_KM,
-                    total_km: Some(8.0 * MILE_IN_KM),
-                    share_percent: Some(75.0),
+                    total_km: 8.0 * MILE_IN_KM,
+                    share_percent: 75.0,
+                    manual: Vec::new(),
                 }
             );
         }

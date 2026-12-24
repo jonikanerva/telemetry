@@ -7714,7 +7714,7 @@
               "assisted_km",
               "total_km",
               "share_percent",
-              "minimum_share_percent",
+              "manual",
               "kind"
             ],
             "properties": {
@@ -7725,7 +7725,7 @@
               },
               "from": {
                 "$ref": "#/components/schemas/Instant",
-                "description": "Observed counter interval. A verified parked pair may bracket either boundary."
+                "description": "The measured part of the drive."
               },
               "kind": {
                 "type": "string",
@@ -7733,26 +7733,19 @@
                   "observed"
                 ]
               },
-              "minimum_share_percent": {
-                "type": [
-                  "number",
-                  "null"
-                ],
-                "format": "double",
-                "description": "Observed assisted distance as a minimum share of the whole\nodometer distance. Only present without an exact counter ratio.",
-                "maximum": 100,
-                "minimum": 0
+              "manual": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TadManual"
+                },
+                "description": "Manual driving that pedal use locates, oldest first. The rest of\nthe manual distance has no known place."
               },
               "partial": {
                 "type": "boolean"
               },
               "share_percent": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": "number",
                 "format": "double",
-                "description": "Null without a positive matching total.",
                 "maximum": 100,
                 "minimum": 0
               },
@@ -7760,12 +7753,10 @@
                 "$ref": "#/components/schemas/Instant"
               },
               "total_km": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": "number",
                 "format": "double",
-                "description": "Only when the total distance counter covers exactly [from, to]."
+                "description": "Counter distance in [from, to].",
+                "minimum": 0
               }
             }
           },
@@ -7820,25 +7811,53 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "missing_distance"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "kind"
-            ],
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
                   "truncated"
                 ]
               }
             }
           }
+        ]
+      },
+      "TadManual": {
+        "type": "object",
+        "required": [
+          "stage",
+          "from",
+          "to",
+          "km",
+          "brake",
+          "accelerator"
+        ],
+        "properties": {
+          "accelerator": {
+            "type": "boolean"
+          },
+          "brake": {
+            "type": "boolean"
+          },
+          "from": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "km": {
+            "type": "number",
+            "format": "double",
+            "description": "Manual distance that the counters confirm.",
+            "minimum": 0
+          },
+          "stage": {
+            "$ref": "#/components/schemas/TadStage"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        }
+      },
+      "TadStage": {
+        "type": "string",
+        "enum": [
+          "departure",
+          "takeover",
+          "arrival"
         ]
       },
       "TadView": {

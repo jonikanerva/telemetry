@@ -132,28 +132,34 @@ The summary skips it and never assumes a reset date.
 
 The **TAD** tab shows the most recent drives. The archive, Auto, and the drive
 detail use the same per-drive evidence. The API covers 1, 7, or 30
-Helsinki days per read. The percentage uses the widest interval with
-paired readings and a positive total change. A separate assisted sample
-outside that interval cannot hide a valid pair. A partial label means
-the measured interval covers only part of the trip.
+Helsinki days per read.
 
-A paired reading from the adjoining parking period can extend the
-interval. Two verified parking pairs can bracket a short trip even
-without an assisted reading between the shifts. Require Park
-throughout, no recorded loss, a shift odometer reading, and a separate
-odometer observation within 30 seconds of the pair. All intervening
-odometer readings must agree within one step (0.1 mile). Look up to 24
-hours on each side. Never cross another departure. Without a matching
-total, a positive observed assisted change and both shift odometer
-readings give a lower bound against the recorded drive distance.
-The UI rounds that bound down and marks it with ≥. A shorter paired
-interval cannot replace a higher proven minimum with a lower share.
+The vehicle refreshes the assisted counter only after a full mile and at a
+new connection. Between these it sends the old value again, also beside a
+current total. The share uses refreshed readings only: a changed assisted
+value, or a repeated total, which marks the full report of a connection.
+The total between its own readings comes from interpolation, or from the
+odometer when the readings are far apart. Between two refreshed readings,
+the total change minus the assisted change is the manual distance.
 
-The journal odometer estimate bounds positive changes. A decrease,
-invalid counter, double zero, inconsistent distance, recorded loss, or
-incomplete measurement or loss read prevents a claim for that drive.
-The server reads at most 20,000 observations per field plus one to detect
-a cut. Samples cannot identify the exact times when assistance was active.
+Pedal use locates that distance. Assistance keeps the accelerator signal
+at zero, and a brake press ends assistance. The manual distance goes first
+to pedal use at the start and end of the drives, then to pedal use on the
+way. An accelerator press that only overrides the speed adds no manual
+distance, so it does not count. A share is an estimate with an error of
+about 50 m.
+
+The drive detail lists the manual stretches and marks them on the map and
+the speed chart. **TAD keskeytyi** is a takeover on the way. **Lähtö itse**
+and **Loppu itse** are manual driving at the ends, usually parking. The
+data does not tell the reason for a takeover. A takeover shorter than about
+50 m does not show. One without pedal use lowers the share but has no
+place.
+
+The newest drive covers only its measured part until the car connects
+again. A recorded loss, a counter reset, or an incomplete read prevents a
+claim for the affected part or drive. The server reads at most 20,000
+observations per field plus one to detect a cut.
 
 Auto shows whole PSI converted from the four bar readings. The
 session-only TAD route also supplies `SelfDrivingSoftwareVersion` when

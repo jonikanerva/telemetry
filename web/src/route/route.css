@@ -40,6 +40,15 @@
   stroke: #73ebcd;
   stroke-width: 3.5;
 }
+.route-manual {
+  stroke: var(--amber);
+  stroke-width: 4.5;
+}
+.route-takeover {
+  fill: var(--amber);
+  stroke: #071424;
+  stroke-width: 2.5;
+}
 .route-first {
   fill: #86f3d9;
 }

@@ -1393,6 +1393,30 @@
       "received_at": "2026-11-24T15:13:00Z",
       "value_type": 5,
       "float_value": 55
+    },
+    {
+      "vehicle_id": 1,
+      "field": 258,
+      "created_at": "2026-11-24T15:00:00Z",
+      "received_at": "2026-11-24T15:00:00Z",
+      "value_type": 5,
+      "float_value": 58
+    },
+    {
+      "vehicle_id": 1,
+      "field": 258,
+      "created_at": "2026-11-24T15:30:00Z",
+      "received_at": "2026-11-24T15:30:00Z",
+      "value_type": 5,
+      "float_value": 76
+    },
+    {
+      "vehicle_id": 1,
+      "field": 259,
+      "created_at": "2026-11-24T15:30:00Z",
+      "received_at": "2026-11-24T15:30:00Z",
+      "value_type": 5,
+      "float_value": 65
     }
   ],
   "connectivity": [

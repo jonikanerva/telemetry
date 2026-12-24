@@ -7,15 +7,17 @@ import { fi } from '../i18n/fi.js';
 import { formatClock } from '../format/format.js';
 import { Glyph } from '../ohjaamo/Glyph.js';
 import { toViewState } from '../view-state.js';
-import { badge, closest, endpoints, fit, lines, marker, track } from './geometry.js';
+import { badge, closest, endpoints, fit, lines, marker, stretch, track } from './geometry.js';
 import type { Endpoint, XY } from './geometry.js';
 import type { MapControls } from './basemap.js';
+import type { Manual } from '../tad/view-state.js';
 
 type Cursor = { readonly time: number; readonly select: (time: number) => void };
 type Names = { readonly origin: string | null; readonly destination: string | null };
-type Props = Cursor & Names & { readonly view: DriveView };
+type Stretches = { readonly manual: readonly Manual[] };
+type Props = Cursor & Names & Stretches & { readonly view: DriveView };
 
-export function Route({ view, time, select, origin, destination }: Props) {
+export function Route({ view, manual, time, select, origin, destination }: Props) {
   const { start, end } = view;
   const query = useQuery({
     queryKey: ['drive-route', start, end],
@@ -44,13 +46,21 @@ export function Route({ view, time, select, origin, destination }: Props) {
       destination={destination}
       key={start + end}
       route={result.data}
+      manual={manual}
       time={time}
       select={select}
     />
   );
 }
 
-function Drawing({ route, time, select, origin, destination }: Cursor & Names & { readonly route: DriveRoute }) {
+function Drawing({
+  route,
+  manual,
+  time,
+  select,
+  origin,
+  destination,
+}: Cursor & Names & Stretches & { readonly route: DriveRoute }) {
   const fixes = useMemo(() => track(route), [route]);
   const first = fixes[0],
     last = fixes.at(-1);
@@ -131,6 +141,7 @@ function Drawing({ route, time, select, origin, destination }: Cursor & Names & 
   const full = useMemo(() => paths.join(' '), [paths]);
   const latest = fixes.findLastIndex((p) => p.ms <= time);
   const past = useMemo(() => paths.slice(0, latest + 1).join(' '), [paths, latest]);
+  const own = useMemo(() => manual.map((m) => stretch(fixes, points, m)).join(' '), [manual, fixes, points]);
   const sample = marker(route, time);
   const pin = sample === null ? undefined : points[fixes.findIndex((p) => p.at === sample.at)];
   const labelWidth = origin || destination ? 78 : badge.width;
@@ -174,6 +185,20 @@ function Drawing({ route, time, select, origin, destination }: Cursor & Names & 
           <path className="route-outline" d={full} />
           <path className="route-full" d={full} />
           <path className="route-past" d={past} />
+          {own && <path className="route-manual" d={own} />}
+          {manual
+            .filter((m) => m.stage === 'takeover')
+            .map((m) => {
+              // A slow car sends few positions. The last one is still its place.
+              const point = points[fixes.findLastIndex((p) => p.ms <= Date.parse(m.from))];
+              return (
+                point && (
+                  <circle key={m.from} className="route-takeover" cx={point.x} cy={point.y} r="7">
+                    <title>{fi.tad.stages.takeover + ' ' + formatClock(Date.parse(m.from))}</title>
+                  </circle>
+                )
+              );
+            })}
           {start ? markerLabel(start, origin ?? fi.routeStart, true) : null}
           {end ? markerLabel(end, destination ?? fi.routeEnd, false) : null}
           {pin ? (

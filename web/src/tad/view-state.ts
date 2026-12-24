@@ -1,24 +1,15 @@
 import type { TadDrive } from 'telemetry-web-api-client';
 import { fi } from '../i18n/fi.js';
 import { formatNumber } from '../format/format.js';
-import { measured } from '../overview/view-state.js';
 
-// A lower bound must not round up or resemble an exact counter ratio.
+export type Manual = Extract<TadDrive['evidence'], { kind: 'observed' }>['manual'][number];
+
 export function tadShare(evidence: TadDrive['evidence'] | undefined) {
-  if (evidence?.kind !== 'observed') return null;
-  if (evidence.share_percent !== null) return formatNumber(evidence.share_percent, 0) + ' %';
-  const minimum = evidence.minimum_share_percent;
-  if (minimum === null) return null;
-  return minimum < 1 ? '> 0 %' : '≥ ' + formatNumber(Math.floor(minimum), 0) + ' %';
+  return evidence?.kind === 'observed' ? formatNumber(evidence.share_percent, 0) + ' %' : null;
 }
 
-export function driveReading({ evidence }: TadDrive) {
-  if (evidence.kind !== 'observed') {
-    return { label: fi.tad.unknown, detail: fi.tad.reasons[evidence.kind], share: null };
-  }
-  return {
-    label: measured(evidence.assisted_km, 'km'),
-    detail: evidence.partial ? fi.tad.partial : fi.tad.complete,
-    share: evidence.share_percent === null ? null : measured(evidence.share_percent, '%'),
-  };
+export function manualReading({ stage, km, brake, accelerator }: Manual) {
+  const distance = km < 1 ? formatNumber(Math.round(km * 100) * 10, 0) + ' m' : formatNumber(km, 1) + ' km';
+  const pedals = [brake && fi.tad.brake, accelerator && fi.tad.accelerator].filter(Boolean).join(' ja ');
+  return { label: fi.tad.stages[stage], distance, pedals };
 }
