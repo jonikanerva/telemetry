@@ -106,8 +106,7 @@ function Batch({
       v = e.values;
     const evidence = tadFor(tad, item);
     const known = evidence?.kind === 'observed' ? evidence : null;
-    const share = known?.share_percent;
-    const observed = tadShare(evidence) ?? (known && !assist ? show(known.assisted_km, 'km') : '–');
+    const observed = tadShare(evidence) ?? '–';
     const title = tripName(item);
     const label = home
       ? clockDate(day(e.start), today) + ' ' + periodTime(e.start, e.end)
@@ -168,18 +167,16 @@ function Batch({
         <span className={home ? 'r-tad' : 'trip-share'}>
           <span
             className={home ? 'tad' : undefined}
-            title={
-              evidence && evidence.kind !== 'observed'
-                ? fi.tad.reasons[evidence.kind]
-                : known?.minimum_share_percent != null
-                  ? fi.tad.minimum
-                  : undefined
-            }
+            title={evidence && evidence.kind !== 'observed' ? fi.tad.reasons[evidence.kind] : undefined}
           >
             {home && <Glyph name="wheel" size={17} />}
             TAD {observed}
           </span>
-          {known?.partial ? <small>osasta ajoa</small> : share != null ? <i style={pctStyle(share)} /> : null}
+          {known?.partial ? (
+            <small title={fi.tad.partial}>osasta ajoa</small>
+          ) : (
+            known && <i style={pctStyle(known.share_percent)} />
+          )}
         </span>
         <Glyph name="next" size={20} className={home ? 'row-next' : 'row-tip'} />
       </button>

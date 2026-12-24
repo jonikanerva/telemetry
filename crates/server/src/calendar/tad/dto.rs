@@ -7,7 +7,7 @@ use crate::{
     wire::Instant,
 };
 use serde::Serialize;
-use telemetry_web_domain::tad::{Drive, Evidence};
+use telemetry_web_domain::tad::{Drive, Evidence, Manual, Stage};
 use utoipa::ToSchema;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -54,51 +54,84 @@ pub struct TadDrive {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TadEvidence {
     Observed {
-        /// Observed counter interval. A verified parked pair may bracket either boundary.
+        /// The measured part of the drive.
         from: Instant,
         to: Instant,
         partial: bool,
         #[schema(minimum = 0)]
         assisted_km: f64,
-        /// Only when the total distance counter covers exactly [from, to].
-        #[schema(required = true)]
-        total_km: Option<f64>,
-        /// Null without a positive matching total.
-        #[schema(required = true, minimum = 0, maximum = 100)]
-        share_percent: Option<f64>,
-        /// Observed assisted distance as a minimum share of the whole
-        /// odometer distance. Only present without an exact counter ratio.
-        #[schema(required = true, minimum = 0, maximum = 100)]
-        minimum_share_percent: Option<f64>,
+        /// Counter distance in [from, to].
+        #[schema(minimum = 0)]
+        total_km: f64,
+        #[schema(minimum = 0, maximum = 100)]
+        share_percent: f64,
+        /// Manual driving that pedal use locates, oldest first. The rest of
+        /// the manual distance has no known place.
+        manual: Vec<TadManual>,
     },
     Missing,
     Loss,
     Inconsistent,
-    MissingDistance,
     Truncated,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TadManual {
+    pub stage: TadStage,
+    pub from: Instant,
+    pub to: Instant,
+    /// Manual distance that the counters confirm.
+    #[schema(minimum = 0)]
+    pub km: f64,
+    pub brake: bool,
+    pub accelerator: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TadStage {
+    Departure,
+    /// The driver took over on the way.
+    Takeover,
+    Arrival,
+}
+
+fn manual(m: &Manual) -> Result<TadManual, MapError> {
+    Ok(TadManual {
+        stage: match m.stage {
+            Stage::Departure => TadStage::Departure,
+            Stage::Takeover => TadStage::Takeover,
+            Stage::Arrival => TadStage::Arrival,
+        },
+        from: instant(m.from)?,
+        to: instant(m.to)?,
+        km: m.km,
+        brake: m.brake,
+        accelerator: m.accelerator,
+    })
+}
+
 fn drive(d: &Drive) -> Result<TadDrive, MapError> {
-    let evidence = match d.evidence {
+    let evidence = match &d.evidence {
         Evidence::Observed {
             from,
             to,
             assisted_km,
             total_km,
             share_percent,
+            manual: stretches,
         } => TadEvidence::Observed {
-            from: instant(from)?,
-            to: instant(to)?,
-            partial: from > d.span.start || to < d.span.end,
-            assisted_km,
-            total_km,
-            share_percent,
-            minimum_share_percent: d.minimum_share_percent,
+            from: instant(*from)?,
+            to: instant(*to)?,
+            partial: *from > d.span.start || *to < d.span.end,
+            assisted_km: *assisted_km,
+            total_km: *total_km,
+            share_percent: *share_percent,
+            manual: stretches.iter().map(manual).collect::<Result<_, _>>()?,
         },
         Evidence::Missing => TadEvidence::Missing,
         Evidence::Loss => TadEvidence::Loss,
         Evidence::Inconsistent => TadEvidence::Inconsistent,
-        Evidence::MissingDistance => TadEvidence::MissingDistance,
         Evidence::Truncated => TadEvidence::Truncated,
     };
     Ok(TadDrive {

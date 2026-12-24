@@ -585,6 +585,38 @@ body:has(.enlarged) {
   color: var(--trim);
   white-space: nowrap;
 }
+.drive-manual {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.drive-manual button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  color: var(--trim);
+  font-size: 15px;
+  text-align: left;
+}
+.drive-manual .takeover span,
+.drive-manual .takeover b {
+  color: var(--amber);
+}
+.drive-manual span {
+  flex: 1;
+  font-size: 15px;
+}
+.drive-manual b {
+  font-size: 15px;
+}
+.drive-manual small {
+  min-width: 82px;
+  font-size: 13px;
+  text-align: right;
+}
 .plots {
   margin-top: 20px;
   position: relative;

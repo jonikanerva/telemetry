@@ -10,9 +10,9 @@ import {
   type TadDrive,
 } from 'telemetry-web-api-client';
 import { Route } from '../route/Route.js';
-import { tadShare } from '../tad/view-state.js';
+import { manualReading, tadShare, type Manual } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
-import { formatDuration, formatSigned } from '../format/format.js';
+import { formatClock, formatDuration, formatSigned } from '../format/format.js';
 import { channels, crosses, type Field } from '../inspection/trace.js';
 import { Glyph } from './Glyph.js';
 import { DetailHeader, LostSelection, useDetail } from './detail.js';
@@ -84,11 +84,13 @@ export function slices(view: DriveView) {
 }
 function Graph({
   view,
+  manual,
   mode,
   ms,
   select,
 }: {
   readonly view: DriveView;
+  readonly manual: readonly Manual[];
   readonly mode: Mode;
   readonly ms: number;
   readonly select: (t: number) => void;
@@ -163,18 +165,55 @@ function Graph({
         cursor={ms}
         select={select}
         bars={mode === 'Energia'}
+        bands={mode === 'Nopeus' ? manual.map((m) => ({ from: Date.parse(m.from), to: Date.parse(m.to) })) : []}
+        guides={
+          mode === 'Nopeus'
+            ? manual
+                .filter((m) => m.stage === 'takeover')
+                .map((m) => ({ at: Date.parse(m.from), label: fi.tad.stages.takeover, icon: 'wheel' }))
+            : []
+        }
       />
     </>
+  );
+}
+function ManualList({ manual, select }: { readonly manual: readonly Manual[]; readonly select: (t: number) => void }) {
+  return (
+    <ul className="drive-manual" aria-label={fi.tad.manual} title={fi.tad.manualHelp}>
+      {manual.map((m) => {
+        const { label, distance, pedals } = manualReading(m);
+        const at = Date.parse(m.from);
+        return (
+          <li key={m.from}>
+            <button
+              type="button"
+              className={m.stage}
+              onClick={() => {
+                select(at);
+              }}
+            >
+              <span>
+                {label} {formatClock(at)}
+              </span>
+              <b>{distance}</b>
+              <small>{pedals}</small>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 function Summary({
   item,
   view,
   tad,
+  select,
 }: {
   readonly item: ActivityItem;
   readonly view: DriveView;
   readonly tad: TadEvidence | undefined;
+  readonly select: (t: number) => void;
 }) {
   const ev = tad?.kind === 'observed' ? tad : null;
   return (
@@ -211,19 +250,20 @@ function Summary({
       </div>
       <div className="drive-tad">
         <div>
-          <span>
+          <span title={ev?.partial ? fi.tad.partial : undefined}>
             <Glyph name="wheel" />
             TAD{ev?.partial ? ' · osasta ajoa' : ''}
           </span>
-          <b title={ev?.minimum_share_percent != null ? fi.tad.minimum : undefined}>{tadShare(tad) ?? '–'}</b>
+          <b title={tad && tad.kind !== 'observed' ? fi.tad.reasons[tad.kind] : undefined}>{tadShare(tad) ?? '–'}</b>
         </div>
         {ev && (
           <div>
-            {ev.share_percent !== null && <i style={pctStyle(ev.share_percent)} />}
+            <i style={pctStyle(ev.share_percent)} />
             <small>{show(ev.assisted_km, 'km')}</small>
           </div>
         )}
       </div>
+      {ev && ev.manual.length > 0 && <ManualList manual={ev.manual} select={select} />}
       {item.event.data_loss && <small>Mittauskatko</small>}
     </section>
   );
@@ -239,6 +279,7 @@ function Inspection({
 }) {
   const [mode, choose] = useState<Mode>('Nopeus');
   const [ms, select] = useState(Date.parse(view.end));
+  const manual = tad?.kind === 'observed' ? tad.manual : [];
   return (
     <>
       {(view.truncated || view.gaps.truncated || view.gaps.items.length > 0) && (
@@ -248,12 +289,13 @@ function Inspection({
       <div className="drive-feature">
         <Route
           view={view}
+          manual={manual}
           time={ms}
           select={select}
           origin={place(item.origin)}
           destination={place(item.destination)}
         />
-        <Summary item={item} tad={tad} view={view} />
+        <Summary item={item} tad={tad} view={view} select={select} />
       </div>
       <section className="plots" aria-label="Ajon mittaukset">
         <div className="plot-nav" role="group" aria-label="Mittaus">
@@ -270,7 +312,7 @@ function Inspection({
             </button>
           ))}
         </div>
-        <Graph view={view} mode={mode} ms={ms} select={select} />
+        <Graph view={view} manual={manual} mode={mode} ms={ms} select={select} />
       </section>
     </>
   );

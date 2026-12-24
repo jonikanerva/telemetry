@@ -1778,25 +1778,22 @@ export type TadDrive = {
 export type TadEvidence = {
     assisted_km: number;
     /**
-     * Observed counter interval. A verified parked pair may bracket either boundary.
+     * The measured part of the drive.
      */
     from: Instant;
     kind: 'observed';
     /**
-     * Observed assisted distance as a minimum share of the whole
-     * odometer distance. Only present without an exact counter ratio.
+     * Manual driving that pedal use locates, oldest first. The rest of
+     * the manual distance has no known place.
      */
-    minimum_share_percent: number | null;
+    manual: Array<TadManual>;
     partial: boolean;
-    /**
-     * Null without a positive matching total.
-     */
-    share_percent: number | null;
+    share_percent: number;
     to: Instant;
     /**
-     * Only when the total distance counter covers exactly [from, to].
+     * Counter distance in [from, to].
      */
-    total_km: number | null;
+    total_km: number;
 } | {
     kind: 'missing';
 } | {
@@ -1804,10 +1801,22 @@ export type TadEvidence = {
 } | {
     kind: 'inconsistent';
 } | {
-    kind: 'missing_distance';
-} | {
     kind: 'truncated';
 };
+
+export type TadManual = {
+    accelerator: boolean;
+    brake: boolean;
+    from: Instant;
+    /**
+     * Manual distance that the counters confirm.
+     */
+    km: number;
+    stage: TadStage;
+    to: Instant;
+};
+
+export type TadStage = 'departure' | 'takeover' | 'arrival';
 
 export type TadView = {
     /**

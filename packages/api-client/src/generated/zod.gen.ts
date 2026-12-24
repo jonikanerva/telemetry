@@ -1104,16 +1104,31 @@ export const zTadCounters = z.object({
     total_km: z.number().gte(0)
 });
 
+export const zTadStage = z.enum([
+    'departure',
+    'takeover',
+    'arrival'
+]);
+
+export const zTadManual = z.object({
+    accelerator: z.boolean(),
+    brake: z.boolean(),
+    from: zInstant,
+    km: z.number().gte(0),
+    stage: zTadStage,
+    to: zInstant
+});
+
 export const zTadEvidence = z.union([
     z.object({
         assisted_km: z.number().gte(0),
         from: zInstant,
         kind: z.enum(['observed']),
-        minimum_share_percent: z.number().gte(0).lte(100).nullable(),
+        manual: z.array(zTadManual),
         partial: z.boolean(),
-        share_percent: z.number().gte(0).lte(100).nullable(),
+        share_percent: z.number().gte(0).lte(100),
         to: zInstant,
-        total_km: z.number().nullable()
+        total_km: z.number().gte(0)
     }),
     z.object({
         kind: z.enum(['missing'])
@@ -1123,9 +1138,6 @@ export const zTadEvidence = z.union([
     }),
     z.object({
         kind: z.enum(['inconsistent'])
-    }),
-    z.object({
-        kind: z.enum(['missing_distance'])
     }),
     z.object({
         kind: z.enum(['truncated'])

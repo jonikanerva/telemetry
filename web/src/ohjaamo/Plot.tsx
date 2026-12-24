@@ -46,6 +46,7 @@ type Props = {
   readonly select?: (ms: number) => void;
   readonly bars?: boolean;
   readonly ticks?: readonly { x: number; label: string }[];
+  readonly bands?: readonly { from: number; to: number }[];
   readonly guides?: readonly { at: number; label: string; icon: SymbolName }[];
   readonly labels?: readonly { at: number; value: number; label: string }[];
   readonly highlightGain?: boolean;
@@ -159,6 +160,7 @@ export function Plot({
   select,
   bars = false,
   ticks,
+  bands,
   guides,
   labels,
   highlightGain = false,
@@ -294,6 +296,18 @@ export function Plot({
         }}
       >
         <svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
+          {bands?.map((b) => (
+            <rect
+              key={b.from}
+              className="plot-band"
+              x={x(b.from)}
+              width={Math.max(2, x(b.to) - x(b.from))}
+              y={0}
+              height={h}
+              fill="var(--amber)"
+              opacity=".22"
+            />
+          ))}
           {highlightGain && tracks[0] && <ChargeArea dots={tracks[0].dots} x={x} y={y} height={h} />}
           {rows.map((row) => (
             <line
