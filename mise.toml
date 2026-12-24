@@ -122,6 +122,10 @@ run = "scripts/with-neon-test.sh cargo nextest run -p ingest --locked --no-fail-
 [tasks.test-web]
 description = "Run the Vitest tests and the Playwright journeys against the test server with the built SPA"
 hide = true
+# An instabox sandbox shows each Playwright browser on its desktop unless
+# this is set. The scrollbar of a visible browser changes the page widths
+# that the journeys check.
+env = { INSTABOX_HEADLESS = "1" }
 run = [
   "pnpm run test:unit",
   # The journeys need the test server binary and the built SPA (web/dist).

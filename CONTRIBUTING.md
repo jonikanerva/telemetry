@@ -32,8 +32,9 @@ Tesla account.
 ### Cloud machine
 
 An instabox sandbox has the Linux tools above. The commands are the same.
-The build output of one worktree takes about 7 GB, so choose a data disk
-of at least 40 GB for more than one worktree. In T3 Code, save
+The build output of one worktree takes about 12 GB after `mise run verify`,
+so choose a data disk of at least 40 GB for more than one worktree.
+`cargo clean` frees the space. In T3 Code, save
 `mise trust && nice -n 19 mise run setup` as a project script that runs
 when a worktree is created. Each new worktree is then ready to use.
 
