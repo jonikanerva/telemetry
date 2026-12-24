@@ -6,7 +6,7 @@
 #   scripts/test-postgres.sh ci              # CI: a server on the runner
 #   scripts/test-postgres.sh web NAME TLS PORT # Docker fixture for image-check-web
 #
-# Both back ends use the same server set-up:
+# Each back end uses the same server set-up:
 #
 # - the image of the `postgres_image` line of .github/workflows/ci.yml, the
 #   one pin of the test server (`mise run deps` checks it);
@@ -21,14 +21,16 @@
 #   CA to the Mozilla roots, and the storage keeps `sslmode=verify-full`
 #   (crates/ingest/src/storage/connect.rs).
 #
-# `local` uses Apple `container` on the Mac. Each run gets a server of its
-# own: data in tmpfs, published on 127.0.0.1 with a random port in
-# 10000-18999, and labels with the owner process. The server goes away
+# `local` uses Apple `container` when it is installed, else Docker. An
+# installed tool that does not work is a failure, not a reason to use the
+# other one. Each run gets a server of its own: data in tmpfs, published
+# on 127.0.0.1 with a random port in 10000-18999, and labels with the
+# owner process. The server goes away
 # when CMD ends. A stopped service of Apple `container` is started first;
 # a sandbox that blocks the service is a failure with that cause. Each
 # start removes the servers whose owner process is
 # gone, for example after `kill -9`. At most 4 servers of this project run
-# at the same time on the Mac; a new run waits for a free place. A nested
+# at the same time on the machine; a new run waits for a free place. A nested
 # call inside CMD (for example `mise run test` inside `mise run verify`)
 # uses the server of the outer call.
 #
@@ -177,11 +179,26 @@ cmd_ci() {
   say "PostgreSQL is ready with TLS; TEST_DATABASE_URL is set"
 }
 
-# --- local (Apple container) ---------------------------------------------
+# --- local (Apple container or Docker) ------------------------------------
+
+# Sets `runtime` to the program that runs the server. `container` and
+# `docker` take the same arguments for `exec` and `logs`, and for `run`
+# except where cmd_local sets `run_options`.
+require_runtime() {
+  if command -v container > /dev/null; then
+    runtime=container
+    require_container
+  elif command -v docker > /dev/null; then
+    runtime=docker
+    docker_output=$(docker version --format '{{.Server.Version}}' 2>&1) ||
+      die "Docker does not answer: $docker_output"
+    version=$docker_output
+  else
+    die "no container tool. On macOS, install Apple container 1 or later from https://github.com/apple/container/releases. On Linux, install Docker (CONTRIBUTING.md, Development setup)."
+  fi
+}
 
 require_container() {
-  command -v container > /dev/null ||
-    die "the Apple container tool is missing. Install version 1 or later from https://github.com/apple/container/releases (README.md, Verification)."
   version=$(container --version | sed -n 's/.*version \([0-9][0-9.]*\).*/\1/p')
   case $version in
     '' | 0.*) die "Apple container ${version:-of an unknown version} is too old; version 1 or later is required" ;;
@@ -242,6 +259,11 @@ owner_gone() { # $1 = owner token
 # Lines of "name<TAB>state<TAB>owner<TAB>directory" for each container
 # with the label of this project.
 list_servers() {
+  if [ "$runtime" = docker ]; then
+    docker ps --all --filter "label=$label" \
+      --format "{{.Names}}\t{{.State}}\t{{.Label \"$label\"}}\t{{.Label \"$label.dir\"}}"
+    return
+  fi
   container list --all --format json |
     jq -r --arg l "$label" '.[] | select(.configuration.labels[$l] != null)
       | [.configuration.id, .status.state, .configuration.labels[$l],
@@ -253,7 +275,11 @@ list_servers() {
 # script never removes a container that another project or run owns.
 delete_server() { # $1 = name, $2 = owner token
   if [ -n "$1" ] && list_servers | awk -F '\t' -v n="$1" -v o="$2" '$1 == n && $3 == o { f = 1 } END { exit !f }'; then
-    container delete --force "$1" > /dev/null 2>&1
+    if [ "$runtime" = docker ]; then
+      docker rm --force --volumes "$1" > /dev/null 2>&1
+    else
+      container delete --force "$1" > /dev/null 2>&1
+    fi
   fi
 }
 
@@ -306,7 +332,7 @@ local_exit() {
 cmd_local() {
   [ "${1:-}" = -- ] && shift
   [ $# -gt 0 ] || die "usage: scripts/test-postgres.sh local -- CMD..."
-  require_container
+  require_runtime
   # A nested call uses the server of the outer call while it runs.
   if [ -n "${TEST_POSTGRES_SERVER:-}" ] && [ -n "${TEST_DATABASE_URL:-}" ] &&
     [ "$(list_servers | awk -F '\t' -v n="$TEST_POSTGRES_SERVER" '$1 == n { print $2 }')" = running ]; then
@@ -331,14 +357,21 @@ cmd_local() {
   superuser_password=$(openssl rand -hex 24)
   password=$(openssl rand -hex 24)
   log="$dir/run.log"
+  # The same image platform as the host. Apple `container` gets it by name,
+  # because `setup` pulls only that one.
+  case $runtime in
+    container) run_options='--progress none --platform linux/arm64' ;;
+    docker) run_options= ;;
+  esac
   attempt=0
   while :; do
     attempt=$((attempt + 1))
     port=$((10000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 9000))
     name="telemetry-test-$worktree-$(openssl rand -hex 4)"
     # Speed settings for data that the run throws away.
-    if POSTGRES_PASSWORD=$superuser_password container run --detach --progress none --name "$name" \
-        --platform linux/arm64 --cpus 2 --memory 1G \
+    # shellcheck disable=SC2086 # run_options is a list of words.
+    if POSTGRES_PASSWORD=$superuser_password "$runtime" run --detach $run_options --name "$name" \
+        --cpus 2 --memory 1G \
         --label "$label=$owner" --label "$label.dir=$dir" --label "telemetry.worktree=$root" \
         --publish "127.0.0.1:$port:5432" \
         --tmpfs /var/lib/postgresql \
@@ -350,14 +383,14 @@ cmd_local() {
       break
     fi
     delete_server "$name" "$owner" || true
-    if [ "$attempt" -ge 20 ] || ! grep -qi 'in use' "$log"; then
+    if [ "$attempt" -ge 20 ] || ! grep -qiE 'in use|already allocated' "$log"; then
       cat "$log" >&2
       name=
-      die "container run failed"
+      die "$runtime run failed"
     fi
   done
   rm -f "$log"
-  wait_inside container "$name"
+  wait_inside "$runtime" "$name"
   # The published port must answer on the host too.
   ready=0
   for _ in $(seq 1 60); do
@@ -368,7 +401,7 @@ cmd_local() {
     sleep 0.5
   done
   [ "$ready" -eq 1 ] || die "the port 127.0.0.1:$port of $name does not answer"
-  create_owner container "$name"
+  create_owner "$runtime" "$name"
   say "server $name ready on 127.0.0.1:$port"
   unset TEST_NEON_HOST
   TEST_POSTGRES_LOCAL_TARGET="localhost:$port/neondb?sslrootcert=$dir/ca.crt"
@@ -380,11 +413,15 @@ cmd_local() {
 }
 
 cmd_setup() {
-  require_container
-  say "Apple container $version"
+  require_runtime
+  say "$runtime $version"
   pinned_image
-  # Only the arm64 image: a pull of every platform takes minutes.
-  container image pull --platform linux/arm64 --progress none "$image" > /dev/null
+  if [ "$runtime" = docker ]; then
+    docker pull --quiet "$image" > /dev/null
+  else
+    # Only the arm64 image: a pull of every platform takes minutes.
+    container image pull --platform linux/arm64 --progress none "$image" > /dev/null
+  fi
   say "image ready: $image"
 }
 

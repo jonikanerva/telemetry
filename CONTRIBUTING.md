@@ -8,9 +8,14 @@ covers the frontend and API. For a deployment, use
 
 ## Development setup
 
-The local development path uses macOS with [Apple container](https://github.com/apple/container)
-version 1 or later, [mise](https://mise.jdx.dev/), [rustup](https://rustup.rs/),
-and OpenSSL. Review the project tasks before running them.
+Development works on macOS and Linux. Both need [mise](https://mise.jdx.dev/),
+[rustup](https://rustup.rs/), OpenSSL, and a container tool:
+
+- macOS: [Apple container](https://github.com/apple/container) version 1 or later.
+- Linux (Debian or Ubuntu): Docker that your user can call without sudo,
+  and the commands `nc` and `shasum`.
+
+The test scripts use Apple container when it is installed, else Docker. Review the project tasks before running them.
 
 ```sh
 mise trust
@@ -19,9 +24,18 @@ nice -n 19 mise run light
 ```
 
 Setup installs pinned development tools, Rust, npm dependencies, and
-Chromium. It checks Apple container and pulls the same PostgreSQL 19
-image used in CI. Linux CI runs PostgreSQL in Docker. The regular checks
-need neither a production connection nor a Tesla account.
+Chromium. On Linux, it also installs the system packages of Chromium with
+sudo. It checks the container tool and pulls the same PostgreSQL 19 image
+used in CI. The regular checks need neither a production connection nor a
+Tesla account.
+
+### Cloud machine
+
+An instabox sandbox has the Linux tools above. The commands are the same.
+The build output of one worktree takes about 7 GB, so choose a data disk
+of at least 40 GB for more than one worktree. In T3 Code, save
+`mise trust && nice -n 19 mise run setup` as a project script that runs
+when a worktree is created. Each new worktree is then ready to use.
 
 ## Commands
 

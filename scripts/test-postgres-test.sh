@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests the cleanup and database selection rules with stub programs.
-# No real container starts: a stub `container` on PATH logs each call.
+# No real container starts: stubs of `container` and `docker` on PATH log
+# each call.
 #
 # 1. A `name` and a `dir` from the environment of the caller never reach a
 #    delete, also when the run stops early (a failed openssl).
@@ -15,6 +16,10 @@
 #
 # 6. SQLx refuses a remote target even when it is marked as a test.
 # 7. The Neon launcher checks branch eligibility and selects an independent host.
+#
+# 8. Without Apple `container`, the script uses Docker with the same
+#    clean-up rules, and tries another port when one is taken.
+# 9. Without a container tool, the failure names both tools.
 #
 # `mise run checks` runs this script. It needs jq and openssl.
 set -eu
@@ -63,7 +68,36 @@ cat > "$work/bin/openssl" << EOF
 [ -z "\${STUB_OPENSSL_FAIL:-}" ] || exit 1
 exec "$real_openssl" "\$@"
 EOF
-chmod +x "$work/bin/container" "$work/bin/openssl"
+# The stub `docker`. STUB_CONTAINERS is a file with one line for each
+# labelled container, in the form that the script asks of `docker ps`.
+# `run` leaves its container behind and fails, as Docker does when the
+# port is taken.
+cat > "$work/bin/docker" << 'EOF'
+#!/bin/sh
+echo "docker $*" >> "$STUB_LOG"
+case $1 in
+  version) echo 29.8.2 ;;
+  ps)
+    case $* in *'--filter label=telemetry.test-postgres '*) cat "$STUB_CONTAINERS" ;; *) exit 1 ;; esac ;;
+  rm)
+    for name; do :; done
+    awk -F '\t' -v n="$name" '$1 != n' "$STUB_CONTAINERS" > "$STUB_CONTAINERS.new"
+    mv "$STUB_CONTAINERS.new" "$STUB_CONTAINERS" ;;
+  run)
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --name) name=$2 ;;
+        --label) case $2 in telemetry.test-postgres=*) owner=${2#*=} ;; esac ;;
+      esac
+      shift
+    done
+    printf '%s\tcreated\t%s\t-\n' "$name" "$owner" >> "$STUB_CONTAINERS"
+    echo "Bind for 127.0.0.1:10000 failed: port is already allocated" >&2
+    exit 125 ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/container" "$work/bin/docker" "$work/bin/openssl"
 
 run_script() {
   : > "$log"
@@ -110,6 +144,7 @@ run_script STUB_SERVICE=stopped STUB_STARTED="$work/started" || fail "case 4: th
 grep -q '^container system start --enable-kernel-install$' "$log" ||
   fail "case 4: the stopped service was not started without a question"
 grep -q '^container run ' "$log" || fail "case 4: the run did not continue after the start"
+if grep -q '^docker ' "$log"; then fail "case 4: Docker was used although Apple container is installed"; fi
 
 # 5. A blocked service: no start, and the failure names the sandbox.
 run_script STUB_SERVICE=blocked || fail "case 5: the run did not fail"
@@ -146,8 +181,39 @@ check_branch() {
 check_branch false || fail "the separate test branch was not selected"
 if check_branch true 2>/dev/null; then fail "the default branch was accepted"; fi
 
+# 8. Docker only. The PATH has just the tools of the script, so that an
+#    installed Apple `container` stays out of sight.
+mkdir "$work/docker-bin" "$work/no-runtime-bin"
+for tool in awk cat cut chmod dirname env grep jq mkdir mktemp mv od openssl ps rm sed seq sh shasum sleep tr true; do
+  ln -s "$(command -v "$tool")" "$work/no-runtime-bin/$tool"
+done
+ln -s "$work/bin/docker" "$work/docker-bin/docker"
+run_with_path() { # $1 = PATH
+  : > "$log"
+  env PATH="$1" STUB_LOG="$log" STUB_CONTAINERS="$work/containers" TMPDIR="$work/tmp" \
+    TEST_POSTGRES_SERVER= sh "$script" local -- true > "$work/out.log" 2>&1 && return 1
+  return 0
+}
+mkdir "$stale_dir"
+{
+  printf 'ours-stale\trunning\t1@gone\t%s\n' "$stale_dir"
+  printf 'ours-other-dir\trunning\t1@gone\t%s\n' "$other_dir"
+  printf 'ours-unclear\trunning\tunclear\t-\n'
+} > "$work/containers"
+run_with_path "$work/docker-bin:$work/no-runtime-bin" || fail "case 8: the run did not fail"
+[ "$(cut -f 1 "$work/containers")" = ours-unclear ] ||
+  fail "case 8: the containers after the run are not just the one with an unclear owner"
+[ ! -e "$stale_dir" ] || fail "case 8: the run directory of the stale container stays"
+[ -d "$other_dir" ] || fail "case 8: a directory outside the name form was removed"
+if ls "$work/tmp" | grep -q '^telemetry-test-postgres\.'; then fail "case 8: the run directory stays"; fi
+[ "$(grep -c '^docker run ' "$log")" -eq 20 ] || fail "case 8: a taken port did not lead to another try"
+
+# 9. No container tool.
+run_with_path "$work/no-runtime-bin" || fail "case 9: the run did not fail"
+grep -q 'Apple container.*Docker' "$work/out.log" || fail "case 9: the failure does not name the tools"
+
 if [ "$failures" -ne 0 ]; then
   cat "$work/out.log" >&2
   exit 1
 fi
-echo "test-postgres-test: 7 cases passed"
+echo "test-postgres-test: 9 cases passed"
