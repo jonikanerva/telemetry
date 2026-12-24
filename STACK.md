@@ -180,7 +180,7 @@ reads the Rust version from `rust-toolchain.toml`
 | -------- | ------- |
 | `reset-passkey` | Run the owner code issuer over Railway SSH in the linked web service. |
 | `generate-telemetry-config` | Combine the tracked fields with the host, public port, and CA file from the environment or local `.env`. Output stays local and unsigned. |
-| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (in CI with `--with-deps`). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) and its service, and pulls the test image for `linux/arm64`. It never installs the tool. It starts a stopped service, and the first start installs the default kernel of the tool when none exists. |
+| `setup`  | The pinned tools of `mise.toml`, the Rust toolchain, the locked crates, `pnpm install --frozen-lockfile`, and the Playwright browser chromium (on Linux with `--with-deps`, which runs `apt-get` through sudo). Outside CI also `scripts/test-postgres.sh setup`: it checks Apple `container` (version 1 or later) or Docker, and pulls the test image for the platform of the machine. It never installs the tool. It starts a stopped service of Apple `container`, and the first start installs the default kernel of the tool when none exists. |
 | `format` | `cargo fmt --all` and Prettier in write mode over the TypeScript packages and their config files. |
 | `lint`   | `cargo clippy --workspace --all-targets --locked -- -D warnings` for the host (linux/amd64 in CI), Clippy of `telemetry-web-server` with the feature `test-server`, type-aware Oxlint with `--deny-warnings`, and `tsc` of TypeScript 7 for `web`, `packages/api-client`, and `e2e`. |
 | `build`  | `cargo build --workspace --release --locked`, `vite build` of the SPA into `web/dist` with gzip copies, and the bundle-size check (`scripts/bundle-size.sh`). The build uses the committed client; it does not export or generate it. |
@@ -207,10 +207,11 @@ Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
-server of PostgreSQL 19 (ADR 0019): Apple `container` locally, Docker in CI. Each has
+server of PostgreSQL 19 (ADR 0019): locally Apple `container` when it is
+installed, else Docker; Docker in CI. Each has
 TLS with a new test CA, the role `neondb_owner` (not a superuser), and
 `TEST_DATABASE_URL` with `sslrootcert`. A local run gets its own server
-(data in tmpfs, `127.0.0.1` with a random port in 10000-18999), which goes
+(data in tmpfs, `127.0.0.1` and with Docker also `::1`, with a random port in 10000-18999), which goes
 away at the end of the run. Each start removes the servers whose owner
 process is gone; at most 4 run at the same time. A nested call uses the
 server of the outer call. A delete of the script acts only on a container
@@ -219,8 +220,9 @@ with the label of this project and the owner of the run;
 programs. The passwords go to the tools through the environment or
 standard input, not on the command line. `verify`, `test`, `sqlx-check`, and
 `sqlx-prepare` need no URL and make no Neon connection. The script starts a stopped service of Apple `container` itself
-(`container system start --enable-kernel-install`). A missing Apple
-`container` fails the task. An agent sandbox that blocks its XPC service
+(`container system start --enable-kernel-install`). A machine with neither
+tool fails the task, and an installed tool that does not work does not
+make the script use the other one. An agent sandbox that blocks its XPC service
 fails the task with that cause. `.claude/settings.json` lists `setup`, `test`, `sqlx-check`, `sqlx-prepare`, and `verify` in
 `sandbox.excludedCommands`, so Claude Code runs a plain call such as
 `mise run verify` outside its sandbox. A call with `cd`, a pipe, a redirect,
@@ -241,12 +243,12 @@ Scope and gaps of `verify`:
 - Gitleaks scans the committed history, not uncommitted or ignored files:
   commit before the final `verify`.
 - `cargo deny` needs the network. The database tests need Apple
-  `container`; a Neon outage or used-up CU-hours fail only `test-neon`.
+  `container` or Docker; a Neon outage or used-up CU-hours fail only `test-neon`.
 - The local test server is not Neon: the Neon proxy TLS path, the role
   `neon_superuser`, the Neon build, and the cold start stay unverified in
   `verify` (ADR 0017). `test-neon` covers the role, and partly the TLS
   path.
-- `verify` runs on macOS arm64 and builds no image; CI gives the Linux and
+- `verify` runs on macOS arm64 or Linux and builds no image; CI gives the Linux and
   image evidence (ADR 0008). `crates/ingest/tests/deployment.rs` checks
   that the image, the server configuration, the Railway settings, and the
   entrypoint agree.
@@ -647,7 +649,7 @@ an exception. Record each lasting exception as one row. No ADR is required.
 | §3: no scanner for the `apt-get` packages of the built image, the Rust toolchain, the mise tools, and the static C code of `/fleet-telemetry` | A known vulnerability there is found only by a manual comparison. Substitute evidence: The manual comparisons of ADR 0005, decision 6. Before a change enables the `kafka` dispatcher, compare the OpenSSL and libcurl records one by one. Decision: ADR 0005. | The built image can be downloaded; a scanner covers these surfaces; another dispatcher or another libzmq address; or by 2027-01-25. |
 | §3: reviewed ignore files of the image scan | An ignored advisory that later gets a Debian fix or a KEV listing stays hidden until its entry expires. Substitute evidence: A recorded decision and an expiry for each entry; the deployment-fact checks; the build-log check of §15; manual KEV comparison. Decision: ADR 0005. | Expiry: Go entries 2027-02-24, Debian 13 entries 2027-01-25. Earlier with a new upstream release, a base image change, a broken deployment fact, or a KEV listing. |
 | §3: no scan of the builder image `rust:<version>-slim-trixie` | A compiler or linker vulnerability that changes the binary is not found by a scanner. Substitute evidence: The tag is pinned (`<channel of rust-toolchain.toml>-slim-<Debian codename of the final stage>`; no check holds this form); `deps` prints the newest tag; `image-check` runs the binary; manual KEV comparison. Decision: ADR 0005. | A scanner of the built image in CI; a build-stage advisory in CISA KEV; a change of the builder image. |
-| §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. Substitute evidence: It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server publishes only on `127.0.0.1`). Decision: ADR 0005, ADR 0017, ADR 0019. | The image is used outside the tests. |
+| §3: no scan of the test image `postgres:19.0-trixie` (CI and the local test server) | A vulnerability in that image is not found by a scanner. Substitute evidence: It runs only on the CI runner and in the local test server, with test data, no secret, and on loopback (the local server, on macOS or Linux, publishes only on loopback addresses). Decision: ADR 0005, ADR 0017, ADR 0019. | The image is used outside the tests. |
 | §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. Substitute evidence: The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. Decision: ADR 0011. | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
 | §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. Substitute evidence: The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/operations/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. Decision: ADR 0008. | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
 | §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/operations/ingest-release.md`. Decision: ADR 0008. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
@@ -746,8 +748,9 @@ start with "CI" and the row "Test PostgreSQL image" for its pins.
 | CI mise | 2026.12.9 | `version` input of the mise action. Local mise is installed separately. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
 | CI action: mise | `jdx/mise-action` v5.6.1, commit `ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd` | Full commit SHA. |
-| Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` locally. The version of the Neon branch `test`. Not scanned (§13). |
-| Apple `container` | 1.7.1 on the development machine; version 1 or later required | Runs the local test server. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
+| Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` with Apple `container`, the platform of the machine with local Docker. The version of the Neon branch `test`. Not scanned (§13). |
+| Apple `container` | 1.7.1 on the macOS development machine; version 1 or later required | Runs the local test server on macOS. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
+| Docker on a Linux development machine | Not pinned; 29.8.2 verified | Runs the local test server when Apple `container` is not installed. |
 
 ### Release rules of the ingest service
 

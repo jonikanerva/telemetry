@@ -55,6 +55,16 @@ and its direct read-write host. Refuse mismatches and routing overrides
 before opening a connection. The storage harness also refuses a `raw`
 schema. Never use a copy of production data for the test branch.
 
+### Docker on a Linux development machine, 24 December 2026
+
+The owner approved Linux with Docker as a development environment next to
+macOS. The local back end uses Apple `container` when it is installed,
+else Docker, with the same rules (decision 2). An installed tool that does
+not work fails the run: a silent change to the other tool would hide the
+fault. Docker publishes the port on `127.0.0.1` and `::1`, because
+`localhost` can resolve to `::1` first on Linux. The exception for the unscanned test image (Consequences) now also
+covers Linux development machines, with the same evidence.
+
 ## Key alternatives
 
 - **Keep Neon for the local tests.** Rejected: over the CU-hour budget,

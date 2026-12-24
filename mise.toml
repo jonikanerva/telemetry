@@ -35,12 +35,12 @@ run = [
   "rustup show active-toolchain",
   "cargo fetch --locked",
   "pnpm install --frozen-lockfile",
-  # The browser of the Playwright tests. In CI (GitHub sets CI=true), also
-  # the system packages that the browser needs.
-  "if [ \"${CI:-}\" = true ]; then pnpm exec playwright install --with-deps chromium; else pnpm exec playwright install chromium; fi",
+  # The browser of the Playwright tests. On Linux, also the system packages
+  # that the browser needs (apt-get through sudo).
+  "if [ \"$(uname)\" = Linux ]; then pnpm exec playwright install --with-deps chromium; else pnpm exec playwright install chromium; fi",
   # The local test server (scripts/test-postgres.sh): checks Apple
-  # `container`, starts its service when it is stopped, and pulls the image. CI has no Apple
-  # `container`; there scripts/test-postgres.sh ci starts the server.
+  # `container` or Docker, starts a stopped service of Apple `container`,
+  # and pulls the image. In CI, scripts/test-postgres.sh ci does this.
   "if [ \"${CI:-}\" != true ]; then scripts/test-postgres.sh setup; fi",
 ]
 
@@ -122,6 +122,10 @@ run = "scripts/with-neon-test.sh cargo nextest run -p ingest --locked --no-fail-
 [tasks.test-web]
 description = "Run the Vitest tests and the Playwright journeys against the test server with the built SPA"
 hide = true
+# An instabox sandbox shows each Playwright browser on its desktop unless
+# this is set. The scrollbar of a visible browser changes the page widths
+# that the journeys check.
+env = { INSTABOX_HEADLESS = "1" }
 run = [
   "pnpm run test:unit",
   # The journeys need the test server binary and the built SPA (web/dist).

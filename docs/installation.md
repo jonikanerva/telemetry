@@ -34,7 +34,7 @@ railway login
 neon login
 ```
 
-Apple's local PostgreSQL container and Chromium are development tools.
+The local PostgreSQL container and Chromium are development tools.
 You can deploy without the full [contributor setup](../CONTRIBUTING.md).
 
 ## 2. Create the infrastructure
