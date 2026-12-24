@@ -61,7 +61,8 @@ The owner approved Linux with Docker as a development environment next to
 macOS. The local back end uses Apple `container` when it is installed,
 else Docker, with the same rules (decision 2). An installed tool that does
 not work fails the run: a silent change to the other tool would hide the
-fault. The exception for the unscanned test image (Consequences) now also
+fault. Docker publishes the port on `127.0.0.1` and `::1`, because
+`localhost` can resolve to `::1` first on Linux. The exception for the unscanned test image (Consequences) now also
 covers Linux development machines, with the same evidence.
 
 ## Key alternatives

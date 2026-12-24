@@ -24,8 +24,8 @@
 # `local` uses Apple `container` when it is installed, else Docker. An
 # installed tool that does not work is a failure, not a reason to use the
 # other one. Each run gets a server of its own: data in tmpfs, published
-# on 127.0.0.1 with a random port in 10000-18999, and labels with the
-# owner process. The server goes away
+# on 127.0.0.1 (with Docker also on ::1) with a random port in
+# 10000-18999, and labels with the owner process. The server goes away
 # when CMD ends. A stopped service of Apple `container` is started first;
 # a sandbox that blocks the service is a failure with that cause. Each
 # start removes the servers whose owner process is
@@ -357,17 +357,17 @@ cmd_local() {
   superuser_password=$(openssl rand -hex 24)
   password=$(openssl rand -hex 24)
   log="$dir/run.log"
-  # The same image platform as the host. Apple `container` gets it by name,
-  # because `setup` pulls only that one.
-  case $runtime in
-    container) run_options='--progress none --platform linux/arm64' ;;
-    docker) run_options= ;;
-  esac
   attempt=0
   while :; do
     attempt=$((attempt + 1))
     port=$((10000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 9000))
     name="telemetry-test-$worktree-$(openssl rand -hex 4)"
+    # Apple `container` gets the one platform that `setup` pulls. On Linux,
+    # `localhost` can resolve to ::1 first, so Docker publishes there too.
+    case $runtime in
+      container) run_options='--progress none --platform linux/arm64' ;;
+      docker) run_options="--publish [::1]:$port:5432" ;;
+    esac
     # Speed settings for data that the run throws away.
     # shellcheck disable=SC2086 # run_options is a list of words.
     if POSTGRES_PASSWORD=$superuser_password "$runtime" run --detach $run_options --name "$name" \
