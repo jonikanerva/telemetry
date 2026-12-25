@@ -68,10 +68,8 @@ export function usageValues(j: Journal, n: number, since: SinceChargeView | unde
         ),
       );
   const all = { drive, parked, unknown };
+  // Shares describe only measured kWh. A missing category has no share.
   const valid =
-    !partial &&
-    drive !== null &&
-    parked !== null &&
     total !== null &&
     total > 0 &&
     Object.values(all).every((v) => v === null || v >= 0) &&
@@ -246,7 +244,11 @@ function Distribution({
         </span>
       </div>
       {groups.some((k) => (v.pct(k) ?? 0) > 0) && (
-        <div className="use-split" aria-label="Kulutuksen osuudet">
+        <div
+          className="use-split"
+          role="group"
+          aria-label={v.partial ? 'Mitatun kulutuksen osuudet' : 'Kulutuksen osuudet'}
+        >
           {groups.map((key) => {
             const value = v.pct(key);
             return value !== null && value > 0 ? (

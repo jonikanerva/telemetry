@@ -326,16 +326,31 @@ describe('reviewed measurement boundaries', () => {
     const summary = usageValues(journal, 7, undefined);
     expect(summary.all.parked).toBeNull();
     expect(summary.all.drive).toBe(4);
-    expect(summary.pct('drive')).toBeNull();
+    expect(summary.pct('drive')).toBe(100);
+    expect(summary.pct('parked')).toBeNull();
     expect(summary.distance).toBeNull();
     expect(summary.partial).toBe(true);
     date.usage.push({ allocation: { kind: 'parked', start: at(60) }, from: at(60), kwh: 0 });
     const observed = usageValues(journal, 7, undefined);
     expect(observed.all.parked).toBe(0);
-    expect(observed.pct('drive')).toBeNull();
+    expect(observed.pct('drive')).toBe(100);
+    expect(observed.pct('parked')).toBe(0);
     expect(observed.distance).toBeNull();
   });
-  it('suppresses percentages and equivalents on a partial since-charge report', () => {
+  it.each([7, 30, 90, 365])('uses measured kWh as the denominator on a partial %i-day report', (n) => {
+    const d = dateRow('2026-11-24');
+    d.incomplete = true;
+    d.usage = [
+      { from: at(0), allocation: { kind: 'drive', start: at(0) }, kwh: 5 },
+      { from: at(60), allocation: { kind: 'parked', start: at(60) }, kwh: 3 },
+      { from: at(90), allocation: { kind: 'unknown' }, kwh: 2 },
+    ];
+    const v = usageValues(report([], [d]), n, undefined);
+    expect(v.partial).toBe(true);
+    expect([v.pct('drive'), v.pct('parked'), v.pct('unknown')]).toEqual([50, 30, 20]);
+    expect(usageValues(report([], []), n, undefined).pct('drive')).toBeNull();
+  });
+  it('shows measured shares on a partial since-charge report without extrapolating distance', () => {
     const since: SinceChargeView = {
       charge: { start: at(-60), end: at(0), state: 'ended', added_kwh: 8, data_loss: false },
       first: { at: at(0), value: 30 },
@@ -358,13 +373,15 @@ describe('reviewed measurement boundaries', () => {
     };
     const partial = usageValues(report([]), 0, since);
     expect(partial.partial).toBe(true);
-    expect(partial.pct('drive')).toBeNull();
+    expect(partial.pct('drive')).toBe(80);
     expect(partial.distance).toBeNull();
     const complete = usageValues(report([]), 0, { ...since, truncated: false });
     expect(complete.pct('parked')).toBe(20);
     expect(complete.distance).toBe(5);
     const broken = usageValues(report([]), 0, { ...since, truncated: false, gaps: { items: [], truncated: true } });
-    expect(broken.pct('parked')).toBeNull();
+    expect(broken.pct('parked')).toBe(20);
+    expect(usageValues(report([]), 0, { ...since, net_kwh: -7 }).pct('drive')).toBeNull();
+    expect(usageValues(report([]), 0, { ...since, parking_kwh: 1, net_kwh: -3 }).pct('drive')).toBeNull();
     expect(broken.distance).toBeNull();
   });
   it('retains breaks even when a calendar sample has exactly the same timestamp as a charge sample', () => {
