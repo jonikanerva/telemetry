@@ -465,3 +465,42 @@ fn multi_day_home_stay_before_the_page_requires_continuous_evidence() {
         Place::Unknown
     );
 }
+
+#[test]
+fn efficiency_matches_the_meter_span_without_claiming_complete_coverage() {
+    let states = [(10, Charging), (310, Stopped)];
+    let mut rows = vec![
+        (AC, 10, 7.0),
+        (GRID, 40, 7.0),
+        (GRID, 160, 7.25),
+        (GRID, 280, 7.5),
+        (ENERGY, 10, 20.0),
+        (ENERGY, 70, 20.1),
+        (ENERGY, 250, 20.4),
+        (ENERGY, 310, 20.5),
+    ];
+    let h = history(&states, &rows, &[]);
+    let grid = &h.sessions[0].grid;
+    assert!(!grid.complete);
+    assert!((grid.efficiency_percent.unwrap() - 80.0).abs() < 1e-8);
+    assert_eq!(
+        history(&states, &rows, &[100]).sessions[0]
+            .grid
+            .efficiency_percent,
+        None
+    );
+    rows.pop();
+    assert_eq!(
+        history(&states, &rows, &[]).sessions[0]
+            .grid
+            .efficiency_percent,
+        None
+    );
+    rows.push((ENERGY, 310, 22.0));
+    assert_eq!(
+        history(&states, &rows, &[]).sessions[0]
+            .grid
+            .efficiency_percent,
+        None
+    );
+}

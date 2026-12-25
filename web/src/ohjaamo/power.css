@@ -267,3 +267,31 @@
     grid-column: 2/3;
   }
 }
+
+.charge-breakdown > summary > strong small {
+  display: block;
+  font: 450 13px/1.25 var(--bodyfont);
+  color: var(--trim);
+}
+.charge-expanded:not(:has(.stop-charge-values)) {
+  grid-template-columns: 1fr;
+}
+.charge-missing {
+  padding: 8px 20px;
+  color: var(--trim);
+  font-size: 14px;
+}
+@media (min-width: 641px) {
+  .charge-breakdown .event-gain {
+    grid-column: 4;
+  }
+  .charge-breakdown .event-kw {
+    grid-column: 5;
+  }
+  .charge-breakdown > summary > strong {
+    grid-column: 6;
+  }
+  .charge-breakdown > summary .deco-down {
+    grid-column: 7;
+  }
+}

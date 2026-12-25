@@ -163,7 +163,8 @@ function Comparison({
 }) {
   const { period, choose } = usePeriod(30),
     [help, toggle] = useState(false);
-  const selected = windowSummary(data, period);
+  const summaries = dayRanges.map((n) => ({ n, s: windowSummary(data, n) }));
+  const selected = summaries.find(({ n }) => n === period)?.s ?? windowSummary(data, period);
   const missing = (n: number) => n > 30 && (loading || failed);
   const placeholder = failed ? '–' : '…';
   return (
@@ -194,9 +195,8 @@ function Comparison({
               <Glyph name="info" size={17} />
             </button>
           </div>
-          {dayRanges.map((n) => {
-            const s = windowSummary(data, n),
-              c = s.charge;
+          {summaries.map(({ n, s }) => {
+            const c = s.charge;
             return (
               <button
                 key={n}
@@ -238,18 +238,30 @@ function Comparison({
                 <span className="cost-normal">
                   <span className="visually-hidden">Arvio sadalle kilometrille </span>
                   {missing(n) ? placeholder : <Value value={s.per100} unit="€" />}
+                  {!missing(n) && s.per100 !== null && c.partialLoss && (
+                    <>
+                      <sup aria-hidden="true">*</sup>
+                      <span className="visually-hidden"> Lataushäviö arvioitu osasta ladattua energiaa</span>
+                    </>
+                  )}
+                  {!missing(n) && s.per100 !== null && s.driveOnly && <em>Vain ajot</em>}
                 </span>
               </button>
             );
           })}
         </div>
+        {summaries.some(({ n, s }) => !missing(n) && s.per100 !== null && s.charge.partialLoss) && (
+          <p className="cost-loss-note">* Lataushäviö on arvioitu osasta ladattua energiaa.</p>
+        )}
         <div hidden={!help || missing(period)} className="cost-method" id="cost-method">
           <div>
             <strong>Kulutus</strong>
             <p>
-              Ajot ja pysäköinti, myös esilämmitys.{' '}
-              {selected.batteryPer100 !== null && selected.km !== null
-                ? formatNumber(selected.km, 0) + ' km · ' + show(selected.batteryPer100, 'kWh / 100 km')
+              {selected.driveOnly && selected.batteryPer100 !== null
+                ? 'Arviossa vain kokonaan mitatut ajot.'
+                : 'Ajot ja pysäköinti, myös esilämmitys.'}{' '}
+              {selected.batteryPer100 !== null
+                ? formatNumber(selected.estimateKm, 0) + ' km · ' + show(selected.batteryPer100, 'kWh / 100 km')
                 : ''}
             </p>
           </div>
@@ -257,9 +269,12 @@ function Comparison({
             <strong>Arvio / 100 km</strong>
             <p>
               {selected.gridPer100 === null
-                ? 'Kaikki käyttö lataushäviöineen jakson kotilatausten keskihinnalla.'
+                ? 'Laskenta perustuu kulutukseen, lataushäviöön ja kotilatausten keskihintaan.'
                 : show(selected.gridPer100, 'kWh / 100 km') + ' lataushäviöineen.'}{' '}
               {selected.per100 === null ? 'Arvioon tarvitaan riittävät mittaukset.' : show(selected.per100, '€', 2)}
+              {selected.per100 !== null &&
+                (selected.partial || selected.charge.partial) &&
+                ' Arvio perustuu mitattuun kulutukseen ja hinnoiteltuun osuuteen.'}
             </p>
           </div>
         </div>

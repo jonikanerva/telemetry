@@ -513,7 +513,7 @@ export type ChargeDetail = {
     cost: ChargeCost;
     dc_kw: Array<ChargePoint>;
     /**
-     * Battery change over charger input, for coincident complete endpoints.
+     * Estimated battery gain over AC input on the same continuous metered interval.
      */
     efficiency_percent: number | null;
     energy_end: EventReading | null;

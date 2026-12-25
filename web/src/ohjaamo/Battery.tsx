@@ -134,7 +134,7 @@ export function Battery() {
   const latest = charging.data?.sessions
     .filter((c) => c.event.state === 'ended')
     .sort((a, b) => Date.parse(b.event.start) - Date.parse(a.event.start))[0];
-  const loss = latest?.efficiency_percent;
+  const efficiency = latest?.efficiency_percent;
   const dots =
     report?.state === 'available' ? batteryDots(report.charts.soc, period, current.data?.items ?? [], today) : [];
   const from =
@@ -241,12 +241,17 @@ export function Battery() {
           </span>
           <strong>{moduleRange(history.data)}</strong>
         </div>
-        <div className="battery-cell">
-          <span>
-            <Glyph name="charge" size={19} /> Viime latauksen häviö
-          </span>
-          <strong>{loss == null || loss > 100 ? '–' : show(100 - loss, '%')}</strong>
-        </div>
+        {efficiency != null && efficiency >= 0 && efficiency <= 100 && (
+          <div className="battery-cell">
+            <span>
+              <Glyph name="charge" size={19} /> Viime latauksen häviö
+            </span>
+            <strong>
+              {!latest?.grid_complete && '≈ '}
+              {show(100 - efficiency, '%')}
+            </strong>
+          </div>
+        )}
       </section>
       <RangeBasis range={range} capacity={current.data?.capacity} />
       {charging.isError && <Feedback kind="partial">Edellisen latauksen tietoja ei saatu.</Feedback>}

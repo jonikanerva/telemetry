@@ -77,7 +77,7 @@ pub struct ChargeDetail {
     pub grid_complete: bool,
     pub grid_decreased: bool,
     pub intervals: Vec<GridInterval>,
-    /// Battery change over charger input, for coincident complete endpoints.
+    /// Estimated battery gain over AC input on the same continuous metered interval.
     #[schema(required = true)]
     pub efficiency_percent: Option<f64>,
     /// In the same unit as the active series. Null for mixed or unknown mode.
