@@ -14,6 +14,15 @@ fn at(second: i64) -> Timestamp {
 }
 
 fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &[i64]) -> History {
+    with_gears(states, samples, losses, &[])
+}
+
+fn with_gears(
+    states: &[(i64, ChargeState)],
+    samples: &[(i32, i64, f64)],
+    losses: &[i64],
+    shifts: &[(i64, Gear)],
+) -> History {
     let period = Period::ending_on(
         "1970-01-01".parse().unwrap(),
         1,
@@ -26,7 +35,11 @@ fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &
         states.iter().rev().map(|&(s, v)| (at(s), v)).collect(),
         100,
     );
-    let gears = gear_input(None, Vec::new(), 100);
+    let gears = gear_input(
+        None,
+        shifts.iter().rev().map(|&(t, g)| (at(t), g)).collect(),
+        100,
+    );
     let rows: Vec<_> = samples
         .iter()
         .map(|&(field, t, v)| {
@@ -65,7 +78,11 @@ fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &
             .collect(),
         truncated: false,
     };
-    Timeline::charges(&gears, &states, &period, period.now).charging(&period, &states, &rows, &gaps)
+    let timeline = Timeline::charges(&gears, &states, &period, period.now);
+    let home = timeline
+        .sample_window()
+        .and_then(|(a, _)| prior_home(&rows, at(-2_592_000), a));
+    timeline.charging(&period, &states, &gears, home, &rows, &gaps)
 }
 
 #[test]
@@ -174,7 +191,7 @@ fn pauses_resets_invalid_markers_and_losses_break_counter_coverage() {
     );
     assert_eq!(h.sessions.len(), 1);
     let s = &h.sessions[0];
-    assert_eq!((s.place, s.mode, s.pauses), (Place::Unknown, Mode::Ac, 1));
+    assert_eq!((s.place, s.mode, s.pauses), (Place::Home, Mode::Ac, 1));
     assert!(!s.ac[1].join);
     assert!(s.event.data_loss && s.grid.decreased && !s.grid.complete);
     assert_eq!(s.grid.subtotal(), Some(3.0));
@@ -346,5 +363,105 @@ fn overlapping_restarts_are_compared_in_level_order() {
     assert_eq!(
         (overlap.first_seconds, overlap.second_seconds),
         (48.0, 60.0)
+    );
+}
+
+#[test]
+fn scheduled_ac_uses_only_the_latest_home_flag_on_the_same_uninterrupted_stay() {
+    let charge = [(25000, Charging), (25100, Stopped)];
+    let rows = [
+        (HOME, 100, 1.0),
+        (AC, 25000, 7.0),
+        (GRID, 25000, 1.0),
+        (GRID, 25100, 1.2),
+    ];
+    let parked = [(50, Gear::Park), (24990, Gear::Park)];
+    let h = with_gears(&charge, &rows, &[], &parked);
+    assert_eq!(h.sessions[0].place, Place::Home);
+    assert_eq!(
+        crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC).len(),
+        1
+    );
+    for shifts in [
+        [(110, Gear::Moving), (200, Gear::Park)],
+        [(90, Gear::Moving), (200, Gear::Park)],
+    ] {
+        assert_eq!(
+            with_gears(&charge, &rows, &[], &shifts).sessions[0].place,
+            Place::Unknown
+        );
+    }
+    assert_eq!(
+        history(&charge, &rows, &[24500]).sessions[0].place,
+        Place::Unknown
+    );
+    for t in [24900, 25020] {
+        let mut away = rows.to_vec();
+        away.push((HOME, t, 0.0));
+        assert_ne!(history(&charge, &away, &[]).sessions[0].place, Place::Home);
+    }
+}
+
+#[test]
+fn conflicting_places_during_charging_cannot_restore_home_pricing() {
+    let states = [(25000, Charging), (25100, Stopped)];
+    for field in [WORK, FAVORITE] {
+        let mut rows = vec![
+            (HOME, -120_000, 1.0),
+            (AC, 25000, 7.0),
+            (GRID, 25000, 1.0),
+            (GRID, 25100, 1.2),
+            (field, 25010, 0.0),
+        ];
+        assert_eq!(history(&states, &rows, &[]).sessions[0].place, Place::Home);
+        for t in [25005, 25015] {
+            rows.push((field, t, 1.0));
+            let h = history(&states, &rows, &[]);
+            assert_eq!(h.sessions[0].place, Place::Unknown);
+            assert_eq!(
+                crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC),
+                []
+            );
+            rows.pop();
+        }
+    }
+}
+
+#[test]
+fn multi_day_home_stay_before_the_page_requires_continuous_evidence() {
+    let states = [(25000, Charging), (25100, Stopped)];
+    let rows = [
+        (HOME, -120_000, 1.0),
+        (AC, 25000, 7.0),
+        (GRID, 25000, 1.0),
+        (GRID, 25100, 1.2),
+    ];
+    let parked = [(-120_100, Gear::Park), (24990, Gear::Park)];
+    let h = with_gears(&states, &rows, &[], &parked);
+    assert_eq!(h.sessions[0].place, Place::Home);
+    assert_eq!(
+        crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC).len(),
+        1
+    );
+    assert_eq!(
+        with_gears(&states, &rows, &[-110_000], &parked).sessions[0].place,
+        Place::Unknown
+    );
+    let travelled = [(-110_000, Gear::Moving), (-105_000, Gear::Park)];
+    assert_eq!(
+        with_gears(&states, &rows, &[], &travelled).sessions[0].place,
+        Place::Unknown
+    );
+    let mut changed = rows.to_vec();
+    changed.push((HOME, -100_000, 0.0));
+    assert_eq!(
+        history(&states, &changed, &[]).sessions[0].place,
+        Place::Unknown
+    );
+    let mut cut = rows.to_vec();
+    cut.extend((0..MAX_HISTORY).map(|t| (HOME, i64::try_from(t).unwrap(), 1.0)));
+    assert_eq!(
+        history(&states, &cut, &[]).sessions[0].place,
+        Place::Unknown
     );
 }

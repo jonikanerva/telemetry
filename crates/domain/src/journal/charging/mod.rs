@@ -13,7 +13,7 @@ use crate::battery::{
 };
 use crate::calendar::{MAX_HISTORY, Period};
 use crate::charge::{ChargeInput, ChargeState, SessionEnd};
-use crate::consumption::{GearInput, Samples, ValueField, lookback_start, sample};
+use crate::consumption::{Before, Gear, GearInput, Samples, ValueField, lookback_start, sample};
 use crate::snapshot::SnapshotField;
 use jiff::{SignedDuration, Timestamp};
 
@@ -21,7 +21,7 @@ const SOC: i32 = Field::Soc.number();
 const ENERGY: i32 = Field::EnergyRemaining.number();
 const AC: i32 = SnapshotField::ACChargingPower.number();
 const DC: i32 = SnapshotField::DCChargingPower.number();
-const HOME: i32 = SnapshotField::LocatedAtHome.number();
+pub const HOME: i32 = SnapshotField::LocatedAtHome.number();
 const WORK: i32 = SnapshotField::LocatedAtWork.number();
 const FAVORITE: i32 = SnapshotField::LocatedAtFavorite.number();
 // vehicle_data.proto. DCChargingEnergyIn (34) is measured at the
@@ -131,6 +131,8 @@ impl Timeline {
         &self,
         period: &Period,
         states: &ChargeInput,
+        gears: &GearInput,
+        prior_home: Option<Timestamp>,
         rows: &[(i32, SignalRow<'_>)],
         gaps: &Limited<Gap>,
     ) -> History {
@@ -200,10 +202,70 @@ impl Timeline {
                 gaps,
                 truncated: history.truncated,
             };
-            history.sessions.push(evidence.detail(event, energy));
+            let mut detail = evidence.detail(event, energy);
+            if detail.mode == Mode::Ac
+                && detail.place == Place::Unknown
+                && !history.truncated
+                && evidence.allows_prior_home()
+                && parked_at_home(&signals[..start], prior_home, gears, gaps, activity.start)
+            {
+                detail.place = Place::Home;
+            }
+            history.sessions.push(detail);
         }
         history
     }
+}
+
+/// The last home flag in the journal context before the measurement
+/// window. A cut read may have missed a subsequent departure.
+#[must_use]
+pub fn prior_home(
+    rows: &[(i32, SignalRow<'_>)],
+    from: Timestamp,
+    until: Timestamp,
+) -> Option<Timestamp> {
+    let flags = rows
+        .iter()
+        .filter(|(field, row)| *field == HOME && (from..until).contains(&row.times.created_at));
+    if flags.clone().count() > MAX_HISTORY {
+        return None;
+    }
+    let (_, last) = flags.max_by_key(|(_, row)| row.times.created_at)?;
+    confirmed_home(last)
+}
+
+fn confirmed_home(row: &SignalRow<'_>) -> Option<Timestamp> {
+    (row.value.value_type == 6 && row.value.bool_value == Some(true))
+        .then_some(row.times.created_at)
+}
+
+// A wake-up often reports home before the charger starts. Use only the
+// latest flag on this stay. A repeated P does not start another stay.
+fn parked_at_home(
+    before: &[(i32, SignalRow<'_>)],
+    prior_home: Option<Timestamp>,
+    gears: &GearInput,
+    gaps: &Limited<Gap>,
+    start: Timestamp,
+) -> bool {
+    let latest = before.iter().rev().find(|(id, _)| *id == HOME);
+    let Some(at) = latest.map_or(prior_home, |(_, row)| confirmed_home(row)) else {
+        return false;
+    };
+    if gaps.items.iter().any(|g| g.from <= start && g.to >= at) {
+        return false;
+    }
+    let prior = gears.readings.partition_point(|(t, _)| *t <= at);
+    let parked = gears.readings[..prior].last().map_or(
+        matches!(gears.before, Before::Nothing | Before::Reading(Gear::Park)),
+        |(_, gear)| *gear == Gear::Park,
+    );
+    parked
+        && !gears.readings[prior..]
+            .iter()
+            .take_while(|(t, _)| *t <= start)
+            .any(|(_, gear)| *gear == Gear::Moving)
 }
 
 fn intervals(
@@ -282,8 +344,18 @@ impl Evidence<'_> {
         }
     }
 
-    // Only explicit observations during this session count. Never carry
-    // a location from before arrival, or assume absence means away.
+    // Unknown can mean disagreement. A positive observation at another
+    // place still rules out reusing a home flag from before the charge.
+    fn allows_prior_home(&self) -> bool {
+        !self.rows.iter().any(|(id, row)| {
+            *id == HOME
+                || (matches!(*id, WORK | FAVORITE)
+                    && row.value.value_type == 6
+                    && row.value.bool_value == Some(true))
+        })
+    }
+
+    // Explicit session evidence takes precedence over earlier observations.
     fn place(&self) -> Place {
         let flag = |field| {
             let mut values = self

@@ -97,6 +97,16 @@ test('earlier loss does not hide a live charge, and an overnight stay keeps ever
   await page.reload();
   await expect(page).toHaveURL(/\/parkissa$/);
 });
+test('a home flag before the selected day prices the same multi-day stay as the week', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'charging');
+  const response = await page.request.get('/api/v1/charges?end=2026-11-24&days=1');
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({
+    sessions: [{ place: 'home', cost: { state: 'estimate', euros: expect.closeTo(0.108, 5) } }],
+  });
+  await page.goto('/energia');
+  await expect(page.locator('.cost-range').first().locator('.cost-euros')).toContainText('0,11');
+});
 test('partial and missing prices never masquerade as zero or as a complete cost', async ({ page, baseURL }) => {
   await dashboard(page, baseURL, 'charging');
   await page.goto('/energia');
@@ -112,6 +122,8 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
     await expect(recent).toContainText(label);
     if (name === 'charge-partial') {
       await expect(recent).toContainText('0,04');
+      await expect(page.locator('.cost-readout')).toContainText('10,00');
+      await expect(page.locator('.cost-readout')).toContainText('Hinnoiteltu osuus');
       const bar = page.locator('.cost-bar.charged').first();
       await expect(bar.locator('i')).toHaveCSS('background-image', /rgb\(172, 215, 255\).*rgb\(88, 144, 209\)/);
       await bar.click();

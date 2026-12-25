@@ -75,6 +75,7 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
               !selection && m.key === 'amount' ? null : (
                 <span className={'cost-figure' + (metric === m ? ' emphasis' : '')} key={m.key}>
                   <Value value={selected[m.key]} unit={m.unit} precision={m.key === 'grid' ? 1 : 2} />
+                  {m.key === 'rate' && selected.partial && selected.rate !== null && <em>Hinnoiteltu osuus</em>}
                   {m.key === 'amount' && selected.partial && (
                     <em>{selected.amount === null ? 'Hinta puuttuu' : 'Osasumma'}</em>
                   )}

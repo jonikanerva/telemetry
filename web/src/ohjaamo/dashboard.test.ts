@@ -231,7 +231,8 @@ describe('rolling measurements', () => {
     expect(priced.rate).toBeCloseTo(9);
     expect(priced.amount).toBeCloseTo(0.36);
     b.home.incomplete = true;
-    expect(costOf([a, b]).rate).toBeNull();
+    b.home.priced_kwh = 2;
+    expect(costOf([a, b]).rate).toBeCloseTo(12);
     expect(costOf([a, b]).partial).toBe(true);
     expect(costGroups([a, b], 90)).toHaveLength(1);
   });
