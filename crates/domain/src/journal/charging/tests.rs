@@ -403,6 +403,31 @@ fn scheduled_ac_uses_only_the_latest_home_flag_on_the_same_uninterrupted_stay() 
 }
 
 #[test]
+fn conflicting_places_during_charging_cannot_restore_home_pricing() {
+    let states = [(25000, Charging), (25100, Stopped)];
+    for field in [WORK, FAVORITE] {
+        let mut rows = vec![
+            (HOME, -120_000, 1.0),
+            (AC, 25000, 7.0),
+            (GRID, 25000, 1.0),
+            (GRID, 25100, 1.2),
+            (field, 25010, 0.0),
+        ];
+        assert_eq!(history(&states, &rows, &[]).sessions[0].place, Place::Home);
+        for t in [25005, 25015] {
+            rows.push((field, t, 1.0));
+            let h = history(&states, &rows, &[]);
+            assert_eq!(h.sessions[0].place, Place::Unknown);
+            assert_eq!(
+                crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC),
+                []
+            );
+            rows.pop();
+        }
+    }
+}
+
+#[test]
 fn multi_day_home_stay_before_the_page_requires_continuous_evidence() {
     let states = [(25000, Charging), (25100, Stopped)];
     let rows = [

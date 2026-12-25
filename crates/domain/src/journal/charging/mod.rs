@@ -206,7 +206,7 @@ impl Timeline {
             if detail.mode == Mode::Ac
                 && detail.place == Place::Unknown
                 && !history.truncated
-                && !evidence.rows.iter().any(|(id, _)| *id == HOME)
+                && evidence.allows_prior_home()
                 && parked_at_home(&signals[..start], prior_home, gears, gaps, activity.start)
             {
                 detail.place = Place::Home;
@@ -342,6 +342,17 @@ impl Evidence<'_> {
             module_max: first(HOT),
             pauses: self.active.len().saturating_sub(1),
         }
+    }
+
+    // Unknown can mean disagreement. A positive observation at another
+    // place still rules out reusing a home flag from before the charge.
+    fn allows_prior_home(&self) -> bool {
+        !self.rows.iter().any(|(id, row)| {
+            *id == HOME
+                || (matches!(*id, WORK | FAVORITE)
+                    && row.value.value_type == 6
+                    && row.value.bool_value == Some(true))
+        })
     }
 
     // Explicit session evidence takes precedence over earlier observations.
