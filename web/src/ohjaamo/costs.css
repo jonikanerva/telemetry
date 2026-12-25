@@ -849,3 +849,10 @@
     font-size: 11px;
   }
 }
+
+.cost-normal {
+  position: relative;
+}
+.cost-range:has(.cost-normal em) {
+  padding-bottom: 22px;
+}

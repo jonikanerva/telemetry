@@ -79,7 +79,13 @@ export function windowSummary(data: Journal, count: number) {
     rows.length < count ||
     (!rows[0]?.usage.length && !data.earlier && !data.days.some((d) => d.date < start && d.usage.length > 0));
   const charge = costOf(rows);
-  const batteryPer100 = measured && km !== null && km > 0 && total >= 0 && !partial ? (100 * total) / km : null;
+  // When a drive straddles the window, use only whole measured drives
+  // for a separately labelled driving estimate. Never mix in idle use.
+  const driveOnly = km === null;
+  const whole = drives.filter((d) => !clippedDrives.has(d.event.start));
+  const estimateKm = km ?? whole.reduce((n, d) => n + (d.event.values.distance_km ?? 0), 0);
+  const estimateKwh = driveOnly ? whole.reduce((n, d) => n + (byEvent.get(d.event.start) ?? 0), 0) : total;
+  const batteryPer100 = measured && estimateKm > 0 && estimateKwh >= 0 ? (100 * estimateKwh) / estimateKm : null;
   const gridPer100 = batteryPer100 !== null && charge.efficiency !== null ? batteryPer100 / charge.efficiency : null;
   const per100 = gridPer100 !== null && charge.rate !== null ? (gridPer100 * charge.rate) / 100 : null;
   return {
@@ -92,6 +98,8 @@ export function windowSummary(data: Journal, count: number) {
     measured,
     partial,
     charge,
+    driveOnly,
+    estimateKm,
     batteryPer100,
     gridPer100,
     per100,

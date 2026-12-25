@@ -319,7 +319,7 @@ impl Evidence<'_> {
             ac.clear();
         }
         let grid = if mode == Mode::Ac && !self.truncated {
-            self.grid(&event, energy)
+            self.grid(&event)
         } else {
             Grid::default()
         };
@@ -408,7 +408,7 @@ impl Evidence<'_> {
         points
     }
 
-    fn grid(&self, event: &Entry, energy: Readings) -> Grid {
+    fn grid(&self, event: &Entry) -> Grid {
         let mut grid = Grid::default();
         for pair in self.trace(GRID).windows(2) {
             let [a, b] = pair else { continue };
@@ -425,25 +425,41 @@ impl Evidence<'_> {
                 kwh: b.value - a.value,
             });
         }
-        if let SessionEnd::Ended(end) = event.end {
-            grid.complete = !event.data_loss
-                && !grid.decreased
-                && grid
-                    .intervals
-                    .first()
-                    .is_some_and(|s| s.from == event.start)
-                && grid.intervals.last().is_some_and(|s| s.to == end)
-                && grid.intervals.windows(2).all(|p| p[0].to == p[1].from);
-            if grid.complete
-                && energy.start.is_some_and(|s| s.at == event.start)
-                && energy.end.is_some_and(|s| s.at == end)
-                && let (Some(kwh), Some(gain)) = (grid.subtotal(), energy.change())
-                && kwh > 0.0
-                && (0.0..=kwh).contains(&gain)
+        if let SessionEnd::Ended(end) = event.end
+            && !event.data_loss
+            && !grid.decreased
+            && self.active.len() == 1
+            && let (Some(first), Some(last)) = (grid.intervals.first(), grid.intervals.last())
+            && grid.intervals.windows(2).all(|p| p[0].to == p[1].from)
+        {
+            grid.complete = first.from == event.start && last.to == end;
+            // Counter and battery readings have independent clocks. Compare
+            // only the common metered span, never extrapolate to session edges.
+            let battery = self.trace(ENERGY);
+            if let (Some(kwh), Some(a), Some(b)) = (
+                grid.subtotal(),
+                battery_at(&battery, first.from),
+                battery_at(&battery, last.to),
+            ) && kwh > 0.0
+                && (0.0..=kwh).contains(&(b - a))
             {
-                grid.efficiency_percent = Some(gain / kwh * 100.0);
+                grid.efficiency_percent = Some((b - a) / kwh * 100.0);
             }
         }
         grid
     }
+}
+
+fn battery_at(series: &[Point], at: Timestamp) -> Option<f64> {
+    let index = series.partition_point(|p| p.at < at);
+    let b = series.get(index)?;
+    if b.at == at {
+        return Some(b.value);
+    }
+    let a = series.get(index.checked_sub(1)?)?;
+    if !b.join {
+        return None;
+    }
+    let share = at.duration_since(a.at).as_secs_f64() / b.at.duration_since(a.at).as_secs_f64();
+    Some(a.value + share * (b.value - a.value))
 }

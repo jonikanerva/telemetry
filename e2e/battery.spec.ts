@@ -58,6 +58,7 @@ test('a sparse battery report keeps loss markers, independent temperature eviden
   await page.goto('/energia/akku?jakso=7d');
   await expect(page.getByText('Varaushistoriassa on mittauskatkoja.')).toBeVisible();
   await expect(page.locator('.battery-more')).toContainText('7–12 °C');
+  await expect(page.getByText('Viime latauksen häviö')).toHaveCount(0);
   await expect(page.locator('.capacity')).toContainText('76 kWh');
   await page.locator('.capacity summary').click();
   await expect(page.locator('.capacity-stats')).toBeVisible();

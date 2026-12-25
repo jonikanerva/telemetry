@@ -133,7 +133,8 @@ test('a partial usage day labels its subtotal and omits unsupported cost and los
   await expect(page.locator('.cost-normal').first()).toContainText('–');
   await page.locator('[aria-controls="cost-method"]').click();
   await expect(page.locator('#cost-method')).toContainText('Arvioon tarvitaan riittävät mittaukset.');
-  await expect(page.locator('#cost-method')).not.toContainText('kWh / 100 km');
+  await expect(page.locator('#cost-method')).toContainText('40 km · 12,4 kWh / 100 km');
+  await expect(page.locator('#cost-method')).not.toContainText('kWh / 100 km lataushäviöineen');
   await page.goto('/energia/energiankaytto?jakso=7d');
   await expect(page.getByText('Mitattu osuus')).toBeVisible();
   await expect(page.locator('.use-split')).toHaveCount(0);

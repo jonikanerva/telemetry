@@ -84,6 +84,8 @@ test('earlier loss does not hide a live charge, and an overnight stay keeps ever
   const charges = page.locator('.charge-breakdown');
   await expect(charges).toHaveCount(5);
   await expect(charges.last()).toContainText('Kesken');
+  await expect(charges.last().locator('summary > strong')).toHaveCount(0);
+  await expect(charges.last().getByText('Hyötysuhde')).toHaveCount(0);
   await expect(charges.filter({ hasText: 'DC-lataus' }).first()).not.toContainText('€');
   const home = charges.filter({ hasText: 'Kotilataus' }).first();
   await home.locator('summary').click();
@@ -144,6 +146,8 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
   const home = page.locator('.charge-breakdown').filter({ hasText: 'Kotilataus' }).first();
   await home.locator('summary').click();
   await expect(home).toContainText('Kotilatauksen hintaa ei saatu');
+  await expect(home.getByText('Keskihinta')).toHaveCount(0);
+  await expect(home.locator('summary > strong')).toHaveCount(0);
   await expect(home).toContainText('0,72 kWh');
 });
 

@@ -3871,7 +3871,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Battery change over charger input, for coincident complete endpoints."
+            "description": "Estimated battery gain over AC input on the same continuous metered interval."
           },
           "energy_end": {
             "oneOf": [

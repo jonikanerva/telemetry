@@ -258,3 +258,21 @@ export function chargeText(c: ChargeDetail) {
   const average = power(c.intervals);
   return average === null ? 'AC-lataus' : (c.grid_complete ? '' : '≈ ') + show(average, 'kW');
 }
+
+export function outsideDuring(stay: Stay, series: CalendarSeries | undefined) {
+  const from = Date.parse(stay.start),
+    to = Date.parse(stay.until);
+  const readings = stay.items.flatMap(({ event: { values } }) =>
+    [values.temperature_start_c, values.temperature_end_c].flatMap((r) => (r ? [r] : [])),
+  );
+  for (const point of series?.history ?? []) {
+    if (point.value !== null) readings.push({ at: point.created_at, value: point.value });
+  }
+  const inside = readings
+    .filter((r) => Date.parse(r.at) >= from && Date.parse(r.at) <= to)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const first = inside[0]?.value,
+    last = inside.at(-1)?.value;
+  if (first === undefined) return null;
+  return first === last ? show(first, '°C') : show(first) + ' → ' + show(last, '°C');
+}

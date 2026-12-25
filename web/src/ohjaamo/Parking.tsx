@@ -30,6 +30,7 @@ import {
   powerDrop,
   powerPoints,
   parkingDots,
+  outsideDuring,
   stayName,
   readingChange,
   seriesChange,
@@ -37,10 +38,6 @@ import {
   type Stay,
 } from './stays.js';
 
-function amount(c: ChargeDetail) {
-  if (c.cost.state !== 'estimate') return '–';
-  return (c.cost.complete ? '' : 'Osasumma ') + euros(c.cost.euros);
-}
 function ChargeTag({ stay, charges }: { readonly stay: Stay; readonly charges: readonly ChargeDetail[] }) {
   const first = charges[0];
   if (!stay.charges.length) return <span className="stop-idle" />;
@@ -215,10 +212,20 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
     c.place === 'home' && c.mode === 'ac' ? 'Kotilataus' : dc ? 'DC-lataus' : c.mode === 'ac' ? 'AC-lataus' : 'Lataus';
   const pct = readingChange(e.values.soc_start_percent, e.values.soc_end_percent);
   const price =
-    c.cost.state === 'estimate' && c.cost.complete && c.cost.priced_kwh > 0
+    c.cost.state === 'estimate' && c.cost.priced_kwh > 0
       ? formatFixed((c.cost.euros * 100) / c.cost.priced_kwh, 2) + ' c/kWh'
-      : '–';
+      : null;
   const avg = c.mode === 'ac' ? power(c.intervals) : null;
+  const kw = dc ? c.peak : avg;
+  const metrics = [
+    ['Verkosta', c.grid_kwh === null ? null : show(c.grid_kwh, 'kWh', 2)],
+    ['Akkuun', e.values.energy_change_kwh === null ? null : show(e.values.energy_change_kwh, 'kWh', 2)],
+    ['Keskihinta', price],
+    [
+      'Hyötysuhde',
+      c.efficiency_percent === null ? null : (c.grid_complete ? '' : '≈ ') + show(c.efficiency_percent, '%'),
+    ],
+  ].filter(([, value]) => value !== null);
   const markers = drop
     ? [
         { at: (drop.start + drop.at) / 2, value: drop.before, label: show(drop.before, 'kW') },
@@ -238,12 +245,19 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
         <span className="event-duration">
           {e.end ? duration(e.start, e.end) : e.state === 'end_unknown' ? 'Loppu ei tiedossa' : 'Kesken'}
         </span>
-        <span className="event-gain">{pct === null ? '–' : formatSigned(pct) + ' %'}</span>
-        <span className="event-kw">
-          <small>{dc ? 'Huipputeho' : c.grid_complete ? 'Keskiteho' : 'Mitattu osuus'}</small>
-          <b>{show(dc ? c.peak : avg, 'kW')}</b>
-        </span>
-        <strong>{amount(c)}</strong>
+        {pct !== null && <span className="event-gain">{formatSigned(pct)} %</span>}
+        {kw !== null && (
+          <span className="event-kw">
+            <small>{dc ? 'Huipputeho' : c.grid_complete ? 'Keskiteho' : 'Mitattu osuus'}</small>
+            <b>{show(kw, 'kW')}</b>
+          </span>
+        )}
+        {c.cost.state === 'estimate' && (
+          <strong>
+            {!c.cost.complete && <small>Osasumma</small>}
+            {euros(c.cost.euros)}
+          </strong>
+        )}
         <Glyph name="down" size={18} className="deco-down" />
       </summary>
       <div className="charge-expanded">
@@ -267,24 +281,16 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
             {...(dc ? {} : { reference: 11 })}
           />
         </figure>
-        <div className="stop-charge-values">
-          <span>
-            <small>Verkosta</small>
-            <b>{show(c.grid_kwh, 'kWh', 2)}</b>
-          </span>
-          <span>
-            <small>Akkuun</small>
-            <b>{show(e.values.energy_change_kwh, 'kWh', 2)}</b>
-          </span>
-          <span>
-            <small>Keskihinta</small>
-            <b>{price}</b>
-          </span>
-          <span>
-            <small>Hyötysuhde</small>
-            <b>{show(c.efficiency_percent, '%')}</b>
-          </span>
-        </div>
+        {metrics.length > 0 && (
+          <div className="stop-charge-values">
+            {metrics.map(([name, value]) => (
+              <span key={name}>
+                <small>{name}</small>
+                <b>{value}</b>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       {c.cost.state === 'estimate' && !c.cost.complete && (
         <p className="charge-missing">
@@ -398,10 +404,7 @@ function StayInfo({ s }: { readonly s: Stay }) {
   const percent = liveUse(s, signals?.soc_percent, s.points, calendar.data?.gaps);
   const energy = liveUse(s, signals?.energy_remaining_kwh, s.kwh, calendar.data?.gaps);
   const km = reach(energy, rate);
-  const start = s.items[0]?.event.values.temperature_start_c?.value,
-    end = s.items.at(-1)?.event.values.temperature_end_c?.value;
-  const temperatures =
-    start === undefined ? show(end, '°C') : show(start) + (end === undefined ? ' °C' : ' → ' + show(end, '°C'));
+  const temperatures = outsideDuring(s, signals?.outside_temp_c);
   const last = dots.at(-1)?.value;
   const tracks = [{ title: 'Varaustaso', color: 'var(--accent)', dots }];
   const events = activities(s);
@@ -490,9 +493,11 @@ function StayInfo({ s }: { readonly s: Stay }) {
           ))}
           <Climate s={s} series={signals?.energy_remaining_kwh} gaps={calendar.data?.gaps} />
           <div className="context-stop">
-            <span>
-              <Glyph name="therm" size={19} /> Ulkona <b>{temperatures}</b>
-            </span>
+            {temperatures && (
+              <span>
+                <Glyph name="therm" size={19} /> Ulkona <b>{temperatures}</b>
+              </span>
+            )}
             <span>
               <Glyph name="battery" size={19} />
               {s.end ? 'Varaus lähtiessä' : 'Viimeisin varaus'} <b>{show(last, '%')}</b>

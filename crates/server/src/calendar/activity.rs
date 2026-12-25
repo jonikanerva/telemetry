@@ -267,7 +267,6 @@ fn home(day: &Day, rows: &Rows, prices: Option<&Historical>) -> DailyCharge {
                 .grid
                 .efficiency_percent
                 .filter(|n| *n > 0.0 && *n <= 100.0)
-                && s.grid.complete
                 && !s.event.data_loss
             {
                 charge.matched_grid_kwh += i.kwh;

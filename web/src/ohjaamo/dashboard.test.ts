@@ -24,7 +24,7 @@ import { costGroups, costOf, windowSummary } from './reports.js';
 import { energySearch, historySearch } from './search.js';
 import { usageValues } from './Usage.js';
 import { probeTime } from './Plot.js';
-import { buildStays, chargeText, power, powerDrop, parkingDots, liveUse } from './stays.js';
+import { buildStays, chargeText, power, powerDrop, parkingDots, liveUse, outsideDuring } from './stays.js';
 
 const at = (minute: number) => new Date(Date.parse('2026-11-24T04:30:00Z') + minute * 60000).toISOString();
 it('prefixes Helsinki dates with a weekday and keeps relative terms across midnight', () => {
@@ -192,6 +192,13 @@ describe('battery and charging', () => {
     after.event.values.energy_change_kwh = null;
     expect(buildStays(report([before, boost, after]), true)[0]?.kwh).toBeNull();
   });
+  it('reads the outside temperature inside a stay even when event boundaries have none', () => {
+    const [stay] = buildStays(report([item('parked', 10, 45, 50, 49, -0.7)]), true);
+    if (!stay) throw new Error('test data');
+    expect(outsideDuring(stay, samples([9, null, 8], [0, 30, 50]))).toBeNull();
+    expect(outsideDuring(stay, samples([9, 0, 8], [0, 30, 50]))).toBe('0 °C');
+    expect(outsideDuring(stay, samples([9, 3, 1, 8], [0, 20, 35, 50]))).toBe('3 → 1 °C');
+  });
   it('filters only completed stays shorter than fifteen minutes', () => {
     expect(buildStays(report([item('parked', 0, 14, 55, 54, -0.7)]), true)).toHaveLength(0);
     expect(buildStays(report([item('parked', 0, 15, 55, 54, -0.7)]), true)).toHaveLength(1);
@@ -235,6 +242,19 @@ describe('rolling measurements', () => {
     expect(costOf([a, b]).rate).toBeCloseTo(12);
     expect(costOf([a, b]).partial).toBe(true);
     expect(costGroups([a, b], 90)).toHaveLength(1);
+  });
+  it('prices measured use with matching losses and the rate of the priced share', () => {
+    const d = dateRow('2026-11-24');
+    d.incomplete = true;
+    d.home = { grid_kwh: 10, priced_kwh: 5, euros: 0.5, matched_grid_kwh: 10, matched_gain_kwh: 8, incomplete: true };
+    d.usage = [
+      { from: at(0), allocation: { kind: 'drive', start: at(0) }, kwh: 4 },
+      { from: at(60), allocation: { kind: 'parked', start: at(60) }, kwh: 1 },
+    ];
+    const journal = report([item('drive', 0, 60, 78, 72, -4)], [d]);
+    expect(windowSummary(journal, 30)).toMatchObject({ partial: true, driveOnly: false, per100: 2.5 });
+    d.home.priced_kwh = 0;
+    expect(windowSummary(journal, 30).per100).toBeNull();
   });
   it('only includes overnight pairs fully within the range', () => {
     const d = dateRow('2026-11-25');
@@ -401,7 +421,9 @@ it('ranks an opening-midnight drive by its in-range energy but withholds unmatch
   expect(current.trips.map(current.rideAmount)).toEqual([4, 5]);
   expect(current.km).toBeNull();
   expect(current.distance).toBeNull();
-  expect(windowSummary(journal, 7)).toMatchObject({ batteryPer100: null, gridPer100: null, per100: null });
+  const estimate = windowSummary(journal, 7);
+  expect(estimate).toMatchObject({ driveOnly: true, estimateKm: 20, batteryPer100: 20 });
+  expect(estimate.per100).toBeCloseTo(2 / 0.9);
 });
 
 describe('energy measured before the rolling window opens', () => {
@@ -452,7 +474,8 @@ describe('energy measured before the rolling window opens', () => {
       expect(usage.total).toBe(9);
       expect(usage.km).toBeNull();
       expect(usage.distance).toBeNull();
-      expect(summary).toMatchObject({ batteryPer100: null, gridPer100: null, per100: null });
+      expect(summary).toMatchObject({ driveOnly: true, estimateKm: 20, batteryPer100: 20 });
+      expect(summary.per100).toBeCloseTo(2 / 0.9);
     },
   );
 
