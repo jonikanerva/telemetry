@@ -14,6 +14,15 @@ fn at(second: i64) -> Timestamp {
 }
 
 fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &[i64]) -> History {
+    with_gears(states, samples, losses, &[])
+}
+
+fn with_gears(
+    states: &[(i64, ChargeState)],
+    samples: &[(i32, i64, f64)],
+    losses: &[i64],
+    shifts: &[(i64, Gear)],
+) -> History {
     let period = Period::ending_on(
         "1970-01-01".parse().unwrap(),
         1,
@@ -26,7 +35,11 @@ fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &
         states.iter().rev().map(|&(s, v)| (at(s), v)).collect(),
         100,
     );
-    let gears = gear_input(None, Vec::new(), 100);
+    let gears = gear_input(
+        None,
+        shifts.iter().rev().map(|&(t, g)| (at(t), g)).collect(),
+        100,
+    );
     let rows: Vec<_> = samples
         .iter()
         .map(|&(field, t, v)| {
@@ -65,7 +78,8 @@ fn history(states: &[(i64, ChargeState)], samples: &[(i32, i64, f64)], losses: &
             .collect(),
         truncated: false,
     };
-    Timeline::charges(&gears, &states, &period, period.now).charging(&period, &states, &rows, &gaps)
+    Timeline::charges(&gears, &states, &period, period.now)
+        .charging(&period, &states, &gears, &rows, &gaps)
 }
 
 #[test]
@@ -174,7 +188,7 @@ fn pauses_resets_invalid_markers_and_losses_break_counter_coverage() {
     );
     assert_eq!(h.sessions.len(), 1);
     let s = &h.sessions[0];
-    assert_eq!((s.place, s.mode, s.pauses), (Place::Unknown, Mode::Ac, 1));
+    assert_eq!((s.place, s.mode, s.pauses), (Place::Home, Mode::Ac, 1));
     assert!(!s.ac[1].join);
     assert!(s.event.data_loss && s.grid.decreased && !s.grid.complete);
     assert_eq!(s.grid.subtotal(), Some(3.0));
@@ -347,4 +361,40 @@ fn overlapping_restarts_are_compared_in_level_order() {
         (overlap.first_seconds, overlap.second_seconds),
         (48.0, 60.0)
     );
+}
+
+#[test]
+fn scheduled_ac_uses_only_the_latest_home_flag_on_the_same_uninterrupted_stay() {
+    let charge = [(25000, Charging), (25100, Stopped)];
+    let rows = [
+        (HOME, 100, 1.0),
+        (AC, 25000, 7.0),
+        (GRID, 25000, 1.0),
+        (GRID, 25100, 1.2),
+    ];
+    let parked = [(50, Gear::Park), (24990, Gear::Park)];
+    let h = with_gears(&charge, &rows, &[], &parked);
+    assert_eq!(h.sessions[0].place, Place::Home);
+    assert_eq!(
+        crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC).len(),
+        1
+    );
+    for shifts in [
+        [(110, Gear::Moving), (200, Gear::Park)],
+        [(90, Gear::Moving), (200, Gear::Park)],
+    ] {
+        assert_eq!(
+            with_gears(&charge, &rows, &[], &shifts).sessions[0].place,
+            Place::Unknown
+        );
+    }
+    assert_eq!(
+        history(&charge, &rows, &[24500]).sessions[0].place,
+        Place::Unknown
+    );
+    for t in [24900, 25020] {
+        let mut away = rows.to_vec();
+        away.push((HOME, t, 0.0));
+        assert_ne!(history(&charge, &away, &[]).sessions[0].place, Place::Home);
+    }
 }

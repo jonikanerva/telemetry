@@ -13,7 +13,7 @@ use crate::battery::{
 };
 use crate::calendar::{MAX_HISTORY, Period};
 use crate::charge::{ChargeInput, ChargeState, SessionEnd};
-use crate::consumption::{GearInput, Samples, ValueField, lookback_start, sample};
+use crate::consumption::{Before, Gear, GearInput, Samples, ValueField, lookback_start, sample};
 use crate::snapshot::SnapshotField;
 use jiff::{SignedDuration, Timestamp};
 
@@ -125,12 +125,21 @@ impl Timeline {
         timeline
     }
 
+    /// Include the previous night for scheduled charging. Apply the same
+    /// bound to each session regardless of where a calendar page starts.
+    #[must_use]
+    pub fn charging_window(&self) -> Option<(Timestamp, Timestamp)> {
+        let (_, end) = self.sample_window()?;
+        Some((place_from(self.activities.first()?.start), end))
+    }
+
     /// The caller reads at most `MAX_HISTORY` + 1 rows per field.
     #[must_use]
     pub fn charging(
         &self,
         period: &Period,
         states: &ChargeInput,
+        gears: &GearInput,
         rows: &[(i32, SignalRow<'_>)],
         gaps: &Limited<Gap>,
     ) -> History {
@@ -138,7 +147,7 @@ impl Timeline {
             truncated: self.truncated || gaps.truncated,
             ..History::default()
         };
-        let Some((from, end)) = self.sample_window() else {
+        let Some((from, end)) = self.charging_window() else {
             return history;
         };
         let mut values = Vec::new();
@@ -200,10 +209,56 @@ impl Timeline {
                 gaps,
                 truncated: history.truncated,
             };
-            history.sessions.push(evidence.detail(event, energy));
+            let mut detail = evidence.detail(event, energy);
+            if detail.mode == Mode::Ac
+                && detail.place == Place::Unknown
+                && !history.truncated
+                && !evidence.rows.iter().any(|(id, _)| *id == HOME)
+                && parked_at_home(&signals[..start], gears, gaps, activity.start)
+            {
+                detail.place = Place::Home;
+            }
+            history.sessions.push(detail);
         }
         history
     }
+}
+
+fn place_from(start: Timestamp) -> Timestamp {
+    start
+        .checked_sub(SignedDuration::from_hours(24))
+        .unwrap_or(Timestamp::MIN)
+}
+
+// A wake-up often reports home before the charger starts. Use only the
+// latest flag on this stay. A repeated P does not start another stay.
+fn parked_at_home(
+    before: &[(i32, SignalRow<'_>)],
+    gears: &GearInput,
+    gaps: &Limited<Gap>,
+    start: Timestamp,
+) -> bool {
+    let first = before.partition_point(|(_, row)| row.times.created_at < place_from(start));
+    let Some((_, home)) = before[first..].iter().rev().find(|(id, _)| *id == HOME) else {
+        return false;
+    };
+    let at = home.times.created_at;
+    if home.value.value_type != 6
+        || home.value.bool_value != Some(true)
+        || gaps.items.iter().any(|g| g.from <= start && g.to >= at)
+    {
+        return false;
+    }
+    let prior = gears.readings.partition_point(|(t, _)| *t <= at);
+    let parked = gears.readings[..prior].last().map_or(
+        matches!(gears.before, Before::Nothing | Before::Reading(Gear::Park)),
+        |(_, gear)| *gear == Gear::Park,
+    );
+    parked
+        && !gears.readings[prior..]
+            .iter()
+            .take_while(|(t, _)| *t <= start)
+            .any(|(_, gear)| *gear == Gear::Moving)
 }
 
 fn intervals(
@@ -282,8 +337,7 @@ impl Evidence<'_> {
         }
     }
 
-    // Only explicit observations during this session count. Never carry
-    // a location from before arrival, or assume absence means away.
+    // Explicit session evidence takes precedence over earlier observations.
     fn place(&self) -> Place {
         let flag = |field| {
             let mut values = self

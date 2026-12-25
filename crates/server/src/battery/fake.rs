@@ -417,7 +417,7 @@ impl crate::calendar::CalendarSource for FakeSource {
             Ok(charging::Rows {
                 generated_at: period.now,
                 status: current,
-                history: timeline.charging(&period, &states, &rows, &gaps),
+                history: timeline.charging(&period, &states, &gears, &rows, &gaps),
                 gaps,
             })
         })
