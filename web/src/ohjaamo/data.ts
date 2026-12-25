@@ -66,6 +66,18 @@ export function tripName(item: ActivityItem) {
   if (b) return '… → ' + b;
   return 'Ajo';
 }
+export function tripHeading(item: ActivityItem, today?: string) {
+  const { start, end } = item.event;
+  const when = periodTime(start, end);
+  const date = today ? clockDate(day(start), today) : null;
+  if (item.origin && item.destination) {
+    return { title: tripName(item), detail: date ? date + ' ' + when : when };
+  }
+  const from = { home: 'Lähtö kotoa', work: 'Lähtö työpaikalta', favorite: 'Lähtö suosikista' };
+  const to = { home: 'Saapuminen kotiin', work: 'Saapuminen työpaikalle', favorite: 'Saapuminen suosikkiin' };
+  const location = item.origin ? from[item.origin] : item.destination ? to[item.destination] : null;
+  return { title: when, detail: [date, location].filter(Boolean).join(' · ') };
+}
 export function clockDate(date: string, today: string) {
   if (date === today) return t.today;
   if (date === adjust(today, -1)) return t.yesterday;

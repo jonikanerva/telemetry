@@ -51,9 +51,9 @@ for (const size of sizes) {
       const dial = page.getByRole('link', { name: /Varaushistoria/ });
       await expect(dial).toContainText('54%');
       await expect(dial).toContainText('214 km');
-      await expect(dial).toContainText('Viime ajojen kulutuksella');
-      await expect(dial).toContainText('Teslan nimellisarvio 245 km');
-      await expect(dial).toContainText('Akkulukema tänään klo 13:55');
+      await expect(dial).not.toContainText('Viime ajojen kulutuksella');
+      await expect(dial).toContainText('Teslan arvio 245 km');
+      await expect(dial).not.toContainText('Akkulukema');
       await expect(page.locator('.temps')).toContainText('12–15 °C');
       await expect(page.locator('.odometer')).toContainText('12 801 km');
       await expect(page.locator('.pressure b')).toHaveCount(4);
@@ -160,7 +160,7 @@ test('a cut loss list removes the personal estimate from every consumer and keep
   const dial = page.getByRole('link', { name: /Varaushistoria/ });
   await expect(dial.locator('.dial-numbers b')).toHaveText('–');
   await expect(dial).toContainText('Ajotiedot ovat vajaat.');
-  await expect(dial).toContainText('Teslan nimellisarvio 245 km');
+  await expect(dial).toContainText('Teslan arvio 245 km');
   await accessible(page);
   await dial.click();
   const estimates = page.locator('.distance-est');
@@ -175,7 +175,7 @@ test('a cut loss list removes the personal estimate from every consumer and keep
   await expect(page.locator('.battery-endpoint.now .reading-pair > span')).toHaveText('–');
   await expect(page.locator('.price-sub')).not.toContainText('€/100 km');
 });
-test('an overdue vehicle keeps both historical estimates and their observation time', async ({ page, baseURL }) => {
+test('an overdue vehicle keeps both range estimates and warns about stale readings', async ({ page, baseURL }) => {
   await dashboard(page, baseURL, 'ohjaamo');
   await page.route('**/api/v1/snapshot', async (r) => {
     const response = await r.fetch();
@@ -187,7 +187,7 @@ test('an overdue vehicle keeps both historical estimates and their observation t
   const dial = page.getByRole('link', { name: /Varaushistoria/ });
   await expect(page.getByText('Auton tiedot ovat vanhentuneet.')).toBeVisible();
   await expect(dial).toContainText('214 km');
-  await expect(dial).toContainText('Akkulukema tänään klo 13:55');
+  await expect(dial).not.toContainText('Akkulukema');
   await dial.click();
   await expect(page.getByText('Auton tiedot ovat vanhentuneet.')).toBeVisible();
   await expect(page.locator('.distance-est').first()).toContainText('214 km');
@@ -204,4 +204,25 @@ test('failed archive refresh does not relabel old information as empty', async (
   await scenario(page, baseURL, 'ohjaamo');
   await page.locator('.rail-time').click();
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('recent drives and history use times when the route name is incomplete', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/activity?**', async (r) => {
+    const response = await r.fetch();
+    const body = (await response.json()) as { items: { origin: string | null; destination: string | null }[] };
+    for (const item of body.items) {
+      item.origin = null;
+      item.destination = null;
+    }
+    await r.fulfill({ response, json: body });
+  });
+  await page.goto('/auto');
+  const recent = page.locator('.r-when').first();
+  await expect(recent.locator('b')).toHaveText('17:00 – 17:30');
+  await expect(recent.locator('small')).toHaveText('24.11.');
+  await page.getByRole('link', { name: 'Kaikki ajot' }).click();
+  const first = page.locator('.trip-place').first();
+  await expect(first).toHaveText('17:00 – 17:30');
+  await expect(first.locator('small')).toHaveCount(0);
 });

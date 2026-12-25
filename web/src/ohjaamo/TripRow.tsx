@@ -5,7 +5,7 @@ import { api, unwrap, type ActivityItem, type RouteShape, type TadDrive } from '
 import { tadShare } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
 import { Glyph } from './Glyph.js';
-import { archiveDate, clockDate, day, driveWh, duration, periodTime, show, tadFor, time, tripName } from './data.js';
+import { archiveDate, day, driveWh, duration, show, tadFor, time, tripHeading, tripName } from './data.js';
 import { useOpen } from './detail.js';
 
 export function pctStyle(percent: number): CSSProperties & { '--pct': string } {
@@ -107,12 +107,10 @@ function Batch({
     const evidence = tadFor(tad, item);
     const known = evidence?.kind === 'observed' ? evidence : null;
     const observed = tadShare(evidence) ?? '–';
-    const title = tripName(item);
-    const label = home
-      ? clockDate(day(e.start), today) + ' ' + periodTime(e.start, e.end)
-      : assist
-        ? archiveDate(day(e.start), today) + ' · ' + time(e.start)
-        : periodTime(e.start, e.end);
+    const { title, detail } = assist
+      ? { title: tripName(item), detail: archiveDate(day(e.start), today) + ' · ' + time(e.start) }
+      : tripHeading(item, home ? today : undefined);
+    const label = [detail, e.data_loss && 'Katkos'].filter(Boolean).join(' · ');
     const a = v.soc_start_percent?.value,
       b = v.soc_end_percent?.value;
     return (
@@ -135,10 +133,7 @@ function Batch({
         <Mini shape={shapes.data?.shapes[start - base + i]} />
         <span className={home ? 'r-when' : 'trip-place'}>
           <b>{title}</b>
-          <small>
-            {label}
-            {e.data_loss ? ' · Katkos' : ''}
-          </small>
+          {label && <small>{label}</small>}
         </span>
         <span className={home ? 'r-km' : 'trip-distance'}>
           <b>{show(v.distance_km, 'km')}</b>
