@@ -226,3 +226,22 @@ test('recent drives and history use times when the route name is incomplete', as
   await expect(first).toHaveText('17:00 – 17:30');
   await expect(first.locator('small')).toHaveCount(0);
 });
+
+test('a long named route fits the recent drive row on a narrow phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/activity?**', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { items: { origin: string | null; destination: string | null }[] };
+    for (const item of body.items) {
+      if (item.origin === 'work' && item.destination === 'home') item.destination = 'favorite';
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/auto');
+  const title = page.locator('.row-trip .r-when b').first();
+  await expect(title).toHaveText('Työpaikka → Suosikki');
+  await page.evaluate(() => document.fonts.ready);
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await accessible(page);
+});
