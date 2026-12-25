@@ -78,8 +78,11 @@ fn with_gears(
             .collect(),
         truncated: false,
     };
-    Timeline::charges(&gears, &states, &period, period.now)
-        .charging(&period, &states, &gears, &rows, &gaps)
+    let timeline = Timeline::charges(&gears, &states, &period, period.now);
+    let home = timeline
+        .sample_window()
+        .and_then(|(a, _)| prior_home(&rows, at(-2_592_000), a));
+    timeline.charging(&period, &states, &gears, home, &rows, &gaps)
 }
 
 #[test]
@@ -397,4 +400,43 @@ fn scheduled_ac_uses_only_the_latest_home_flag_on_the_same_uninterrupted_stay() 
         away.push((HOME, t, 0.0));
         assert_ne!(history(&charge, &away, &[]).sessions[0].place, Place::Home);
     }
+}
+
+#[test]
+fn multi_day_home_stay_before_the_page_requires_continuous_evidence() {
+    let states = [(25000, Charging), (25100, Stopped)];
+    let rows = [
+        (HOME, -120_000, 1.0),
+        (AC, 25000, 7.0),
+        (GRID, 25000, 1.0),
+        (GRID, 25100, 1.2),
+    ];
+    let parked = [(-120_100, Gear::Park), (24990, Gear::Park)];
+    let h = with_gears(&states, &rows, &[], &parked);
+    assert_eq!(h.sessions[0].place, Place::Home);
+    assert_eq!(
+        crate::pricing::history_ranges(&h, &jiff::tz::TimeZone::UTC).len(),
+        1
+    );
+    assert_eq!(
+        with_gears(&states, &rows, &[-110_000], &parked).sessions[0].place,
+        Place::Unknown
+    );
+    let travelled = [(-110_000, Gear::Moving), (-105_000, Gear::Park)];
+    assert_eq!(
+        with_gears(&states, &rows, &[], &travelled).sessions[0].place,
+        Place::Unknown
+    );
+    let mut changed = rows.to_vec();
+    changed.push((HOME, -100_000, 0.0));
+    assert_eq!(
+        history(&states, &changed, &[]).sessions[0].place,
+        Place::Unknown
+    );
+    let mut cut = rows.to_vec();
+    cut.extend((0..MAX_HISTORY).map(|t| (HOME, i64::try_from(t).unwrap(), 1.0)));
+    assert_eq!(
+        history(&states, &cut, &[]).sessions[0].place,
+        Place::Unknown
+    );
 }

@@ -404,20 +404,23 @@ impl crate::calendar::CalendarSource for FakeSource {
             let span = journal::context(&period);
             let (gears, states) = state_readings(&scenario, id, span);
             let timeline = Timeline::charges(&gears, &states, &period, span.1);
-            let (from, to) = charging::bounds(&period, &timeline);
-            let events = events_between(from, to, &facts.events);
-            let gaps = telemetry_web_domain::battery::derive_gaps(&events.losses)
-                .map_err(SourceError::Contract)?;
             let rows: Vec<_> = scenario
                 .signals
                 .iter()
                 .filter(|s| s.vehicle_id == id)
                 .map(|s| (s.field, signal_row(s)))
                 .collect();
+            let home = timeline.sample_window().and_then(|(a, _)| {
+                telemetry_web_domain::journal::charging::prior_home(&rows, span.0, a)
+            });
+            let (from, to) = charging::bounds(&period, &timeline, home);
+            let events = events_between(from, to, &facts.events);
+            let gaps = telemetry_web_domain::battery::derive_gaps(&events.losses)
+                .map_err(SourceError::Contract)?;
             Ok(charging::Rows {
                 generated_at: period.now,
                 status: current,
-                history: timeline.charging(&period, &states, &gears, &rows, &gaps),
+                history: timeline.charging(&period, &states, &gears, home, &rows, &gaps),
                 gaps,
             })
         })

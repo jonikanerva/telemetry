@@ -28,7 +28,7 @@ use telemetry_web_domain::{
     charge::gear_from,
     journal::{
         Timeline,
-        charging::{FIELDS, History},
+        charging::{FIELDS, HOME, History, prior_home},
     },
 };
 
@@ -56,12 +56,13 @@ impl Rows {
 
 // Include losses anywhere in the selection and through both endpoints of
 // an overlapping session. No sample at or beyond the observation cut.
-pub(crate) fn bounds(period: &Period, timeline: &Timeline) -> (Timestamp, Timestamp) {
-    let (_, b) = journal::extended_window(timeline, period).unwrap_or((period.from, period.to));
-    let a = timeline
-        .charging_window()
-        .map_or(period.from, |(from, _)| from);
-    (a.min(period.from), b.max(period.to))
+pub(crate) fn bounds(
+    period: &Period,
+    timeline: &Timeline,
+    home: Option<Timestamp>,
+) -> (Timestamp, Timestamp) {
+    let (a, b) = journal::extended_window(timeline, period).unwrap_or((period.from, period.to));
+    (home.unwrap_or(a).min(a).min(period.from), b.max(period.to))
 }
 
 /// Read the journal state, losses, and measurements in one transaction.
@@ -95,20 +96,27 @@ pub(super) async fn read_in(conn: &mut PgConnection, period: &Period) -> Result<
     let states = read_charges(conn, id, from, to).await?;
     let gears = read_gears(conn, id, gear_from(states.before, from), to).await?;
     let timeline = Timeline::charges(&gears, &states, period, to);
-    let (start, stop) = bounds(period, &timeline);
+    // Only the home flag needs the longer stay context. Keep high-rate
+    // measurements within their own per-field limits.
+    let home = if let Some((a, _)) = timeline.sample_window().filter(|(a, _)| from < *a) {
+        read_history(conn, id, &[HOME], from, a, |rows| prior_home(rows, from, a)).await?
+    } else {
+        None
+    };
+    let (start, stop) = bounds(period, &timeline, home);
     let events = read_events(conn, start, stop).await?;
     let gaps = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
-    let history = if let Some((a, b)) = timeline.charging_window() {
+    let history = if let Some((a, b)) = timeline.sample_window() {
         let exclusive = b
             .checked_add(SignedDuration::from_micros(1))
             .unwrap_or(period.now)
             .min(period.now);
         read_history(conn, id, &FIELDS, a, exclusive, |rows| {
-            timeline.charging(period, &states, &gears, rows, &gaps)
+            timeline.charging(period, &states, &gears, home, rows, &gaps)
         })
         .await?
     } else {
-        timeline.charging(period, &states, &gears, &[], &gaps)
+        timeline.charging(period, &states, &gears, home, &[], &gaps)
     };
     Ok(Rows {
         generated_at: period.now,

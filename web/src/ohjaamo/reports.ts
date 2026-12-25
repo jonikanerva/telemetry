@@ -109,7 +109,7 @@ export function costOf(rows: readonly ActivityDay[]) {
     (partial && priced === 0) || (!grid && !rows.some((d) => d.usage.length > 0))
       ? null
       : sum(rows, (d) => d.home?.euros ?? 0);
-  const rate = !partial && priced > 0 && amount !== null ? (100 * amount) / priced : null;
+  const rate = priced > 0 && amount !== null ? (100 * amount) / priced : null;
   const gain = sum(rows, (d) => d.home?.matched_gain_kwh ?? 0);
   const matched = sum(rows, (d) => d.home?.matched_grid_kwh ?? 0);
   const efficiency = matched > 0 && gain > 0 ? gain / matched : null;
