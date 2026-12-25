@@ -133,11 +133,37 @@ test('a partial usage day labels its subtotal and omits unsupported cost and los
   await expect(page.locator('.cost-normal').first()).toContainText('–');
   await page.locator('[aria-controls="cost-method"]').click();
   await expect(page.locator('#cost-method')).toContainText('Arvioon tarvitaan riittävät mittaukset.');
-  await expect(page.locator('#cost-method')).toContainText('40 km · 12,4 kWh / 100 km');
+  // Only the complete drives have matching distance and energy (3 kWh over 40.23 km).
+  await expect(page.locator('#cost-method')).toContainText('Arviossa vain kokonaan mitatut ajot.');
+  await expect(page.locator('#cost-method')).toContainText('40 km · 7,5 kWh / 100 km');
   await expect(page.locator('#cost-method')).not.toContainText('kWh / 100 km lataushäviöineen');
   await page.goto('/energia/energiankaytto?jakso=7d');
   await expect(page.getByText('Mitattu osuus')).toBeVisible();
   await expect(page.locator('.use-split')).toHaveCount(0);
   await expect(page.locator('.use-group.use-parked')).not.toContainText('≈');
+  await accessible(page);
+});
+
+test('partial loss evidence labels only the estimate and keeps the complete home cost', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/activity?**', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      days: { home: { matched_grid_kwh: number; matched_gain_kwh: number } | null }[];
+    };
+    for (const { home } of body.days) {
+      if (!home) continue;
+      home.matched_grid_kwh /= 4;
+      home.matched_gain_kwh /= 4;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.goto('/energia');
+  const week = page.locator('.cost-range').first();
+  await expect(week.locator('.cost-normal sup')).toHaveText('*');
+  await expect(week.locator('.cost-euros')).toContainText('0,64');
+  await expect(week.locator('.cost-euros')).not.toContainText('Osasumma');
+  await expect(page.locator('.cost-loss-note')).toContainText('osasta ladattua energiaa');
   await accessible(page);
 });

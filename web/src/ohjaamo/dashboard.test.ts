@@ -256,6 +256,44 @@ describe('rolling measurements', () => {
     d.home.priced_kwh = 0;
     expect(windowSummary(journal, 30).per100).toBeNull();
   });
+  it('keeps interrupted drive energy in the subtotal but out of the whole-drive rate', () => {
+    const d = dateRow('2026-11-24');
+    const interrupted = item('drive', 70, 90, 72, 68, -3);
+    interrupted.event.data_loss = true;
+    d.home = { grid_kwh: 10, priced_kwh: 10, euros: 1, matched_grid_kwh: 10, matched_gain_kwh: 8, incomplete: false };
+    d.usage = [
+      { from: at(0), allocation: { kind: 'drive', start: at(0) }, kwh: 4 },
+      { from: at(70), allocation: { kind: 'unknown' }, kwh: 3 },
+    ];
+    const journal = report([item('drive', 0, 60, 78, 72, -4), interrupted], [d]);
+    expect(windowSummary(journal, 7)).toMatchObject({ total: 7, other: 3, estimateKm: 25, driveOnly: true, per100: 2 });
+  });
+  it('marks partial loss evidence independently of complete pricing', () => {
+    const days = Array.from({ length: 7 }, (_, i) => dateRow('2026-11-' + String(21 + i)));
+    const [first, second] = days;
+    if (!first || !second) throw new Error('test data');
+    first.home = {
+      grid_kwh: 10,
+      priced_kwh: 10,
+      euros: 1,
+      matched_grid_kwh: 10,
+      matched_gain_kwh: 8,
+      incomplete: false,
+    };
+    second.home = {
+      grid_kwh: 30,
+      priced_kwh: 30,
+      euros: 3,
+      matched_grid_kwh: 0,
+      matched_gain_kwh: 0,
+      incomplete: false,
+    };
+    first.usage = [{ from: first.from, allocation: { kind: 'parked', start: first.from }, kwh: 1 }];
+    const summary = windowSummary(report([], days), 7);
+    expect(summary.partial).toBe(false);
+    expect(summary.charge).toMatchObject({ amount: 4, rate: 10, efficiency: 0.8, partial: false, partialLoss: true });
+    expect(costOf([first]).partialLoss).toBe(false);
+  });
   it('only includes overnight pairs fully within the range', () => {
     const d = dateRow('2026-11-25');
     d.usage = [

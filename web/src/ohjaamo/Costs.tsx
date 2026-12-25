@@ -163,7 +163,8 @@ function Comparison({
 }) {
   const { period, choose } = usePeriod(30),
     [help, toggle] = useState(false);
-  const selected = windowSummary(data, period);
+  const summaries = dayRanges.map((n) => ({ n, s: windowSummary(data, n) }));
+  const selected = summaries.find(({ n }) => n === period)?.s ?? windowSummary(data, period);
   const missing = (n: number) => n > 30 && (loading || failed);
   const placeholder = failed ? '–' : '…';
   return (
@@ -194,9 +195,8 @@ function Comparison({
               <Glyph name="info" size={17} />
             </button>
           </div>
-          {dayRanges.map((n) => {
-            const s = windowSummary(data, n),
-              c = s.charge;
+          {summaries.map(({ n, s }) => {
+            const c = s.charge;
             return (
               <button
                 key={n}
@@ -238,12 +238,21 @@ function Comparison({
                 <span className="cost-normal">
                   <span className="visually-hidden">Arvio sadalle kilometrille </span>
                   {missing(n) ? placeholder : <Value value={s.per100} unit="€" />}
+                  {!missing(n) && s.per100 !== null && c.partialLoss && (
+                    <>
+                      <sup aria-hidden="true">*</sup>
+                      <span className="visually-hidden"> Lataushäviö arvioitu osasta ladattua energiaa</span>
+                    </>
+                  )}
                   {!missing(n) && s.per100 !== null && s.driveOnly && <em>Vain ajot</em>}
                 </span>
               </button>
             );
           })}
         </div>
+        {summaries.some(({ n, s }) => !missing(n) && s.per100 !== null && s.charge.partialLoss) && (
+          <p className="cost-loss-note">* Lataushäviö on arvioitu osasta ladattua energiaa.</p>
+        )}
         <div hidden={!help || missing(period)} className="cost-method" id="cost-method">
           <div>
             <strong>Kulutus</strong>

@@ -79,9 +79,18 @@ export function windowSummary(data: Journal, count: number) {
     rows.length < count ||
     (!rows[0]?.usage.length && !data.earlier && !data.days.some((d) => d.date < start && d.usage.length > 0));
   const charge = costOf(rows);
-  // When a drive straddles the window, use only whole measured drives
-  // for a separately labelled driving estimate. Never mix in idle use.
-  const driveOnly = km === null;
+  // A drive with a gap can leave energy in the unassigned subtotal
+  // without contributing kilometres. Keep that subtotal out of the ratio.
+  const unmatchedDrive =
+    data.truncated ||
+    data.items.some(
+      ({ event }) =>
+        event.kind === 'drive' &&
+        Date.parse(event.start) < until &&
+        (event.end === null || Date.parse(event.end) > first) &&
+        !drivingStarts.has(event.start),
+    );
+  const driveOnly = km === null || (other !== null && other !== 0 && unmatchedDrive);
   const whole = drives.filter((d) => !clippedDrives.has(d.event.start));
   const estimateKm = km ?? whole.reduce((n, d) => n + (d.event.values.distance_km ?? 0), 0);
   const estimateKwh = driveOnly ? whole.reduce((n, d) => n + (byEvent.get(d.event.start) ?? 0), 0) : total;
@@ -121,7 +130,8 @@ export function costOf(rows: readonly ActivityDay[]) {
   const gain = sum(rows, (d) => d.home?.matched_gain_kwh ?? 0);
   const matched = sum(rows, (d) => d.home?.matched_grid_kwh ?? 0);
   const efficiency = matched > 0 && gain > 0 ? gain / matched : null;
-  return { grid, amount, rate, efficiency, partial };
+  const partialLoss = efficiency !== null && matched < grid - 0.00001;
+  return { grid, amount, rate, efficiency, partial, partialLoss };
 }
 export function grouping(date: string, period: number) {
   if (period === 365) return date.slice(0, 7);
