@@ -185,9 +185,7 @@
   min-width: 0;
 }
 .r-when b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 .b-home {
   width: min(1400px, 100%);

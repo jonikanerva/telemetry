@@ -17,6 +17,7 @@ import {
   day,
   show,
   periodTime,
+  tripHeading,
   isShort,
   type Journal,
 } from './data.js';
@@ -543,5 +544,19 @@ describe('energy measured before the rolling window opens', () => {
     expect(summary.batteryPer100).toBeCloseTo((10 * 100) / 45);
     expect(summary.gridPer100).toBeCloseTo((10 * 100) / 45 / 0.9);
     expect(summary.per100).toBeCloseTo(((10 * 100) / 45 / 0.9) * 0.1);
+  });
+});
+
+it('only names a route with both places, keeping one known place as context', () => {
+  const trip = item('drive', 0, 20, 70, 68, -1);
+  expect(tripHeading(trip)).toEqual({ title: '6:30 – 6:50', detail: '' });
+  expect(tripHeading({ ...trip, origin: 'home' })).toEqual({ title: '6:30 – 6:50', detail: 'Lähtö kotoa' });
+  expect(tripHeading({ ...trip, destination: 'home' }, '2026-11-25')).toEqual({
+    title: '6:30 – 6:50',
+    detail: 'Eilen · Saapuminen kotiin',
+  });
+  expect(tripHeading({ ...trip, origin: 'work', destination: 'home' })).toEqual({
+    title: 'Työpaikka → Koti',
+    detail: '6:30 – 6:50',
   });
 });

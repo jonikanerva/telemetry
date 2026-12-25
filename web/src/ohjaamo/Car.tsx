@@ -9,7 +9,6 @@ import { tyres, pressurePsi, readingText } from '../vehicle/readings.js';
 import { Glyph } from './Glyph.js';
 import { Feedback } from './Shared.js';
 import { dashboard as t } from './labels.js';
-import { formatDateTimeNear } from '../format/format.js';
 import { TripRows } from './TripRow.js';
 import {
   flag,
@@ -75,14 +74,12 @@ function Dial({
   reason,
   rated,
   limit,
-  observed,
 }: {
   readonly level: number | null;
   readonly own: number | null;
   readonly reason: string | null;
   readonly rated: number | null;
   readonly limit: number | null;
-  readonly observed: string | null;
 }) {
   const arc = 'M' + point(0, 130).join(' ') + ' A130 130 0 1 1 ' + point(100, 130).join(' ');
   const tip = level === null ? null : point(level, 130);
@@ -135,12 +132,10 @@ function Dial({
         </span>
       </span>
       <span className="dial-notes">
-        <span>{t.ownRange}</span>
         {reason !== null && <small>{reason}</small>}
         <span>
-          {t.teslaRange} <b>{show(rated, 'km', 0)}</b>
+          Teslan arvio <b>{show(rated, 'km', 0)}</b>
         </span>
-        {observed !== null && <small>Akkulukema {observed}</small>}
       </span>
     </Link>
   );
@@ -218,7 +213,7 @@ export function Car() {
   const client = useQueryClient();
   const today = useToday();
   const current = useJournal(today, 30);
-  const { snapshot, tesla, level, levelAt, personal } = usePersonalRange(current);
+  const { snapshot, tesla, level, personal } = usePersonalRange(current);
   const extra = useExtras(today, 30, 'tad');
   const battery = useQuery(batteryQuery('24h'));
   const view = snapshot.data,
@@ -264,7 +259,6 @@ export function Car() {
           reason={personal.reason}
           rated={tesla}
           limit={numeric(s?.ChargeLimitSoc)}
-          observed={levelAt && formatDateTimeNear(Date.parse(levelAt), Date.parse(view.generated_at))}
         />
         <Juniper />
         <div className="b-readouts">
