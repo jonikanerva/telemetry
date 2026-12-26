@@ -1,5 +1,6 @@
 //! Synthetic upstream replies. Both adapters share decoding and costing.
 use super::{Failure, Query};
+use jiff::ToSpan;
 use serde_json::{Value, json};
 
 pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u8>, Failure> {
@@ -58,6 +59,25 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
             "2026-11-23T22:00:00Z",
             10.0,
         )]),
+        // Ten cents on odd local dates and twenty on even ones.
+        (
+            Some("home-costs" | "home-cost-gap" | "home-cost-overnight"),
+            Query::History(from, to),
+        ) => {
+            let zone = crate::calendar::helsinki().map_err(|_| Failure::Unavailable)?;
+            let midnight = |day: jiff::civil::Date| {
+                day.to_zoned_datetime(zone.clone())
+                    .map(|at| at.timestamp().to_string())
+                    .map_err(|_| Failure::Unavailable)
+            };
+            let mut days = Vec::new();
+            for day in from.series(1.day()).take_while(|day| *day <= to) {
+                let next = day.tomorrow().map_err(|_| Failure::Unavailable)?;
+                let cents = if day.day() % 2 == 1 { 10.0 } else { 20.0 };
+                days.push(entry(&midnight(day)?, &midnight(next)?, cents));
+            }
+            list(days)
+        }
         (Some("charging" | "ohjaamo"), Query::History(from, to))
             if from.to_string() == "2026-11-23" && to.to_string() == "2026-11-24" =>
         {
