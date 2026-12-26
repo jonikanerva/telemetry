@@ -1,7 +1,24 @@
 // Shared helpers of the browser journeys.
-import type { Page } from '@playwright/test';
+import { createHash, X509Certificate } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test as base, type Page } from '@playwright/test';
 
-export { expect, test } from '@playwright/test';
+export { expect } from '@playwright/test';
+
+// The web server generates a fresh localhost certificate before workers start.
+// Trust its public key at browser launch. Handling the self-signed certificate
+// per request can exhaust Chromium's retries during parallel CSS preloads.
+export const test = base.extend({
+  launchOptions: async ({ launchOptions }, provide) => {
+    const cert = new X509Certificate(readFileSync(new URL('./.tls/cert.pem', import.meta.url)));
+    const key = cert.publicKey.export({ type: 'spki', format: 'der' });
+    const pin = createHash('sha256').update(key).digest('base64');
+    await provide({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), '--ignore-certificate-errors-spki-list=' + pin],
+    });
+  },
+});
 
 /** The version that the test server reports, in /health and in index.html. */
 export const SERVER_VERSION = '0123abc';
