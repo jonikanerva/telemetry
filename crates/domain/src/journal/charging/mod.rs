@@ -63,6 +63,8 @@ pub struct GridInterval {
 #[derive(Debug, Default)]
 pub struct Grid {
     pub intervals: Vec<GridInterval>,
+    /// Active time without a usable counter pair. Pauses are excluded.
+    pub unmeasured: Vec<(Timestamp, Timestamp)>,
     pub decreased: bool,
     /// Each active interval has a measured baseline and final reading.
     pub complete: bool,
@@ -454,11 +456,11 @@ impl Evidence<'_> {
         points
     }
 
-    /// The counter over one active interval, and whether it reaches both
-    /// edges. The adjacent reading on either side supplies an edge that has
-    /// no reading of its own. The energy between that reading and the edge
-    /// belongs to the charge, because the counter stands still outside it.
-    fn meter(&self, from: Timestamp, to: Timestamp, ended: bool) -> (Vec<Point>, bool) {
+    /// The counter over one active interval. The adjacent reading on
+    /// either side supplies an edge that has no reading of its own.
+    /// The delta belongs to the charge because the counter stands still
+    /// outside it.
+    fn meter(&self, from: Timestamp, to: Timestamp, ended: bool) -> Vec<Point> {
         let states = &self.states.readings;
         // Never look into the charging before or after this one.
         let before = states.partition_point(|(at, _)| *at < from);
@@ -488,32 +490,28 @@ impl Evidence<'_> {
         };
 
         let mut line = points[first..last].to_vec();
-        let opened = if line.first().is_some_and(|p| p.at == from) {
-            true
-        } else if let Some((value, _)) = across(first) {
-            let edge = Point {
-                at: from,
-                value,
-                join: false,
-            };
-            line.insert(0, edge);
-            true
-        } else {
-            false
-        };
-        let closed = if line.last().is_some_and(|p| p.at == to) {
-            true
-        } else if let Some((_, value)) = across(last) {
+        if line.first().is_none_or(|p| p.at != from)
+            && let Some((value, _)) = across(first)
+        {
+            line.insert(
+                0,
+                Point {
+                    at: from,
+                    value,
+                    join: false,
+                },
+            );
+        }
+        if line.last().is_none_or(|p| p.at != to)
+            && let Some((_, value)) = across(last)
+        {
             line.push(Point {
                 at: to,
                 value,
                 join: true,
             });
-            true
-        } else {
-            false
-        };
-        (line, opened && closed)
+        }
+        line
     }
 
     fn grid(&self, event: &Entry) -> Grid {
@@ -523,8 +521,8 @@ impl Evidence<'_> {
             ..Grid::default()
         };
         for (i, &(from, to)) in self.active.iter().enumerate() {
-            let (line, whole) = self.meter(from, to, ended || i + 1 < self.active.len());
-            grid.complete &= whole && line.len() >= 2;
+            let line = self.meter(from, to, ended || i + 1 < self.active.len());
+            let mut covered_to = from;
             if ended && !event.data_loss && self.active.len() == 1 {
                 grid.efficiency = self.efficiency(&line);
             }
@@ -532,16 +530,24 @@ impl Evidence<'_> {
                 let [a, b] = pair else { continue };
                 if !b.join || b.value < a.value {
                     grid.decreased |= b.join;
-                    grid.complete = false;
                     continue;
                 }
+                if covered_to < a.at {
+                    grid.unmeasured.push((covered_to, a.at));
+                }
+                covered_to = b.at;
                 grid.intervals.push(GridInterval {
                     from: a.at,
                     to: b.at,
                     kwh: b.value - a.value,
                 });
             }
+            if covered_to < to {
+                grid.unmeasured.push((covered_to, to));
+            }
+            grid.complete &= from < to;
         }
+        grid.complete &= grid.unmeasured.is_empty();
         grid
     }
 

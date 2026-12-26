@@ -264,7 +264,17 @@ fn home(day: &Day, rows: &Rows, prices: Option<&Historical>) -> DailyCharge {
         if matches!(s.event.end,SessionEnd::Ended(t)|SessionEnd::Unknown(t) if t<=day.from) {
             continue;
         }
-        charge.incomplete |= !s.grid.complete;
+        // A missing edge in another day must not taint this day's total.
+        // Only the last day of an unresolved session has an uncertain end.
+        charge.incomplete |= match s.event.end {
+            SessionEnd::InProgress => day.partial,
+            SessionEnd::Unknown(t) => t <= day.to,
+            SessionEnd::Ended(_) => false,
+        } || s
+            .grid
+            .unmeasured
+            .iter()
+            .any(|&(from, to)| from < day.to && to > day.from);
         for i in s.grid.intervals.iter().filter_map(|i| clipped(i, day)) {
             charge.grid_kwh += i.kwh;
             if let Some(e) = s.grid.efficiency
@@ -501,6 +511,14 @@ mod tests {
         assert!(gap.incomplete);
         near(gap.grid_kwh, 0.9);
         near(gap.priced_kwh, 0.9);
+        // Only the first five seconds before midnight lack a baseline.
+        let [before, after] = home_days("home-cost-overnight").await.try_into().unwrap();
+        assert!(before.incomplete);
+        assert!(!after.incomplete);
+        near(before.grid_kwh, 0.345);
+        near(after.grid_kwh, 0.36);
+        near(after.priced_kwh, after.grid_kwh);
+        near(after.euros, 0.072);
         // Complete readings, and no price after midnight.
         let [priced, unpriced] = home_days("charge-partial").await.try_into().unwrap();
         assert!(!priced.incomplete && !unpriced.incomplete);

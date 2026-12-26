@@ -248,6 +248,8 @@ affected part unpriced.
   charges with meter intervals on its Helsinki dates. Any priced subtotal
   stays visible.
 - **Energy.** Aggregate meter intervals on their local day of use.
+  A gap makes only the affected days partial. An overnight charge can
+  have a complete second day even when its starting reading is missing.
   Weight the home price by matching grid kWh. The per-100-km cost uses
   total battery use, measured distance, the matched home charging
   efficiency, and the weighted home price. Omit it without sufficient

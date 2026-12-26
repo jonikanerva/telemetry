@@ -196,6 +196,7 @@ fn pauses_resets_invalid_markers_and_losses_break_counter_coverage() {
     assert!(s.event.data_loss && s.grid.decreased && !s.grid.complete);
     assert_eq!(s.grid.subtotal(), Some(3.0));
     assert_eq!(s.grid.intervals.len(), 3);
+    assert_eq!(s.grid.unmeasured, [(at(80), at(90)), (at(100), at(140))]);
     assert_eq!(s.grid.efficiency_percent(), None);
 }
 
@@ -571,6 +572,7 @@ fn nearby_interior_samples_do_not_hide_edge_increments_or_missing_coverage() {
     let h = metered(&short, &[(1005, 0.01)], &[]);
     assert!(!h.sessions[0].grid.complete);
     assert_eq!(h.sessions[0].grid.subtotal(), None);
+    assert_eq!(h.sessions[0].grid.unmeasured, [(at(1000), at(1010))]);
 }
 
 #[test]
@@ -657,6 +659,7 @@ fn a_pause_splits_the_meter_into_separately_covered_parts() {
     let grid = &h.sessions[0].grid;
     assert!(!grid.complete);
     close(grid.subtotal(), 0.3);
+    assert_eq!(grid.unmeasured, [(at(2000), at(2100))]);
     let h = metered(&states, &rows[..5], &[]);
     assert!(!h.sessions[0].grid.complete);
     // An open charge has a subtotal, never a complete total.

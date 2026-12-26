@@ -187,6 +187,18 @@ for (const size of sizes) {
       await page.screenshot({ fullPage: true, path: info.outputPath('costs.png') });
       await accessible(page);
     });
+    test('a missing baseline before the week affects only the longer totals', async ({ page, baseURL }) => {
+      await dashboard(page, baseURL, 'home-cost-overnight', '2026-11-30T12:00:00Z');
+      await page.goto('/energia?jakso=7d');
+      const totals = page.locator('.cost-range .cost-euros');
+      await expect(totals.first()).toContainText('0,07');
+      await expect(totals.first().locator('em')).toHaveCount(0);
+      await expect(page.locator('.cost-gaps')).toHaveCount(0);
+      await expect(page.locator('.cost-bar.charged')).toHaveCount(1);
+      await expect(totals.nth(1).locator('em')).toHaveText('Osasumma');
+      await page.locator('.cost-range').nth(1).click();
+      await expect(page.locator('.cost-gaps')).toHaveText('Verkosta ladatun energian mittaus on vajaa.');
+    });
     test('a measurement gap is named without a price warning', async ({ page, baseURL }, info) => {
       await dashboard(page, baseURL, 'home-cost-gap');
       await page.goto('/energia');

@@ -60,7 +60,10 @@ pub(super) async fn answer(query: Query, scenario: Option<&str>) -> Result<Vec<u
             10.0,
         )]),
         // Ten cents on odd local dates and twenty on even ones.
-        (Some("home-costs" | "home-cost-gap"), Query::History(from, to)) => {
+        (
+            Some("home-costs" | "home-cost-gap" | "home-cost-overnight"),
+            Query::History(from, to),
+        ) => {
             let zone = crate::calendar::helsinki().map_err(|_| Failure::Unavailable)?;
             let midnight = |day: jiff::civil::Date| {
                 day.to_zoned_datetime(zone.clone())
