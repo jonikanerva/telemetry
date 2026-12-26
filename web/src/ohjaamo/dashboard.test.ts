@@ -201,6 +201,21 @@ describe('battery and charging', () => {
     expect(outsideDuring(stay, samples([9, 0, 8], [0, 30, 50]))).toBe('0 °C');
     expect(outsideDuring(stay, samples([9, 3, 1, 8], [0, 20, 35, 50]))).toBe('3 → 1 °C');
   });
+  it('uses only parking-side readings from the adjacent drives to name a stay', () => {
+    const arrival = item('drive', 0, 25, 65, 60, -3);
+    const parked = item('parked', 25, 90, 60, 60, 0);
+    const departure = item('drive', 90, 115, 60, 55, -3);
+    arrival.destination = 'home';
+    departure.origin = 'home';
+    const stay = () => buildStays(report([arrival, parked, departure]), false)[0]?.place;
+    expect(stay()).toBeNull();
+    departure.parking_before = 'work';
+    expect(stay()).toBe('work');
+    arrival.parking_after = 'favorite';
+    expect(stay()).toBe('favorite');
+    parked.origin = 'home';
+    expect(stay()).toBe('home');
+  });
   it('filters only completed stays shorter than fifteen minutes', () => {
     expect(buildStays(report([item('parked', 0, 14, 55, 54, -0.7)]), true)).toHaveLength(0);
     expect(buildStays(report([item('parked', 0, 15, 55, 54, -0.7)]), true)).toHaveLength(1);

@@ -223,9 +223,13 @@ impl Evidence {
         start: Timestamp,
         arriving: Option<(Timestamp, Timestamp)>,
         gaps: &[Gap],
+        period: &Period,
     ) -> Option<Place> {
+        if self.truncated || !(period.from..period.to).contains(&start) {
+            return None;
+        }
         let from = arriving.map_or(start - NEAR, |(from, parked)| from.max(parked - NEAR));
-        let known = self.between(from, start);
+        let known = self.between(from.max(period.from), start);
         named(|field| {
             known
                 .iter()
@@ -242,8 +246,14 @@ impl Evidence {
         (start, end): (Timestamp, Timestamp),
         next: Option<Timestamp>,
         gaps: &[Gap],
+        period: &Period,
     ) -> Option<Place> {
-        let approach = self.between(start.max(end - NEAR), end);
+        // The journal can resolve a drive past the page cut, but the
+        // location changes and losses only cover the page itself.
+        if self.truncated || !(period.from..period.to).contains(&end) {
+            return None;
+        }
+        let approach = self.between(period.from.max(start).max(end - NEAR), end);
         let parked = self.between(end, next.map_or(end + NEAR, |t| t.min(end + NEAR)));
         let usable = |f: &&Flag| connected(f, end, gaps);
         named(|field| {
@@ -601,12 +611,12 @@ mod tests {
 
     fn origin(evidence: &Evidence, gaps: &[Gap]) -> Option<Place> {
         let arriving = (seconds(FIRST.0), seconds(FIRST.1));
-        evidence.drive_origin(seconds(SECOND.0), Some(arriving), gaps)
+        evidence.drive_origin(seconds(SECOND.0), Some(arriving), gaps, &today())
     }
 
     fn destination(evidence: &Evidence, drive: (i64, i64), gaps: &[Gap]) -> Option<Place> {
         let next = (drive == FIRST).then(|| seconds(SECOND.0));
-        evidence.drive_destination((seconds(drive.0), seconds(drive.1)), next, gaps)
+        evidence.drive_destination((seconds(drive.0), seconds(drive.1)), next, gaps, &today())
     }
 
     #[test]
@@ -626,11 +636,84 @@ mod tests {
         // Nothing repeats overnight. The car has not moved.
         let arriving = (seconds(SECOND.0), seconds(SECOND.1));
         let morning = seconds(50_000);
+        let overnight = Period {
+            to: seconds(50_001),
+            now: seconds(50_001),
+            ..today()
+        };
         assert_eq!(
-            evidence.drive_origin(morning, Some(arriving), &[]),
+            evidence.drive_origin(morning, Some(arriving), &[], &overnight),
             Some(Place::Home)
         );
-        assert_eq!(evidence.drive_origin(morning, None, &[]), None);
+        assert_eq!(evidence.drive_origin(morning, None, &[], &overnight), None);
+    }
+
+    #[test]
+    fn a_page_ending_mid_drive_cannot_confirm_an_approach_beyond_its_cut() {
+        let midnight = at("2026-11-30T22:00:00Z");
+        let minute = |n| midnight + SignedDuration::from_mins(n);
+        let drive = (minute(-15), minute(5));
+        let previous = Period {
+            from: minute(-1440),
+            to: midnight,
+            now: minute(30),
+            days: vec![],
+        };
+        let next = Period {
+            from: midnight,
+            to: minute(30),
+            ..previous.clone()
+        };
+        let full = Period {
+            to: next.to,
+            ..previous.clone()
+        };
+        let flag = |at, active| {
+            (
+                FAVOURITE,
+                SignalRow {
+                    times: RowTimes {
+                        created_at: at,
+                        received_at: at,
+                    },
+                    value: crate::battery::RawValue {
+                        value_type: 6,
+                        bool_value: Some(active),
+                        int_value: None,
+                        float_value: None,
+                        text_value: None,
+                    },
+                },
+            )
+        };
+        let on = flag(minute(-2), true);
+        let exit = flag(minute(1), false);
+        let lost = gap(minute(1));
+        // Both pages know the whole drive, but neither can confirm the
+        // location across midnight. The later one has a pre-page sample.
+        for (rows, gaps) in [(&[on, exit][..], &[][..]), (&[on][..], &[lost][..])] {
+            for period in [&previous, &next, &full] {
+                let evidence = Evidence::from_rows(period, rows);
+                let visible: Vec<_> = gaps
+                    .iter()
+                    .filter(|g| g.from < period.to)
+                    .copied()
+                    .collect();
+                assert_eq!(
+                    evidence.drive_destination(drive, None, &visible, period),
+                    None
+                );
+            }
+        }
+        let clear = Evidence::from_rows(&full, &[on]);
+        assert_eq!(
+            clear.drive_destination(drive, None, &[], &full),
+            Some(Place::Favorite)
+        );
+        assert_eq!(
+            clear.drive_destination((drive.0, midnight), None, &[], &previous),
+            None
+        );
     }
 
     #[test]

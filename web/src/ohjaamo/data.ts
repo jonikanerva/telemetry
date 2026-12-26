@@ -308,6 +308,8 @@ export function collect(
           ...prev,
           origin: item.origin ?? prev.origin,
           destination: prev.destination ?? item.destination,
+          parking_before: item.parking_before ?? prev.parking_before ?? null,
+          parking_after: prev.parking_after ?? item.parking_after ?? null,
           heater_at: prev.heater_at ?? item.heater_at,
           hvac_at: prev.hvac_at ?? item.hvac_at,
           defrost_at: prev.defrost_at ?? item.defrost_at,

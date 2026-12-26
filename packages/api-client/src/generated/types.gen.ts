@@ -24,6 +24,8 @@ export type ActivityItem = {
     hvac_at: Instant | null;
     mean_outside_c: number | null;
     origin: KnownPlace | null;
+    parking_after?: KnownPlace | null;
+    parking_before?: KnownPlace | null;
     precondition_at: Instant | null;
     sentry_at: Instant | null;
 };

@@ -264,6 +264,9 @@ for (const viewport of sizes) {
       await page.locator('.journey-row').first().click();
       await expect(page.getByRole('heading', { name: 'Paluu kotiin' })).toBeVisible();
       await accessible(page);
+      await page.goto('/parkissa');
+      const stay = page.locator('.park-row').filter({ hasText: '8:55 – 10:00' });
+      await expect(stay.locator('.stop-place b')).toContainText('Pysäköinti');
       await page.goto('/ajot/tad');
       await expect(page.locator('.tad-mode .trip-place b')).toHaveText([
         'Paluu kotiin',
