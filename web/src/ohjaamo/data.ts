@@ -15,7 +15,7 @@ import type {
 } from 'telemetry-web-api-client';
 import { api, unwrap } from 'telemetry-web-api-client';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { MILE_IN_KM as mile } from '../consumption/view-state.js';
 import { consumptionQuery } from '../consumption/consumption-query.js';
 import { formatClock, formatDayMonth, formatNumber, formatFixed, formatDuration } from '../format/format.js';
@@ -274,6 +274,25 @@ export const activityQuery = (end: string, prices = false) =>
     queryKey: ['activity', end, prices] as const,
     queryFn: async ({ signal }) => unwrap(await api.getActivity({ end, days: '30', prices }, { signal })),
   });
+/** Reads start shortly before the first row of a group scrolls into view. */
+export function useNearby(first: RefObject<HTMLElement | null>, always = false) {
+  const [visible, setVisible] = useState(always);
+  useEffect(() => {
+    const target = first.current;
+    if (always || !target) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisible(entries.some((e) => e.isIntersecting));
+      },
+      { rootMargin: '660px 0px' },
+    );
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+    };
+  }, [first, always]);
+  return visible;
+}
 /** Silhouettes and area names of at most eight completed drives. */
 export const previewQuery = (drives: DriveQuery[], visible = true) =>
   queryOptions({

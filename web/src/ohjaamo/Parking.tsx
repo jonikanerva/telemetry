@@ -9,11 +9,11 @@ import { useArchive, usePinned, More } from './Archive.js';
 import { DetailHeader, LostSelection, type Selection, useDetail, useOpen } from './detail.js';
 import { ChargeArea, Plot, type Dot } from './Plot.js';
 import { Feedback, PreviewNotice } from './Shared.js';
-import { useNearby } from './TripRow.js';
 import {
   calendarQuery,
   useExtras,
   useJournal,
+  useNearby,
   useRange,
   time,
   day,

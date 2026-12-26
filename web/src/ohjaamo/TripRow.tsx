@@ -1,5 +1,5 @@
 import './rows.css';
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ActivityItem, RouteShape, TadDrive } from 'telemetry-web-api-client';
 import { tadShare } from '../tad/view-state.js';
@@ -17,6 +17,7 @@ import {
   time,
   tripHeading,
   tripName,
+  useNearby,
 } from './data.js';
 import { useOpen } from './detail.js';
 import { PreviewNotice } from './Shared.js';
@@ -75,25 +76,6 @@ export function TripRows(props: ListProps) {
     batches.push(<Batch key={block[0]?.event.start} {...props} block={block} />);
   }
   return batches;
-}
-/** Reads start shortly before the first row of a group scrolls into view. */
-export function useNearby(first: RefObject<HTMLElement | null>, always = false) {
-  const [visible, setVisible] = useState(always);
-  useEffect(() => {
-    const target = first.current;
-    if (always || !target) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setVisible(entries.some((e) => e.isIntersecting));
-      },
-      { rootMargin: '660px 0px' },
-    );
-    observer.observe(target);
-    return () => {
-      observer.disconnect();
-    };
-  }, [first, always]);
-  return visible;
 }
 function Batch({
   rows,
