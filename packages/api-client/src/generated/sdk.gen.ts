@@ -184,7 +184,8 @@ export const compareDrives = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Relative line previews for up to eight completed drives. Session only.
+ * Relative line previews and end names of up to eight completed drives.
+ * Session only.
  */
 export const getRoutePreviews = <ThrowOnError extends boolean = false>(options: Options<GetRoutePreviewsData, ThrowOnError>): RequestResult<GetRoutePreviewsResponses, GetRoutePreviewsErrors, ThrowOnError> => (options.client ?? client).post<GetRoutePreviewsResponses, GetRoutePreviewsErrors, ThrowOnError>({
     requestValidator: async (data) => await z.object({

@@ -428,7 +428,7 @@ pub async fn read_previews(
     let mut shapes = Vec::with_capacity(queries.len());
     for query in queries {
         let route = route_in(&mut tx, query, now).await?;
-        shapes.push(super::preview::shape(&route));
+        shapes.push(super::preview::shape(&route, query));
     }
     commit(tx).await?;
     Ok(shapes)

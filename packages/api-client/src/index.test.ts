@@ -705,7 +705,9 @@ describe('session-only dashboard requests', () => {
   const drives = [{ start: '2026-11-27T08:00:00Z', end: '2026-11-27T08:30:00Z' }];
   it('rejects malformed or out-of-range data instead of accepting empty history', async () => {
     const { client, requests } = clientWith(() =>
-      Promise.resolve(json(200, { shapes: [{ segments: [[{ x: 12, y: 0.1 }]] }] })),
+      Promise.resolve(
+        json(200, { shapes: [{ segments: [[{ x: 12, y: 0.1 }]], origin_area: null, destination_area: null }] }),
+      ),
     );
     for (const result of [await client.getActivity(query), await client.getRoutePreviews({ drives })]) {
       expect(result).toEqual({ ok: false, error: { kind: 'invalid_response', status: 200 } });
@@ -727,8 +729,9 @@ describe('session-only dashboard requests', () => {
         { x: 1, y: 1 },
       ],
     ];
-    const { client } = clientWith(() => Promise.resolve(json(200, { shapes: [{ segments, other: true }] })));
-    expect(await client.getRoutePreviews({ drives })).toEqual({ ok: true, data: { shapes: [{ segments }] } });
+    const shape = { segments, origin_area: 'Kamppi', destination_area: null };
+    const { client } = clientWith(() => Promise.resolve(json(200, { shapes: [{ ...shape, other: true }] })));
+    expect(await client.getRoutePreviews({ drives })).toEqual({ ok: true, data: { shapes: [shape] } });
   });
   it('reserves two data reads, skips a cancelled waiter and never queues session checks behind reports', async () => {
     const ready = Promise.withResolvers<undefined>();

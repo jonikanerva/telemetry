@@ -1,13 +1,15 @@
 import './parking.css';
 import './power.css';
+import { useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { CalendarSeries, ChargeDetail, Gaps } from 'telemetry-web-api-client';
+import type { CalendarSeries, CalendarView, ChargeDetail, Gaps } from 'telemetry-web-api-client';
 import { formatClock, formatFixed, formatSigned } from '../format/format.js';
 import { Glyph } from './Glyph.js';
 import { useArchive, usePinned, More } from './Archive.js';
 import { DetailHeader, LostSelection, useDetail, useOpen } from './detail.js';
 import { ChargeArea, Plot, type Dot } from './Plot.js';
 import { Feedback } from './Shared.js';
+import { useNearby } from './TripRow.js';
 import {
   calendarQuery,
   useExtras,
@@ -20,6 +22,7 @@ import {
   duration,
   archiveDate,
   archiveTime,
+  previewQuery,
   reach,
 } from './data.js';
 import {
@@ -31,6 +34,8 @@ import {
   powerPoints,
   parkingDots,
   outsideDuring,
+  stayArea,
+  stayDrives,
   stayName,
   readingChange,
   seriesChange,
@@ -103,6 +108,79 @@ function Mini({ s, dots }: { readonly s: Stay; readonly dots: readonly Dot[] }) 
     </span>
   );
 }
+/** A group of four stays reads the names of its adjacent drives at once. */
+function StayRows({
+  stays,
+  from,
+  charges: all,
+  today,
+  calendar,
+  current,
+}: {
+  readonly stays: readonly Stay[];
+  readonly from: number;
+  readonly charges: readonly ChargeDetail[];
+  readonly today: string;
+  readonly calendar: CalendarView | undefined;
+  readonly current: CalendarView | undefined;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  const open = useOpen();
+  const block = stays.slice(from, from + 4);
+  const drives = stayDrives(block);
+  const previews = useQuery(previewQuery(drives, useNearby(first)));
+  return block.map((s, i) => {
+    const index = from + i;
+    const charges = chargeMatches(s, all);
+    const site = stayName(s, charges, stayArea(s, drives, previews.data));
+    const length = duration(s.start, s.until);
+    const readings = s.end ? calendar : current;
+    const series = readings?.signals;
+    const points = liveUse(s, series?.soc_percent, s.points, readings?.gaps);
+    return (
+      <button
+        type="button"
+        className={'park-row park-columns' + (s.end ? '' : ' current-stop')}
+        key={s.start}
+        ref={i === 0 ? first : undefined}
+        data-return={'stay' + String(index)}
+        onClick={() => {
+          open({ type: 'stay', rows: stays, index, origin: 'Parkissa' });
+        }}
+      >
+        <span className="stop-place">
+          <span className="stop-symbol">
+            <Glyph name={site === 'Koti' ? 'home' : site === 'Työpaikka' ? 'work' : 'pin'} size={22} />
+          </span>
+          <span>
+            <b>
+              {site}
+              {!s.end && (
+                <span className="stop-live">
+                  <i />
+                  Nyt
+                </span>
+              )}
+              <span className="stop-compact-duration">{length}</span>
+            </b>
+            <small>{archiveTime(s.start, s.end, today)}</small>
+          </span>
+        </span>
+        <span className="stop-length">{length}</span>
+        <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent, readings?.gaps)} />
+        <ChargeTag stay={s} charges={charges} />
+        <span className="stop-used">
+          <strong>
+            {show(points)}
+            {points !== null && <span> %</span>}
+          </strong>
+          <small>Akusta kului</small>
+        </span>
+        <Glyph name="next" className="row-tip" />
+      </button>
+    );
+  });
+}
 export function Parking() {
   const archive = useArchive('/parkissa');
   const pinned = usePinned(14);
@@ -118,7 +196,6 @@ export function Parking() {
   const calendar = useQuery(calendarQuery({ end: archive.end, days: '30' }));
   const needsCurrent = archive.end !== archive.today && stays.some((s) => s.end === null);
   const current = useQuery({ ...calendarQuery({ end: archive.today, days: '30' }), enabled: needsCurrent });
-  const open = useOpen();
   return (
     <section className="parking-page">
       <header className="park-head" data-pinned={pinned}>
@@ -142,55 +219,17 @@ export function Parking() {
             <span />
           </div>
           <div className="park-list">
-            {stays.map((s, index) => {
-              const charges = chargeMatches(s, extra.data?.charges ?? []);
-              const site = stayName(s, charges);
-              const length = duration(s.start, s.until);
-              const readings = needsCurrent && !s.end ? current.data : calendar.data;
-              const series = readings?.signals;
-              const points = liveUse(s, series?.soc_percent, s.points, readings?.gaps);
-              return (
-                <button
-                  type="button"
-                  className={'park-row park-columns' + (s.end ? '' : ' current-stop')}
-                  key={s.start}
-                  data-return={'stay' + String(index)}
-                  onClick={() => {
-                    open({ type: 'stay', rows: stays, index, origin: 'Parkissa' });
-                  }}
-                >
-                  <span className="stop-place">
-                    <span className="stop-symbol">
-                      <Glyph name={site === 'Koti' ? 'home' : site === 'Työpaikka' ? 'work' : 'pin'} size={22} />
-                    </span>
-                    <span>
-                      <b>
-                        {site}
-                        {!s.end && (
-                          <span className="stop-live">
-                            <i />
-                            Nyt
-                          </span>
-                        )}
-                        <span className="stop-compact-duration">{length}</span>
-                      </b>
-                      <small>{archiveTime(s.start, s.end, archive.today)}</small>
-                    </span>
-                  </span>
-                  <span className="stop-length">{length}</span>
-                  <Mini s={s} dots={parkingDots(s, charges, series?.soc_percent, readings?.gaps)} />
-                  <ChargeTag stay={s} charges={charges} />
-                  <span className="stop-used">
-                    <strong>
-                      {show(points)}
-                      {points !== null && <span> %</span>}
-                    </strong>
-                    <small>Akusta kului</small>
-                  </span>
-                  <Glyph name="next" className="row-tip" />
-                </button>
-              );
-            })}
+            {Array.from({ length: Math.ceil(stays.length / 4) }, (_, i) => (
+              <StayRows
+                key={stays[i * 4]?.start}
+                stays={stays}
+                from={i * 4}
+                charges={extra.data?.charges ?? []}
+                today={archive.today}
+                calendar={calendar.data}
+                current={needsCurrent ? current.data : calendar.data}
+              />
+            ))}
           </div>
         </>
       ) : (
@@ -510,14 +549,15 @@ function StayInfo({ s }: { readonly s: Stay }) {
 }
 export function StayDetail() {
   const selection = useDetail();
-  if (selection?.type !== 'stay') return <LostSelection drive={false} />;
-  const s = selection.rows[selection.index];
-  if (!s) return <LostSelection drive={false} />;
+  const s = selection?.type === 'stay' ? selection.rows[selection.index] : undefined;
+  const drives = stayDrives(s ? [s] : []);
+  const previews = useQuery(previewQuery(drives)).data;
+  if (selection?.type !== 'stay' || !s) return <LostSelection drive={false} />;
   return (
     <article className="parking-page single-stop">
       <DetailHeader
         selection={selection}
-        title={stayName(s)}
+        title={stayName(s, [], stayArea(s, drives, previews))}
         subtitle={archiveTime(s.start, s.end, undefined, true) + ' · ' + duration(s.start, s.until)}
       />
       <StayInfo key={s.start} s={s} />

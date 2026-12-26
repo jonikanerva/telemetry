@@ -7,7 +7,7 @@ import { fi } from '../i18n/fi.js';
 import { formatClock } from '../format/format.js';
 import { Glyph } from '../ohjaamo/Glyph.js';
 import { toViewState } from '../view-state.js';
-import { badge, closest, endpoints, fit, lines, marker, stretch, track } from './geometry.js';
+import { badge, badgeWidth, closest, endpoints, fit, lines, marker, stretch, track } from './geometry.js';
 import type { Endpoint, XY } from './geometry.js';
 import type { MapControls } from './basemap.js';
 import type { Manual } from '../tad/view-state.js';
@@ -144,7 +144,8 @@ function Drawing({
   const own = useMemo(() => manual.map((m) => stretch(fixes, points, m)).join(' '), [manual, fixes, points]);
   const sample = marker(route, time);
   const pin = sample === null ? undefined : points[fixes.findIndex((p) => p.at === sample.at)];
-  const labelWidth = origin || destination ? 78 : badge.width;
+  const names = [origin ?? fi.routeStart, destination ?? fi.routeEnd] as const;
+  const labelWidth = badgeWidth(names);
   const { start, end } = endpoints(points, width, height, labelWidth);
   const markerLabel = ({ point, label: { x, y } }: Endpoint, label: string, begin: boolean) => {
     return (
@@ -199,8 +200,8 @@ function Drawing({
                 )
               );
             })}
-          {start ? markerLabel(start, origin ?? fi.routeStart, true) : null}
-          {end ? markerLabel(end, destination ?? fi.routeEnd, false) : null}
+          {start ? markerLabel(start, names[0], true) : null}
+          {end ? markerLabel(end, names[1], false) : null}
           {pin ? (
             <g className="route-marker">
               <circle cx={pin.x} cy={pin.y} r="16" />

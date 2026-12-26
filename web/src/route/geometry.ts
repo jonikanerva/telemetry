@@ -6,6 +6,9 @@ export type Fix = { at: string; ms: number; lng: number; lat: number; join: bool
 export type XY = { x: number; y: number };
 export type Endpoint = { point: XY; label: XY };
 export const badge = { width: 52, height: 20 };
+// Room for the longest name in the 12 px label font. Both badges share it.
+export const badgeWidth = (names: readonly string[]) =>
+  Math.max(badge.width, ...names.map((name) => 16 + 7.4 * name.length));
 export const toleranceMs = 5000;
 const maxGapMs = 30000;
 

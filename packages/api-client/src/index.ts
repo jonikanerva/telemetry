@@ -206,6 +206,7 @@ export type {
   RoutePreviews,
   RouteShape,
   RelativePoint,
+  DriveQuery,
   PreviewSelection,
   BatteryCharts,
   BatteryHistory,

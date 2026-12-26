@@ -19,7 +19,7 @@ for (const size of sizes) {
       await expect(page.locator('.stats-foot')).toContainText('6 ajoa');
       await expect(page.locator('.season-cards')).toContainText('Talvella 117 Wh/km enemmän kuin kesällä.');
       await expect(page.locator('.season-cards')).toContainText('Esilämmitys havaittu');
-      await select.selectOption({ label: 'Koti → Työpaikka' });
+      await select.selectOption({ label: 'Kotoa töihin' });
       await expect(page.locator('.stats-foot')).toContainText('3 ajoa');
       await expect(page.getByRole('button', { name: /Vertaile ajoja/ })).toHaveCount(0);
       expect(reads.filter((r) => r === '/api/v1/activity').length).toBeLessThanOrEqual(13);

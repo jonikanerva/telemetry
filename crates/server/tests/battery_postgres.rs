@@ -2787,7 +2787,7 @@ async fn route_reads_only_location_within_the_confirmed_drive() {
     let start = "2026-11-24T11:00:00.123456Z";
     let end = "2026-11-24T11:20:00Z";
     let fix = |field, t, lat| Signal {
-        location: Some((lat, 12.0)),
+        location: Some((lat, 24.932)),
         ..bare(field, at(t), 7)
     };
     let rows = Rows {
@@ -2796,8 +2796,8 @@ async fn route_reads_only_location_within_the_confirmed_drive() {
             row(10, start, 9, 5.0),
             row(10, end, 9, 2.0),
             fix(21, "2026-11-24T11:00:00.123455Z", 10.0),
-            fix(21, start, 11.0),
-            fix(21, "2026-11-24T11:00:07Z", 11.01),
+            fix(21, start, 60.169),
+            fix(21, "2026-11-24T11:00:07Z", 60.17),
             fix(111, start, 12.0),
             fix(112, start, 13.0),
             row(21, "2026-11-24T11:05:00Z", 10, 0.0),
@@ -2836,6 +2836,11 @@ async fn route_reads_only_location_within_the_confirmed_drive() {
         assert_eq!(shapes.len(), 2);
         assert_eq!(shapes[0].segments[0].len(), 2);
         assert!(shapes[1].segments.is_empty());
+        // The position beside the arrival is invalid, and the second pair is
+        // not a drive.
+        assert_eq!(shapes[0].origin_area, Some("Kamppi"));
+        assert_eq!(shapes[0].destination_area, None);
+        assert_eq!(shapes[1].origin_area, None);
         assert!(read_previews(&mut conn, &[], at(NOW)).await.is_err());
         q.start = "2026-11-24T11:00:00Z".parse().unwrap();
         assert_eq!(

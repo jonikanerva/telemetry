@@ -42,7 +42,7 @@ repo/
   crates/ingest/src/     # Ingest process: gate, supervisor, ZMQ reader, PostgreSQL writer
   crates/ingest/proto/   # Vendored upstream .proto files of the deployed fleet-telemetry tag
   crates/ingest/.sqlx/   # Committed query metadata of the SQLx macros of ingest
-  crates/domain/         # Package telemetry-web-domain: pure web domain rules (battery view, ADR 0013; consumption view; charge sessions and vehicle snapshot, ADR 0020)
+  crates/domain/         # Package telemetry-web-domain: pure web domain rules (battery view, ADR 0013; consumption view; charge sessions and vehicle snapshot, ADR 0020; place names from public boundaries, ADR 0022)
   crates/server/         # Package telemetry-web-server: HTTP server, problem mapping, static files, contract export (ADR 0010)
   contract/openapi.json  # Committed OpenAPI 3.1 export of the server
   packages/api-client/   # Package telemetry-web-api-client: generated client and Zod validators, handwritten facade
@@ -51,7 +51,7 @@ repo/
   webapp/                # Dockerfile of the web image (ADR 0010)
   migrations/            # SQLx migrations (ADR 0002)
   db/roles.sql           # Roles, schema, and privileges (ADR 0002, ADR 0013); run by the owner role, again after a migration
-  scripts/               # Check scripts: SQLx metadata, image check, contract check, bundle size, test PostgreSQL server, Gitleaks guard; the usage measurement queries (usage-measurement.sql)
+  scripts/               # Check scripts: SQLx metadata, image check, contract check, bundle size, test PostgreSQL server, Gitleaks guard; the usage measurement queries (usage-measurement.sql); the boundary generator (area-boundaries.mjs)
   Cargo.toml  Cargo.lock  rust-toolchain.toml  clippy.toml  deny.toml  mise.toml
   package.json  pnpm-workspace.yaml  pnpm-lock.yaml  .npmrc  tsconfig*.json
 ```
