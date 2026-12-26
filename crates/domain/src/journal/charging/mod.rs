@@ -31,6 +31,11 @@ const HOT: i32 = 29;
 const COLD: i32 = 31;
 pub const FIELDS: [i32; 10] = [SOC, ENERGY, AC, DC, GRID, HOME, WORK, FAVORITE, HOT, COLD];
 
+// The vehicle sends the grid counter about once a minute, and the charge
+// state on its own clock. A counter reading this close to an edge of
+// active charging belongs to that edge.
+const METER_REACH: SignedDuration = SignedDuration::from_mins(2);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Ac,
@@ -58,12 +63,28 @@ pub struct GridInterval {
 #[derive(Debug, Default)]
 pub struct Grid {
     pub intervals: Vec<GridInterval>,
+    /// Active time without a usable counter pair. Pauses are excluded.
+    pub unmeasured: Vec<(Timestamp, Timestamp)>,
     pub decreased: bool,
+    /// Each active interval has a measured baseline and final reading.
     pub complete: bool,
-    pub efficiency_percent: Option<f64>,
+    pub efficiency: Option<Efficiency>,
+}
+
+/// Only this part of the counter trace has matching battery readings.
+#[derive(Debug, Clone, Copy)]
+pub struct Efficiency {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub percent: f64,
 }
 
 impl Grid {
+    #[must_use]
+    pub fn efficiency_percent(&self) -> Option<f64> {
+        self.efficiency.map(|e| e.percent)
+    }
+
     #[must_use]
     pub fn subtotal(&self) -> Option<f64> {
         self.intervals.iter().map(|s| s.kwh).reduce(|a, b| a + b)
@@ -125,6 +146,14 @@ impl Timeline {
         timeline
     }
 
+    /// The journal's sample window, and the last counter reading that can
+    /// arrive after the state has changed.
+    #[must_use]
+    pub fn charge_window(&self) -> Option<(Timestamp, Timestamp)> {
+        let (from, end) = self.sample_window()?;
+        Some((from, end.checked_add(METER_REACH).unwrap_or(end)))
+    }
+
     /// The caller reads at most `MAX_HISTORY` + 1 rows per field.
     #[must_use]
     pub fn charging(
@@ -140,7 +169,7 @@ impl Timeline {
             truncated: self.truncated || gaps.truncated,
             ..History::default()
         };
-        let Some((from, end)) = self.sample_window() else {
+        let Some((from, end)) = self.charge_window() else {
             return history;
         };
         let mut values = Vec::new();
@@ -198,6 +227,8 @@ impl Timeline {
             let active = intervals(states, activity.start, end);
             let evidence = Evidence {
                 rows: &signals[start..stop],
+                signals: &signals,
+                states,
                 active,
                 gaps,
                 truncated: history.truncated,
@@ -294,6 +325,9 @@ fn intervals(
 
 struct Evidence<'a> {
     rows: &'a [(i32, SignalRow<'a>)],
+    /// All rows of the read. Only the grid counter looks past the session.
+    signals: &'a [(i32, SignalRow<'a>)],
+    states: &'a ChargeInput,
     active: Vec<(Timestamp, Timestamp)>,
     gaps: &'a Limited<Gap>,
     truncated: bool,
@@ -380,14 +414,29 @@ impl Evidence<'_> {
     }
 
     fn trace(&self, field: i32) -> Vec<Point> {
+        self.active
+            .iter()
+            .flat_map(|&(from, to)| self.points(self.rows, field, from, to))
+            .collect()
+    }
+
+    /// The usable readings from `from` to `to`, both included.
+    fn points(
+        &self,
+        rows: &[(i32, SignalRow<'_>)],
+        field: i32,
+        from: Timestamp,
+        to: Timestamp,
+    ) -> Vec<Point> {
         let mut points = Vec::new();
         let mut previous = None;
-        for (_, row) in self.rows.iter().filter(|(id, _)| *id == field) {
+        let first = rows.partition_point(|(_, r)| r.times.created_at < from);
+        for (_, row) in rows[first..]
+            .iter()
+            .take_while(|(_, r)| r.times.created_at <= to)
+            .filter(|(id, _)| *id == field)
+        {
             let at = row.times.created_at;
-            let index = self.active.partition_point(|(_, end)| *end < at);
-            let Some(&(from, _)) = self.active.get(index).filter(|(from, _)| *from <= at) else {
-                continue;
-            };
             let Extracted::Usable(value) = extract(&row.value) else {
                 previous = None;
                 continue;
@@ -397,8 +446,7 @@ impl Evidence<'_> {
                 continue;
             }
             let join = previous.is_some_and(|last| {
-                last >= from
-                    && !self.gaps.truncated
+                !self.gaps.truncated
                     && !self.gaps.items.iter().any(|g| g.from <= at && g.to >= last)
                     && (field == GRID || at.duration_since(last) <= SignedDuration::from_secs(120))
             });
@@ -408,45 +456,123 @@ impl Evidence<'_> {
         points
     }
 
-    fn grid(&self, event: &Entry) -> Grid {
-        let mut grid = Grid::default();
-        for pair in self.trace(GRID).windows(2) {
-            let [a, b] = pair else { continue };
-            if !b.join {
-                continue;
-            }
-            if b.value < a.value {
-                grid.decreased = true;
-                continue;
-            }
-            grid.intervals.push(GridInterval {
-                from: a.at,
-                to: b.at,
-                kwh: b.value - a.value,
+    /// The counter over one active interval. The adjacent reading on
+    /// either side supplies an edge that has no reading of its own.
+    /// The delta belongs to the charge because the counter stands still
+    /// outside it.
+    fn meter(&self, from: Timestamp, to: Timestamp, ended: bool) -> Vec<Point> {
+        let states = &self.states.readings;
+        // Never look into the charging before or after this one.
+        let before = states.partition_point(|(at, _)| *at < from);
+        let floor = states[..before]
+            .iter()
+            .rposition(|(_, state)| *state == ChargeState::Charging)
+            .map_or(Timestamp::MIN, |i| states[i + 1].0)
+            .max(from.checked_sub(METER_REACH).unwrap_or(from));
+        let after = states.partition_point(|(at, _)| *at <= to);
+        let ceiling = if ended {
+            states[after..]
+                .iter()
+                .find(|(_, state)| *state == ChargeState::Charging)
+                .map_or(Timestamp::MAX, |(at, _)| *at)
+                .min(to.checked_add(METER_REACH).unwrap_or(to))
+        } else {
+            to
+        };
+        let points = self.points(self.signals, GRID, floor, ceiling);
+        let first = points.partition_point(|p| p.at < from);
+        let last = points.partition_point(|p| p.at <= to);
+        // The adjacent pair across an edge, without a loss or a reset.
+        let across = |i: usize| {
+            let a = points.get(i.checked_sub(1)?)?;
+            let b = points.get(i)?;
+            (b.join && b.value >= a.value).then_some((a.value, b.value))
+        };
+
+        let mut line = points[first..last].to_vec();
+        if line.first().is_none_or(|p| p.at != from)
+            && let Some((value, _)) = across(first)
+        {
+            line.insert(
+                0,
+                Point {
+                    at: from,
+                    value,
+                    join: false,
+                },
+            );
+        }
+        if line.last().is_none_or(|p| p.at != to)
+            && let Some((_, value)) = across(last)
+        {
+            line.push(Point {
+                at: to,
+                value,
+                join: true,
             });
         }
-        if let SessionEnd::Ended(end) = event.end
-            && !event.data_loss
-            && !grid.decreased
-            && self.active.len() == 1
-            && let (Some(first), Some(last)) = (grid.intervals.first(), grid.intervals.last())
-            && grid.intervals.windows(2).all(|p| p[0].to == p[1].from)
-        {
-            grid.complete = first.from == event.start && last.to == end;
-            // Counter and battery readings have independent clocks. Compare
-            // only the common metered span, never extrapolate to session edges.
-            let battery = self.trace(ENERGY);
-            if let (Some(kwh), Some(a), Some(b)) = (
-                grid.subtotal(),
-                battery_at(&battery, first.from),
-                battery_at(&battery, last.to),
-            ) && kwh > 0.0
-                && (0.0..=kwh).contains(&(b - a))
-            {
-                grid.efficiency_percent = Some((b - a) / kwh * 100.0);
+        line
+    }
+
+    fn grid(&self, event: &Entry) -> Grid {
+        let ended = matches!(event.end, SessionEnd::Ended(_));
+        let mut grid = Grid {
+            complete: ended && !event.data_loss && !self.active.is_empty(),
+            ..Grid::default()
+        };
+        for (i, &(from, to)) in self.active.iter().enumerate() {
+            let line = self.meter(from, to, ended || i + 1 < self.active.len());
+            let mut covered_to = from;
+            if ended && !event.data_loss && self.active.len() == 1 {
+                grid.efficiency = self.efficiency(&line);
             }
+            for pair in line.windows(2) {
+                let [a, b] = pair else { continue };
+                if !b.join || b.value < a.value {
+                    grid.decreased |= b.join;
+                    continue;
+                }
+                if covered_to < a.at {
+                    grid.unmeasured.push((covered_to, a.at));
+                }
+                covered_to = b.at;
+                grid.intervals.push(GridInterval {
+                    from: a.at,
+                    to: b.at,
+                    kwh: b.value - a.value,
+                });
+            }
+            if covered_to < to {
+                grid.unmeasured.push((covered_to, to));
+            }
+            grid.complete &= from < to;
         }
+        grid.complete &= grid.unmeasured.is_empty();
         grid
+    }
+
+    /// A counter delta clipped to a charge boundary can only extend the
+    /// efficiency measurement if the battery also covers that boundary.
+    fn efficiency(&self, meter: &[Point]) -> Option<Efficiency> {
+        if meter
+            .windows(2)
+            .any(|p| !p[1].join || p[1].value < p[0].value)
+        {
+            return None;
+        }
+        let battery = self.trace(ENERGY);
+        let matched = |point: &Point| {
+            battery_at(&battery, point.at).map(|value| (point.at, point.value, value))
+        };
+        let (from, start, a) = meter.iter().find_map(matched)?;
+        let (to, end, b) = meter.iter().rev().find_map(matched)?;
+        let kwh = end - start;
+        let gain = b - a;
+        (kwh > 0.0 && (0.0..=kwh).contains(&gain)).then(|| Efficiency {
+            from,
+            to,
+            percent: gain / kwh * 100.0,
+        })
     }
 }
 

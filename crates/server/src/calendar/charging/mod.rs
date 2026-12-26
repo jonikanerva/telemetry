@@ -61,8 +61,18 @@ pub(crate) fn bounds(
     timeline: &Timeline,
     home: Option<Timestamp>,
 ) -> (Timestamp, Timestamp) {
-    let (a, b) = journal::extended_window(timeline, period).unwrap_or((period.from, period.to));
+    let (a, b) = window(timeline, period).unwrap_or((period.from, period.to));
     (home.unwrap_or(a).min(a).min(period.from), b.max(period.to))
+}
+
+// Both reads have an exclusive upper bound. Include the last instant.
+fn window(timeline: &Timeline, period: &Period) -> Option<(Timestamp, Timestamp)> {
+    let (from, end) = timeline.charge_window()?;
+    let to = end
+        .checked_add(SignedDuration::from_micros(1))
+        .unwrap_or(period.now)
+        .min(period.now);
+    Some((from, to))
 }
 
 /// Read the journal state, losses, and measurements in one transaction.
@@ -106,12 +116,8 @@ pub(super) async fn read_in(conn: &mut PgConnection, period: &Period) -> Result<
     let (start, stop) = bounds(period, &timeline, home);
     let events = read_events(conn, start, stop).await?;
     let gaps = derive_gaps(&events.losses).map_err(SourceError::Contract)?;
-    let history = if let Some((a, b)) = timeline.sample_window() {
-        let exclusive = b
-            .checked_add(SignedDuration::from_micros(1))
-            .unwrap_or(period.now)
-            .min(period.now);
-        read_history(conn, id, &FIELDS, a, exclusive, |rows| {
+    let history = if let Some((a, b)) = window(&timeline, period) {
+        read_history(conn, id, &FIELDS, a, b, |rows| {
             timeline.charging(period, &states, &gears, home, rows, &gaps)
         })
         .await?
