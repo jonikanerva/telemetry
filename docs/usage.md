@@ -220,9 +220,21 @@ units. DC power is in kW. The module temperatures assume °C.
 Only AC sessions supply grid intervals. Each interval keeps the times and
 difference of consecutive nondecreasing counter readings within one
 active period. Invalid samples and recorded losses break coverage.
-No reset is assumed. The estimate divides the battery gain by positive
-grid input only when both cover the same complete session, the boundary
-samples coincide, and the gain lies between zero and the input.
+No reset is assumed.
+
+The counter reports about once a minute, independently of the charge
+state. Each active period needs a counter reading at or just before
+its start and another at or just after its end. An adjacent reading
+outside the period can supply the boundary within two minutes, without
+a loss, a reset, or another charge between them. The measured difference
+counts over the active time only. A small positive reading after the
+start cannot establish the starting value.
+
+Any other edge is a measurement gap. A session is complete when every
+active period has both edges and no gap inside.
+
+The efficiency divides the battery gain by positive grid input over the
+common metered span, when the gain lies between zero and the input.
 A partial subtotal stays partial. Only a confirmed home session with
 grid intervals can have a cost estimate (below).
 
@@ -250,11 +262,15 @@ affected part unpriced.
   elapsed time. Multiply the energy in each covered part by that
   interval's historical total in cents/kWh, including margin, transfer,
   tax and VAT. Each tariff applies from its start up to its exclusive
-  end. Show the priced kWh and only a subtotal if either the counter or
-  the tariffs have gaps. A successful empty reply means no historical
-  prices. A failed or timed-out request affects only charges with meter
-  intervals on its Helsinki dates. Any priced subtotal stays visible.
+  end. A complete total has no note. If the counter or the tariffs have
+  gaps, show only a subtotal and name the reason. The priced and measured
+  kWh appear only when prices are missing. A successful empty reply means
+  no historical prices. A failed or timed-out request affects only
+  charges with meter intervals on its Helsinki dates. Any priced subtotal
+  stays visible.
 - **Energy.** Aggregate meter intervals on their local day of use.
+  A gap makes only the affected days partial. An overnight charge can
+  have a complete second day even when its starting reading is missing.
   Weight the home price by matching grid kWh. The per-100-km cost uses
   total battery use, measured distance, the matched home charging
   efficiency, and the weighted home price. Omit it without sufficient

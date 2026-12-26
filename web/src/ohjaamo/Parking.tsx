@@ -337,7 +337,7 @@ function Charge({ c, until }: { readonly c: ChargeDetail; readonly until: string
           </div>
         )}
       </div>
-      {c.cost.state === 'estimate' && !c.cost.complete && (
+      {c.cost.state === 'estimate' && c.grid_kwh !== null && c.cost.priced_kwh < c.grid_kwh - 0.00001 && (
         <p className="charge-missing">
           Hinnoiteltu {show(c.cost.priced_kwh, 'kWh', 2)} / {show(c.grid_kwh, 'kWh', 2)}
         </p>

@@ -100,15 +100,19 @@ pub struct ActivityItem {
     pub precondition_at: Option<Instant>,
 }
 
-#[derive(Serialize, ToSchema, Default)]
+#[derive(Debug, Serialize, ToSchema, Default)]
 pub struct DailyCharge {
     /// Observed input at confirmed AC home sessions.
     pub grid_kwh: f64,
+    /// The part of `grid_kwh` with a known price. Less than `grid_kwh`
+    /// means missing prices.
     pub priced_kwh: f64,
     pub euros: f64,
     /// Pairs with matched endpoints only.
     pub matched_grid_kwh: f64,
     pub matched_gain_kwh: f64,
+    /// The meter readings do not cover all home charging. Missing prices
+    /// do not set this.
     pub incomplete: bool,
 }
 
@@ -271,24 +275,30 @@ fn home(day: &Day, rows: &Rows, prices: Option<&Historical>) -> DailyCharge {
         if matches!(s.event.end,SessionEnd::Ended(t)|SessionEnd::Unknown(t) if t<=day.from) {
             continue;
         }
-        charge.incomplete |= !s.grid.complete || s.event.data_loss;
+        // A missing edge in another day must not taint this day's total.
+        // Only the last day of an unresolved session has an uncertain end.
+        charge.incomplete |= match s.event.end {
+            SessionEnd::InProgress => day.partial,
+            SessionEnd::Unknown(t) => t <= day.to,
+            SessionEnd::Ended(_) => false,
+        } || s
+            .grid
+            .unmeasured
+            .iter()
+            .any(|&(from, to)| from < day.to && to > day.from);
         for i in s.grid.intervals.iter().filter_map(|i| clipped(i, day)) {
             charge.grid_kwh += i.kwh;
-            if let Some(percent) = s
-                .grid
-                .efficiency_percent
-                .filter(|n| *n > 0.0 && *n <= 100.0)
-                && !s.event.data_loss
+            if let Some(e) = s.grid.efficiency
+                && e.percent > 0.0
+                && e.from <= i.from
+                && i.to <= e.to
             {
                 charge.matched_grid_kwh += i.kwh;
-                charge.matched_gain_kwh += i.kwh * percent / 100.0;
+                charge.matched_gain_kwh += i.kwh * e.percent / 100.0;
             }
             if let Some(amount) = prices.and_then(|p| estimate(&[i], &p.prices)) {
                 charge.priced_kwh += amount.kwh;
                 charge.euros += amount.euros;
-                charge.incomplete |= !amount.complete;
-            } else {
-                charge.incomplete = true;
             }
         }
     }
@@ -460,5 +470,71 @@ mod tests {
         assert_eq!(split[0].to, split[1].from);
         assert!((split[0].kwh - 2.25).abs() < 0.0001);
         assert!((split[1].kwh - 0.75).abs() < 0.0001);
+    }
+
+    #[cfg(feature = "test-server")]
+    async fn home_days(scenario: &str) -> Vec<DailyCharge> {
+        use crate::{battery::fake::FakeSource, calendar::CalendarSource};
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../e2e/scenarios");
+        let source = FakeSource::new(Some(dir.into()));
+        let request = Request {
+            end: "2026-11-24".parse().unwrap(),
+            days: 7,
+            scenario: Some(scenario.into()),
+        };
+        let mut rows = source.activity(&request, true).await.unwrap();
+        let prices = Spot::fixture()
+            .history(
+                tokio::time::Instant::now(),
+                &rows.charges.as_ref().unwrap().history,
+                &crate::calendar::helsinki().unwrap(),
+                Some(scenario),
+            )
+            .await;
+        view(&mut rows, true, Some(&prices))
+            .unwrap()
+            .days
+            .into_iter()
+            .filter_map(|d| d.home)
+            .filter(|h| h.grid_kwh > 0.0)
+            .collect()
+    }
+
+    #[cfg(feature = "test-server")]
+    #[tokio::test]
+    async fn meter_coverage_and_price_coverage_are_independent() {
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+        // A minute counter across midnight, with a tariff for each day.
+        let [before, after] = home_days("home-costs").await.try_into().unwrap();
+        assert!(!before.incomplete && !after.incomplete);
+        near(before.grid_kwh, 0.864);
+        near(before.euros, 0.0864);
+        near(after.grid_kwh, 0.936);
+        near(after.euros, 0.1872);
+        near(after.priced_kwh, after.grid_kwh);
+        // Only the inner counter readings have matching battery samples.
+        near(before.matched_grid_kwh, 0.864);
+        near(after.matched_grid_kwh, 0.756);
+        near(before.matched_gain_kwh, 0.864 * 0.8);
+        near(after.matched_gain_kwh, 0.756 * 0.8);
+        // Missing readings, and a price for all measured energy.
+        let [gap] = home_days("home-cost-gap").await.try_into().unwrap();
+        assert!(gap.incomplete);
+        near(gap.grid_kwh, 0.9);
+        near(gap.priced_kwh, 0.9);
+        // Only the first five seconds before midnight lack a baseline.
+        let [before, after] = home_days("home-cost-overnight").await.try_into().unwrap();
+        assert!(before.incomplete);
+        assert!(!after.incomplete);
+        near(before.grid_kwh, 0.345);
+        near(after.grid_kwh, 0.36);
+        near(after.priced_kwh, after.grid_kwh);
+        near(after.euros, 0.072);
+        // Complete readings, and no price after midnight.
+        let [priced, unpriced] = home_days("charge-partial").await.try_into().unwrap();
+        assert!(!priced.incomplete && !unpriced.incomplete);
+        near(priced.priced_kwh, priced.grid_kwh);
+        near(unpriced.priced_kwh, 0.0);
+        near(unpriced.grid_kwh, 0.36);
     }
 }

@@ -1,7 +1,7 @@
 import type { ActivityDay } from 'telemetry-web-api-client';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { dayRanges, keys, type Days } from './Shared.js';
-import { adjust, calendarLabel, dates, driveWh, energyUsed, isDrive, type Journal } from './data.js';
+import { adjust, calendarLabel, dates, driveWh, energyUsed, isDrive, show, type Journal } from './data.js';
 
 export function usePeriod(fallback: Days | 0 | 1, allowToday = false) {
   const search = useSearch({ strict: false });
@@ -121,7 +121,9 @@ export function windowSummary(data: Journal, count: number) {
 export function costOf(rows: readonly ActivityDay[]) {
   const grid = sum(rows, (d) => d.home?.grid_kwh ?? 0);
   const priced = sum(rows, (d) => d.home?.priced_kwh ?? 0);
-  const partial = rows.some((d) => d.home === null || d.home.incomplete);
+  const meterPartial = rows.some((d) => d.home === null || d.home.incomplete);
+  const pricePartial = priced < grid - 0.00001;
+  const partial = meterPartial || pricePartial;
   const amount =
     (partial && priced === 0) || (!grid && !rows.some((d) => d.usage.length > 0))
       ? null
@@ -131,7 +133,18 @@ export function costOf(rows: readonly ActivityDay[]) {
   const matched = sum(rows, (d) => d.home?.matched_grid_kwh ?? 0);
   const efficiency = matched > 0 && gain > 0 ? gain / matched : null;
   const partialLoss = efficiency !== null && matched < grid - 0.00001;
-  return { grid, amount, rate, efficiency, partial, partialLoss };
+  return { grid, priced, amount, rate, efficiency, partial, meterPartial, pricePartial, partialLoss };
+}
+/** The reasons that a home charging total is a subtotal. */
+export function costGaps(c: ReturnType<typeof costOf>) {
+  return [
+    c.pricePartial
+      ? c.priced > 0
+        ? 'Hinnoiteltu ' + show(c.priced, 'kWh', 2) + ' / ' + show(c.grid, 'kWh', 2) + '.'
+        : 'Latauksen hinta puuttuu.'
+      : null,
+    c.meterPartial && c.grid > 0 ? 'Verkosta ladatun energian mittaus on vajaa.' : null,
+  ].filter((gap) => gap !== null);
 }
 export function grouping(date: string, period: number) {
   if (period === 365) return date.slice(0, 7);
