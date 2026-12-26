@@ -125,12 +125,13 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
     if (name === 'charge-partial') {
       await expect(recent).toContainText('0,04');
       await expect(page.locator('.cost-readout')).toContainText('10,00');
-      await expect(page.locator('.cost-readout')).toContainText('Hinnoiteltu osuus');
+      await expect(page.locator('.cost-gaps')).toHaveText('Hinnoiteltu 0,36 kWh / 0,72 kWh.');
       const bar = page.locator('.cost-bar.charged').first();
       await expect(bar.locator('i')).toHaveCSS('background-image', /rgb\(172, 215, 255\).*rgb\(88, 144, 209\)/);
       await bar.click();
       await expect(page.locator('.cost-readout')).toContainText('10,00');
       await expect(page.locator('.cost-readout')).not.toContainText('Osasumma');
+      await expect(page.locator('.cost-gaps')).toHaveCount(0);
       // Only the price before midnight is available. The week spans both days.
       await page.locator('.cost-range').nth(2).click();
       await expect(page.locator('.cost-bar.charged')).toHaveCount(1);
@@ -138,6 +139,7 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
       await bar.click();
       await expect(page.locator('.cost-readout')).toContainText('Osasumma');
     }
+    if (name === 'charge-outage') await expect(page.locator('.cost-gaps')).toHaveText('Latauksen hinta puuttuu.');
     await expect(recent.locator('.cost-euros')).not.toContainText('0,00');
     await expect(page.locator('.cost-readout')).not.toContainText('15,00');
   }
@@ -150,6 +152,61 @@ test('partial and missing prices never masquerade as zero or as a complete cost'
   await expect(home.locator('summary > strong')).toHaveCount(0);
   await expect(home).toContainText('0,72 kWh');
 });
+
+for (const size of sizes) {
+  test.describe('home costs, ' + size.name, () => {
+    test.use({ viewport: { width: size.width, height: size.height }, hasTouch: size.name === 'phone' });
+    test('a minute counter gives complete totals and bars for every period', async ({ page, baseURL }, info) => {
+      await dashboard(page, baseURL, 'home-costs');
+      await page.goto('/energia');
+      const ranges = page.locator('.cost-range');
+      const readout = page.locator('.cost-readout');
+      for (const [i, euros, kwh, cents, bars] of [
+        [0, '0,27', '1,8', '15,20', 2],
+        [1, '0,45', '3,6', '12,62', 3],
+        [2, '0,63', '5,4', '11,74', 3],
+        [3, '0,99', '7,2', '13,82', 3],
+      ] as const) {
+        const range = ranges.nth(i);
+        await expect(range.locator('.cost-euros')).toContainText(euros);
+        await range.click();
+        await expect(readout).toContainText(kwh + 'kWh');
+        await expect(readout).toContainText(cents + 'c/kWh');
+        await expect(page.locator('.cost-bar.charged')).toHaveCount(bars);
+      }
+      await expect(page.locator('.cost-euros em, .cost-figure em, .cost-gaps')).toHaveCount(0);
+      await ranges.first().click();
+      // The charge crosses midnight, and each day has its own tariff.
+      const bar = page.locator('.cost-bar.charged');
+      await bar.first().click();
+      await expect(readout).toContainText('0,09€');
+      await expect(readout).toContainText('10,00c/kWh');
+      await bar.last().click();
+      await expect(readout).toContainText('0,19€');
+      await expect(readout).toContainText('20,00c/kWh');
+      await page.screenshot({ fullPage: true, path: info.outputPath('costs.png') });
+      await accessible(page);
+    });
+    test('a measurement gap is named without a price warning', async ({ page, baseURL }, info) => {
+      await dashboard(page, baseURL, 'home-cost-gap');
+      await page.goto('/energia');
+      const recent = page.locator('.cost-range').first();
+      await expect(recent.locator('.cost-euros')).toContainText('0,09');
+      await expect(recent.locator('.cost-euros em')).toHaveText('Osasumma');
+      await recent.click();
+      await expect(page.locator('.cost-gaps')).toHaveText('Verkosta ladatun energian mittaus on vajaa.');
+      await expect(page.locator('.cost-graph')).not.toContainText('Hinnoiteltu');
+      await page.screenshot({ fullPage: true, path: info.outputPath('cost-gap.png') });
+      await accessible(page);
+      await page.goto('/parkissa');
+      await page.locator('.park-row').first().click();
+      const charge = page.locator('.charge-breakdown');
+      await charge.locator('summary').click();
+      await expect(charge).toContainText('Verkosta ladatun energian mittaus on vajaa.');
+      await expect(charge).not.toContainText('Hinnoiteltu');
+    });
+  });
+}
 
 test('opening either calendar month resolves one complete stay, on either side of an overnight charge', async ({
   page,

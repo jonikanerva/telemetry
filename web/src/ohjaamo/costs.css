@@ -856,6 +856,11 @@
 .cost-range:has(.cost-normal em) {
   padding-bottom: 22px;
 }
+.cost-gaps {
+  margin-top: 12px;
+  font-size: 14px;
+  color: #ffca81;
+}
 .cost-loss-note {
   margin: 8px 12px 4px;
   font-size: 14px;

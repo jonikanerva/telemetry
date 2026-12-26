@@ -4657,7 +4657,8 @@
             "description": "Observed input at confirmed AC home sessions."
           },
           "incomplete": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The meter readings do not cover all home charging. Missing prices\ndo not set this."
           },
           "matched_gain_kwh": {
             "type": "number",
@@ -4670,7 +4671,8 @@
           },
           "priced_kwh": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "description": "The part of `grid_kwh` with a known price. Less than `grid_kwh`\nmeans missing prices."
           }
         }
       },

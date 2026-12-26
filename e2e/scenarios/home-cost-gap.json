@@ -1,0 +1,86 @@
+{
+  "now": "2026-11-27T12:00:00Z",
+  "vehicles": [1],
+  "signals": [
+    {
+      "vehicle_id": 1,
+      "field": 179,
+      "created_at": "2026-11-23T10:00:00Z",
+      "received_at": "2026-11-23T10:00:00Z",
+      "value_type": 32,
+      "int_value": 4
+    },
+    {
+      "vehicle_id": 1,
+      "field": 229,
+      "created_at": "2026-11-23T10:00:00Z",
+      "received_at": "2026-11-23T10:00:00Z",
+      "value_type": 6,
+      "bool_value": true
+    },
+    {
+      "vehicle_id": 1,
+      "field": 37,
+      "created_at": "2026-11-23T10:00:02Z",
+      "received_at": "2026-11-23T10:00:02Z",
+      "value_type": 5,
+      "float_value": 11
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:00:12Z",
+      "received_at": "2026-11-23T10:00:12Z",
+      "value_type": 5,
+      "float_value": 0.02
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:01:12Z",
+      "received_at": "2026-11-23T10:01:12Z",
+      "value_type": 5,
+      "float_value": 0.2
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:02:12Z",
+      "received_at": "2026-11-23T10:02:12Z",
+      "value_type": 5,
+      "float_value": 0.38
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:03:12Z",
+      "received_at": "2026-11-23T10:03:12Z",
+      "value_type": 5,
+      "float_value": 0.56
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:04:12Z",
+      "received_at": "2026-11-23T10:04:12Z",
+      "value_type": 5,
+      "float_value": 0.74
+    },
+    {
+      "vehicle_id": 1,
+      "field": 36,
+      "created_at": "2026-11-23T10:05:12Z",
+      "received_at": "2026-11-23T10:05:12Z",
+      "value_type": 5,
+      "float_value": 0.92
+    },
+    {
+      "vehicle_id": 1,
+      "field": 179,
+      "created_at": "2026-11-23T10:10:00Z",
+      "received_at": "2026-11-23T10:10:00Z",
+      "value_type": 32,
+      "int_value": 5
+    }
+  ]
+}

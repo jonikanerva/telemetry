@@ -4,7 +4,7 @@ use crate::battery::{
     gaps::{CountUnit, GapCount, GapKind},
 };
 use crate::charge::{
-    ChargeState::{Charging, Disconnected, Stopped},
+    ChargeState::{Charging, Complete, Disconnected, Stopped},
     charge_input,
 };
 use crate::consumption::gear_input;
@@ -503,4 +503,140 @@ fn efficiency_matches_the_meter_span_without_claiming_complete_coverage() {
             .efficiency_percent,
         None
     );
+}
+
+fn metered(states: &[(i64, ChargeState)], grid: &[(i64, f64)], losses: &[i64]) -> History {
+    let mut rows = vec![(HOME, 1000, 1.0), (AC, 1000, 11.0)];
+    rows.extend(grid.iter().map(|&(t, v)| (GRID, t, v)));
+    history(states, &rows, losses)
+}
+
+fn close(a: Option<f64>, b: f64) {
+    assert!((a.unwrap() - b).abs() < 1e-9, "{a:?} is not {b}");
+}
+
+#[test]
+fn a_minute_counter_covers_the_charge_through_its_adjacent_readings() {
+    let states = [(1000, Charging), (1200, Complete)];
+    // A near-zero start, and the last increment after the state change.
+    let h = metered(
+        &states,
+        &[(1012, 0.03), (1072, 0.21), (1132, 0.39), (1204, 0.6)],
+        &[],
+    );
+    let grid = &h.sessions[0].grid;
+    assert!(grid.complete);
+    close(grid.subtotal(), 0.57);
+    let last = grid.intervals.last().unwrap();
+    assert_eq!((last.from, last.to), (at(1132), at(1200)));
+    close(Some(last.kwh), 0.21);
+    // A counter that keeps its value needs the baseline before the start.
+    let h = metered(
+        &states,
+        &[(985, 40.0), (1045, 40.1), (1195, 40.5), (1255, 40.6)],
+        &[],
+    );
+    let grid = &h.sessions[0].grid;
+    assert!(grid.complete);
+    close(grid.subtotal(), 0.5);
+    assert_eq!(
+        (grid.intervals[0].from, grid.intervals[0].to),
+        (at(1000), at(1045))
+    );
+    // No reading falls inside a short charge.
+    let short = [(1000, Charging), (1040, Stopped)];
+    let h = metered(&short, &[(990, 40.0), (1050, 40.1)], &[]);
+    let grid = &h.sessions[0].grid;
+    assert!(grid.complete);
+    close(grid.subtotal(), 0.1);
+    assert_eq!(
+        (grid.intervals[0].from, grid.intervals[0].to),
+        (at(1000), at(1040))
+    );
+}
+
+#[test]
+fn a_distant_reset_or_lost_edge_reading_stays_a_visible_gap() {
+    let states = [(1000, Charging), (1200, Stopped)];
+    let inside = [(1050, 40.1), (1140, 40.4)];
+    let whole = |edges: &[(i64, f64)], losses: &[i64]| {
+        let mut rows = edges.to_vec();
+        rows.extend(inside);
+        rows.sort_by_key(|(t, _)| *t);
+        let h = metered(&states, &rows, losses);
+        let grid = &h.sessions[0].grid;
+        (grid.complete, (grid.subtotal().unwrap() * 10.0).round())
+    };
+    assert_eq!(whole(&[(990, 40.0), (1205, 40.5)], &[]), (true, 5.0));
+    for (edges, losses, kwh) in [
+        // Older than the counter's own rhythm.
+        (&[(870, 40.0), (1205, 40.5)][..], &[][..], 4.0),
+        (&[(990, 40.0), (1325, 40.5)], &[], 4.0),
+        // A reset between the reading and the charge.
+        (&[(990, 90.0), (1205, 40.5)], &[], 4.0),
+        (&[(990, 40.0), (1205, 0.0)], &[], 4.0),
+        // A recorded loss next to the charge.
+        (&[(990, 40.0), (1205, 40.5)], &[995], 4.0),
+        (&[(990, 40.0), (1205, 40.5)], &[1202], 4.0),
+        (&[], &[], 3.0),
+    ] {
+        assert_eq!(whole(edges, losses), (false, kwh), "{edges:?} {losses:?}");
+    }
+}
+
+#[test]
+fn adjacent_charges_never_share_counter_energy() {
+    // The cable was out for a moment, so these are two sessions.
+    let states = [
+        (1000, Charging),
+        (1100, Disconnected),
+        (1130, Charging),
+        (1230, Stopped),
+    ];
+    let first = [(1000, 5.0), (1060, 5.2)];
+    let second = [(1190, 5.5), (1230, 5.7)];
+    let read = |between: &[(i64, f64)]| {
+        let rows = [&first[..], between, &second[..]].concat();
+        let mut rows: Vec<_> = rows.iter().map(|&(t, v)| (GRID, t, v)).collect();
+        rows.extend([(AC, 1000, 11.0), (AC, 1130, 11.0)]);
+        history(&states, &rows, &[])
+            .sessions
+            .iter()
+            .map(|s| (s.grid.complete, (s.grid.subtotal().unwrap() * 10.0).round()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&[]), [(false, 2.0), (false, 2.0)]);
+    assert_eq!(read(&[(1110, 5.3)]), [(true, 3.0), (true, 4.0)]);
+}
+
+#[test]
+fn a_pause_splits_the_meter_into_separately_covered_parts() {
+    let states = [
+        (1000, Charging),
+        (1100, Stopped),
+        (2000, Charging),
+        (2100, Stopped),
+    ];
+    let rows = [
+        (1000, 1.0),
+        (1060, 1.2),
+        (1120, 1.3),
+        (1990, 1.3),
+        (2050, 1.5),
+        (2105, 1.7),
+    ];
+    let h = metered(&states, &rows, &[]);
+    let grid = &h.sessions[0].grid;
+    assert_eq!((h.sessions.len(), grid.complete), (1, true));
+    close(grid.subtotal(), 0.7);
+    assert!(
+        grid.intervals
+            .iter()
+            .all(|i| i.to <= at(1100) || i.from >= at(2000))
+    );
+    let h = metered(&states, &rows[..5], &[]);
+    assert!(!h.sessions[0].grid.complete);
+    // An open charge has a subtotal, never a complete total.
+    let h = metered(&states[..3], &rows[..5], &[]);
+    assert!(!h.sessions[0].grid.complete);
 }

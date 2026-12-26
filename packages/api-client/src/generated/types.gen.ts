@@ -804,12 +804,20 @@ export type DailyCharge = {
      * Observed input at confirmed AC home sessions.
      */
     grid_kwh: number;
+    /**
+     * The meter readings do not cover all home charging. Missing prices
+     * do not set this.
+     */
     incomplete: boolean;
     matched_gain_kwh: number;
     /**
      * Pairs with matched endpoints only.
      */
     matched_grid_kwh: number;
+    /**
+     * The part of `grid_kwh` with a known price. Less than `grid_kwh`
+     * means missing prices.
+     */
     priced_kwh: number;
 };
 

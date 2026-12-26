@@ -21,7 +21,7 @@ import {
   isShort,
   type Journal,
 } from './data.js';
-import { costGroups, costOf, windowSummary } from './reports.js';
+import { costGaps, costGroups, costOf, windowSummary } from './reports.js';
 import { energySearch, historySearch } from './search.js';
 import { usageValues } from './Usage.js';
 import { probeTime } from './Plot.js';
@@ -238,11 +238,25 @@ describe('rolling measurements', () => {
     const priced = costOf([a, b]);
     expect(priced.rate).toBeCloseTo(9);
     expect(priced.amount).toBeCloseTo(0.36);
-    b.home.incomplete = true;
+    expect(priced.partial).toBe(false);
+    expect(costGaps(priced)).toEqual([]);
     b.home.priced_kwh = 2;
     expect(costOf([a, b]).rate).toBeCloseTo(12);
     expect(costOf([a, b]).partial).toBe(true);
     expect(costGroups([a, b], 90)).toHaveLength(1);
+  });
+  it('names a measurement gap and a missing price separately', () => {
+    const d = dateRow('2026-11-24');
+    if (!d.home) throw new Error('test data');
+    const meter = 'Verkosta ladatun energian mittaus on vajaa.';
+    Object.assign(d.home, { grid_kwh: 3, priced_kwh: 3, euros: 0.3, incomplete: true });
+    expect(costOf([d])).toMatchObject({ amount: 0.3, partial: true, meterPartial: true, pricePartial: false });
+    expect(costGaps(costOf([d]))).toEqual([meter]);
+    d.home.priced_kwh = 1;
+    expect(costGaps(costOf([d]))).toEqual(['Hinnoiteltu 1 kWh / 3 kWh.', meter]);
+    Object.assign(d.home, { priced_kwh: 0, euros: 0, incomplete: false });
+    expect(costOf([d])).toMatchObject({ amount: null, meterPartial: false, pricePartial: true });
+    expect(costGaps(costOf([d]))).toEqual(['Latauksen hinta puuttuu.']);
   });
   it('prices measured use with matching losses and the rate of the priced share', () => {
     const d = dateRow('2026-11-24');
