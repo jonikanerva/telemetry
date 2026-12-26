@@ -55,6 +55,19 @@ export function Feedback({
     </div>
   );
 }
+export function PreviewNotice({ query }: { readonly query: { isError: boolean; refetch: () => Promise<unknown> } }) {
+  if (!query.isError) return null;
+  return (
+    <Feedback
+      kind="partial"
+      retry={() => {
+        void query.refetch();
+      }}
+    >
+      Paikkatietojen haku epäonnistui.
+    </Feedback>
+  );
+}
 const tabs = [
   ['/energia', t.cost],
   ['/energia/ajokulutus', t.efficiency],

@@ -10,10 +10,12 @@ import type {
   CalendarQuery,
   CalendarEvent,
   ConsumptionView,
+  DriveQuery,
+  RouteShape,
 } from 'telemetry-web-api-client';
 import { api, unwrap } from 'telemetry-web-api-client';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { MILE_IN_KM as mile } from '../consumption/view-state.js';
 import { consumptionQuery } from '../consumption/consumption-query.js';
 import { formatClock, formatDayMonth, formatNumber, formatFixed, formatDuration } from '../format/format.js';
@@ -58,26 +60,45 @@ export function place(p: KnownPlace | null): string | null {
   if (p === 'favorite') return t.favourite;
   return null;
 }
+/** Home and work of the car come first. A favourite does not say which place it is. */
+export function placeName(known: KnownPlace | null, area: string | null | undefined) {
+  return known === 'home' || known === 'work' ? place(known) : (area ?? place(known));
+}
+export type Areas = Pick<RouteShape, 'origin_area' | 'destination_area'>;
+export function tripEnds(item: ActivityItem, areas?: Areas) {
+  return {
+    origin: placeName(item.origin, areas?.origin_area),
+    destination: placeName(item.destination, areas?.destination_area),
+  };
+}
 const departure = { home: 'Lähtö kotoa', work: 'Lähtö työpaikalta', favorite: 'Lähtö suosikista' };
 const arrival = { home: 'Paluu kotiin', work: 'Matka töihin', favorite: 'Saapuminen suosikkiin' };
 /** A label for a trip with one known place. The other one stays unsaid. */
-function oneSided({ origin, destination }: ActivityItem) {
-  if (origin) return departure[origin];
-  return destination ? arrival[destination] : null;
+function oneSided(item: ActivityItem, areas?: Areas) {
+  const { origin, destination } = tripEnds(item, areas);
+  if (origin) return item.origin && origin === place(item.origin) ? departure[item.origin] : 'Lähtöpaikka · ' + origin;
+  if (!destination) return null;
+  return item.destination && destination === place(item.destination)
+    ? arrival[item.destination]
+    : 'Määränpää · ' + destination;
 }
-export function tripName(item: ActivityItem) {
-  const a = place(item.origin),
-    b = place(item.destination);
-  return a && b ? a + ' → ' + b : (oneSided(item) ?? 'Ajo');
+export function tripName(item: ActivityItem, areas?: Areas) {
+  const { origin, destination } = tripEnds(item, areas);
+  if (!origin || !destination) return oneSided(item, areas) ?? 'Ajo';
+  if (origin === destination) return origin;
+  if (item.origin === 'home' && item.destination === 'work') return 'Kotoa töihin';
+  if (item.origin === 'work' && item.destination === 'home') return 'Töistä kotiin';
+  return origin + ' → ' + destination;
 }
-export function tripHeading(item: ActivityItem, today?: string) {
+export function tripHeading(item: ActivityItem, today?: string, areas?: Areas) {
   const { start, end } = item.event;
   const when = periodTime(start, end);
   const date = today ? clockDate(day(start), today) : null;
-  if (item.origin && item.destination) {
-    return { title: tripName(item), detail: date ? date + ' ' + when : when };
+  const { origin, destination } = tripEnds(item, areas);
+  if (origin && destination) {
+    return { title: tripName(item, areas), detail: date ? date + ' ' + when : when };
   }
-  return { title: when, detail: [date, oneSided(item)].filter(Boolean).join(' · ') };
+  return { title: when, detail: [date, oneSided(item, areas)].filter(Boolean).join(' · ') };
 }
 export function clockDate(date: string, today: string) {
   if (date === today) return t.today;
@@ -253,6 +274,34 @@ export const activityQuery = (end: string, prices = false) =>
     queryKey: ['activity', end, prices] as const,
     queryFn: async ({ signal }) => unwrap(await api.getActivity({ end, days: '30', prices }, { signal })),
   });
+/** Reads start shortly before the first row of a group scrolls into view. */
+export function useNearby(first: RefObject<HTMLElement | null>, always = false) {
+  const [visible, setVisible] = useState(always);
+  useEffect(() => {
+    const target = first.current;
+    if (always || !target) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisible(entries.some((e) => e.isIntersecting));
+      },
+      { rootMargin: '660px 0px' },
+    );
+    observer.observe(target);
+    return () => {
+      observer.disconnect();
+    };
+  }, [first, always]);
+  return visible;
+}
+/** Silhouettes and area names of at most eight completed drives. */
+export const previewQuery = (drives: DriveQuery[], visible = true) =>
+  queryOptions({
+    queryKey: ['shapes', drives] as const,
+    enabled: visible && drives.length > 0,
+    gcTime: 0,
+    queryFn: async ({ signal }) => unwrap(await api.getRoutePreviews({ drives }, { signal })),
+  });
+export const completed = ({ event: { start, end } }: ActivityItem): DriveQuery[] => (end ? [{ start, end }] : []);
 export const tadQuery = (query: CalendarQuery) =>
   queryOptions({
     queryKey: ['tad', query] as const,

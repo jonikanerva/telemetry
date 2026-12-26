@@ -4,11 +4,13 @@ import type {
   ChargeDetail,
   CalendarSeries,
   EventReading,
+  DriveQuery,
   KnownPlace,
+  RoutePreviews,
   Gaps,
 } from 'telemetry-web-api-client';
 import { crosses } from '../inspection/trace.js';
-import { day, energyUsed, place, show } from './data.js';
+import { completed, day, energyUsed, isDrive, placeName, show } from './data.js';
 import type { Journal } from './data.js';
 import type { Dot } from './Plot.js';
 
@@ -20,6 +22,9 @@ export type Stay = {
   readonly items: readonly ActivityItem[];
   readonly charges: readonly CalendarEvent[];
   readonly place: KnownPlace | null;
+  /** The completed drives next to the stay, for its area name. */
+  readonly arrival: ActivityItem | null;
+  readonly departure: ActivityItem | null;
   readonly points: number | null;
   readonly kwh: number | null;
   readonly cut: boolean;
@@ -40,13 +45,22 @@ function sumMeasured(rows: readonly ActivityItem[], read: (e: ActivityItem) => n
   return total;
 }
 
-export function stayName(s: Stay, charges: readonly ChargeDetail[] = []) {
-  const named = charges.find((c) => c.place === 'home' || c.place === 'work' || c.place === 'favorite')?.place;
-  return (
-    place(s.place) ??
-    (named === 'home' || named === 'work' || named === 'favorite' ? place(named) : null) ??
-    'Pysäköinti'
-  );
+const atKnown = (s: Stay) => s.place === 'home' || s.place === 'work';
+/** Drives that can name the area. Four stays never need more than eight. */
+export function stayDrives(stays: readonly Stay[]) {
+  const items = stays.flatMap((s) => (atKnown(s) ? [] : [s.arrival, s.departure])).filter((d) => d !== null);
+  return [...new Set(items)].flatMap(completed);
+}
+export function stayArea(s: Stay, drives: readonly DriveQuery[], previews: RoutePreviews | undefined) {
+  const read = (d: ActivityItem | null) => previews?.shapes[drives.findIndex((q) => q.start === d?.event.start)];
+  return read(s.arrival)?.destination_area ?? read(s.departure)?.origin_area ?? null;
+}
+export function stayName(s: Stay, charges: readonly ChargeDetail[] = [], area: string | null = null) {
+  const place = preferredPlace([s.place, ...charges.map((charge) => charge.place)]);
+  return placeName(place, area) ?? 'Pysäköinti';
+}
+function preferredPlace(labels: readonly (KnownPlace | ChargeDetail['place'] | null | undefined)[]): KnownPlace | null {
+  return labels.find((p) => p === 'home' || p === 'work') ?? (labels.includes('favorite') ? 'favorite' : null);
 }
 
 // The calendar stores disjoint parked and charging events; a drive or
@@ -70,11 +84,11 @@ export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
     const idle = parts.filter((p) => p.event.kind === 'parked' && p.event.state === 'ended');
     const charges = parts.filter((p) => p.event.kind === 'charge').map((p) => p.event);
     const cut = parts.some((p) => p.event.data_loss || p.event.state === 'end_unknown');
-    const named =
-      parts.flatMap((p) => [p.origin, p.destination]).find((label) => label !== null) ??
-      lastArrival?.parking_after ??
-      next?.parking_before ??
-      null;
+    const named = preferredPlace([
+      ...parts.flatMap((p) => [p.origin, p.destination]),
+      lastArrival?.parking_after,
+      next?.parking_before,
+    ]);
     list.push({
       start,
       end: live ? null : until,
@@ -82,6 +96,8 @@ export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
       items: parts,
       charges,
       place: named,
+      arrival: lastArrival && isDrive(lastArrival) ? lastArrival : null,
+      departure: next && isDrive(next) && next.event.start === until ? next : null,
       points: sumMeasured(idle, (p) => {
         const v = p.event.values;
         return readingChange(v.soc_end_percent, v.soc_start_percent);

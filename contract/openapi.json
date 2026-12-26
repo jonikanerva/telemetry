@@ -967,7 +967,7 @@
         "tags": [
           "calendar"
         ],
-        "summary": "Relative line previews for up to eight completed drives. Session only.",
+        "summary": "Relative line previews and end names of up to eight completed drives.\nSession only.",
         "operationId": "getRoutePreviews",
         "requestBody": {
           "content": {
@@ -981,7 +981,7 @@
         },
         "responses": {
           "200": {
-            "description": "Relative shapes in request order.",
+            "description": "Relative shapes and place names in request order.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6600,9 +6600,24 @@
       "RouteShape": {
         "type": "object",
         "required": [
-          "segments"
+          "segments",
+          "origin_area",
+          "destination_area"
         ],
         "properties": {
+          "destination_area": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin_area": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Finnish district in Helsinki, Espoo, and Vantaa, otherwise the\nmunicipality. Null without a reliable position in Finland."
+          },
           "segments": {
             "type": "array",
             "items": {

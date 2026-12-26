@@ -6,6 +6,8 @@
   On 16 December 2026 the owner requested an automatic map when opening a
   drive and small route silhouettes on the dashboard and in lists.
   The lead selected the access boundary. Extends ADRs 0002, 0013, and 0020.
+- Amended: 26 December 2026. The owner approved automatic Finnish place
+  names for the ends of each drive, also in the stored history.
 
 ## Scope
 
@@ -55,6 +57,37 @@ provider. The separate `GET /api/v1/activity` exposes bounded event
 facts, including home, work, or favorite flag evidence, to the owner
 session only. A favorite flag does not identify a particular place.
 
+## Place names of the drive ends
+
+Each preview also has `origin_area` and `destination_area`. The name is
+the Finnish district in Helsinki, Espoo, and Vantaa, and the municipality
+in the rest of Finland. The server finds it in the positions that it
+already read for the line, so there is no new grant, route, query, or
+stored value. The names of old drives appear in the same way.
+
+The lookup uses public boundaries in the server binary
+([sources and licences](../../crates/domain/src/area/README.md)). It makes
+no external request, and there is no map tile, geocoder, or address. The
+response has names only, never a position, a time, or a distance.
+
+A name needs evidence. It is null in these cases:
+
+- The nearest position is more than 60 seconds from the gear change.
+- The adjacent position is missing or invalid, or the step between the two
+  is faster than 70 m/s.
+- A recorded loss touches the interval from the gear change to the
+  adjacent position, or the list of losses is cut.
+- The position is outside the boundaries, or within about 150 m of another
+  municipality. The municipal boundaries are generalised to 1:1 000 000.
+
+The browser prefers the home and work flags of the vehicle to these names,
+and these names to the favorite flag. For a stay, a home or work flag
+counts only when the car reported it while parked. Without one, the stay
+has the name of the adjacent arrival, then of the departure. A place name can
+show where the owner lives or works. It has the same protection as the
+line: owner session only, no-store, no log, and no agent access. The names
+do not change the recognition of a home charge or its cost.
+
 ## Background for the opened drive
 
 The owner selected automatic display when opening a drive. No map
@@ -63,7 +96,7 @@ library or tile request is needed on list pages. Only map resources from
 sending times, actual points, or credentials. Keep the line and charts
 on failure. The tile provider sees the browser IP address and may
 infer private places from the requested area and zoom. No browser
-geolocation or geocoding is needed.
+geolocation or external geocoding is needed.
 
 ### Browser and network boundary
 

@@ -1,6 +1,11 @@
-//! Small route silhouettes for a visible group of journal rows. No map tiles,
-//! coordinates, labels, vehicle identifiers or timestamps leave this handler.
-use super::{State, drive::DriveQuery, route::DriveRoute};
+//! Small route silhouettes and place names for a visible group of drives.
+//! No map tiles, coordinates, vehicle identifiers or timestamps leave this
+//! handler.
+use super::{
+    State,
+    drive::DriveQuery,
+    route::{DriveRoute, RouteSample},
+};
 use crate::{
     battery::{
         handler::{problem, scenario},
@@ -14,8 +19,9 @@ use axum::{
     http::HeaderMap,
     response::{IntoResponse, Response},
 };
-use jiff::SignedDuration;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use telemetry_web_domain::area::{Fix, name_of_end};
 use utoipa::ToSchema;
 
 pub(super) const MAX_DRIVES: usize = 8;
@@ -36,6 +42,12 @@ pub struct RoutePreviews {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RouteShape {
     pub segments: Vec<Vec<RelativePoint>>,
+    /// Finnish district in Helsinki, Espoo, and Vantaa, otherwise the
+    /// municipality. Null without a reliable position in Finland.
+    #[schema(required = true)]
+    pub origin_area: Option<&'static str>,
+    #[schema(required = true)]
+    pub destination_area: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -46,12 +58,44 @@ pub struct RelativePoint {
     pub y: f64,
 }
 
-pub(super) fn shape(route: &DriveRoute) -> RouteShape {
-    let empty = RouteShape {
-        segments: Vec::new(),
+pub(super) fn shape(route: &DriveRoute, drive: &DriveQuery) -> RouteShape {
+    RouteShape {
+        segments: segments(route),
+        origin_area: area(route, drive.start.timestamp(), route.samples.iter()),
+        destination_area: area(route, drive.end.timestamp(), route.samples.iter().rev()),
+    }
+}
+
+/// `samples` start at the named end of the drive.
+fn area<'a>(
+    route: &DriveRoute,
+    boundary: Timestamp,
+    samples: impl Iterator<Item = &'a RouteSample>,
+) -> Option<&'static str> {
+    if route.gaps.truncated {
+        return None;
+    }
+    let fix = |sample: &RouteSample| {
+        sample.position.as_ref().map(|p| Fix {
+            at: sample.at.timestamp(),
+            latitude: p.latitude,
+            longitude: p.longitude,
+        })
     };
+    let mut known = samples.skip_while(|s| s.position.is_none());
+    let (nearest, beside) = (fix(known.next()?)?, fix(known.next()?)?);
+    let losses = route.gaps.items.iter();
+    name_of_end(
+        boundary,
+        nearest,
+        beside,
+        losses.map(|g| (g.from.timestamp(), g.to.timestamp())),
+    )
+}
+
+fn segments(route: &DriveRoute) -> Vec<Vec<RelativePoint>> {
     if route.gaps.truncated || route.truncated {
-        return empty;
+        return Vec::new();
     }
     let mut tracks: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut previous = None;
@@ -81,7 +125,7 @@ pub(super) fn shape(route: &DriveRoute) -> RouteShape {
     tracks.retain(|t| t.len() > 1);
     // Keep distinct pen strokes. Do not merge fragments to fit the preview.
     if tracks.is_empty() || tracks.len() > 32 {
-        return empty;
+        return Vec::new();
     }
     let (mut left, mut right, mut low, mut high) = (180_f64, -180_f64, 90_f64, -90_f64);
     for &(x, y) in tracks.iter().flatten() {
@@ -95,10 +139,10 @@ pub(super) fn shape(route: &DriveRoute) -> RouteShape {
     let height = high - low;
     let scale = width.max(height * 2.7);
     if scale <= 0.0 {
-        return empty;
+        return Vec::new();
     }
     let stride = tracks.iter().map(Vec::len).sum::<usize>().div_ceil(96);
-    let segments = tracks
+    tracks
         .iter()
         .map(|line| {
             line.iter()
@@ -110,15 +154,15 @@ pub(super) fn shape(route: &DriveRoute) -> RouteShape {
                 })
                 .collect()
         })
-        .collect();
-    RouteShape { segments }
+        .collect()
 }
 
-/// Relative line previews for up to eight completed drives. Session only.
+/// Relative line previews and end names of up to eight completed drives.
+/// Session only.
 #[utoipa::path(
     post,path="/drive/previews",operation_id="getRoutePreviews",tag="calendar",request_body=PreviewSelection,
     responses(
-        (status=200,description="Relative shapes in request order.",body=RoutePreviews),
+        (status=200,description="Relative shapes and place names in request order.",body=RoutePreviews),
         (status=400,description="Invalid selection.",body=Problem,content_type="application/problem+json"),
         (status=413,description="Request too large.",body=Problem,content_type="application/problem+json"),
         (status=415,description="Expected a JSON body.",body=Problem,content_type="application/problem+json"),
@@ -178,7 +222,11 @@ mod tests {
             &EventSnapshot::default(),
         )
         .unwrap();
-        let preview = shape(&route);
+        let drive = DriveQuery {
+            start: start.to_string().parse().unwrap(),
+            end: "2026-10-25T01:59:05Z".parse().unwrap(),
+        };
+        let preview = shape(&route, &drive);
         assert_eq!(preview.segments.len(), 3);
         assert!(
             preview
@@ -194,6 +242,38 @@ mod tests {
                 && !json.contains("2026-10-25")
         );
         route.truncated = true;
-        assert!(shape(&route).segments.is_empty());
+        assert!(shape(&route, &drive).segments.is_empty());
+    }
+
+    #[test]
+    fn names_come_from_the_ends_and_an_invalid_neighbour_withholds_one() {
+        let start: Timestamp = "2026-11-27T08:00:00Z".parse().unwrap();
+        let drive = DriveQuery {
+            start: start.to_string().parse().unwrap(),
+            end: "2026-11-27T08:30:00Z".parse().unwrap(),
+        };
+        let read = |arrival: Option<(f64, f64)>| {
+            let samples = [
+                (1, None),
+                (6, Some((60.1690, 24.9320))),
+                (11, Some((60.1692, 24.9320))),
+                (1790, arrival),
+                (1795, Some((60.4518, 22.2666))),
+            ];
+            let route = crate::calendar::route::view(
+                samples
+                    .into_iter()
+                    .map(|(offset, fix)| (start + SignedDuration::from_secs(offset), fix)),
+                &EventSnapshot::default(),
+            )
+            .unwrap();
+            let preview = shape(&route, &drive);
+            (preview.origin_area, preview.destination_area)
+        };
+        assert_eq!(
+            read(Some((60.4516, 22.2666))),
+            (Some("Kamppi"), Some("Turku"))
+        );
+        assert_eq!(read(None), (Some("Kamppi"), None));
     }
 }

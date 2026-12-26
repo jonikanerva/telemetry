@@ -120,6 +120,24 @@ the provider. Two fixes suffice to show the observed endpoints. A recorded loss,
 invalid fix, or gap over 30 seconds breaks the line even with only
 two fixes. A cursor without a position within five seconds has no marker.
 
+## Place names
+
+**Auto**, **Ajot**, **TAD**, the drive detail, and **Parkissa** name the
+places of a drive automatically, also for old drives. Home and work come
+from the location flags of the car. Another place in Helsinki, Espoo, or
+Vantaa has its district, and the rest of Finland has the municipality.
+There is nothing to configure.
+
+A drive with one known end has a name such as **Paluu kotiin**,
+**Lähtöpaikka · Kamppi**, or **Määränpää · Turku**. A place stays unnamed
+when the car sent no reliable position within a minute of the start or
+the end, for example in an underground car park, and close to a municipal
+border. A stay keeps a home or work label from parking or charging.
+Otherwise it uses the arrival district or municipality, then the departure
+area. If the lookup fails, **Paikkatietojen haku epäonnistui** appears
+with **Yritä uudelleen**. You can still open the drive or stay. See
+[ADR 0022](adr/0022-drive-positions.md#place-names-of-the-drive-ends).
+
 ## Tesla Assisted Driving
 
 Open **Ajot** and select **TAD**. The owner session protects the page and

@@ -885,6 +885,8 @@ export const zDriveRoute = z.object({
 });
 
 export const zRouteShape = z.object({
+    destination_area: z.string().nullable(),
+    origin_area: z.string().nullable(),
     segments: z.array(z.array(zRelativePoint))
 });
 
@@ -1457,7 +1459,7 @@ export const zCompareDrivesResponse = zDriveComparison;
 export const zGetRoutePreviewsBody = zPreviewSelection;
 
 /**
- * Relative shapes in request order.
+ * Relative shapes and place names in request order.
  */
 export const zGetRoutePreviewsResponse = zRoutePreviews;
 

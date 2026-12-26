@@ -122,7 +122,7 @@ pub trait CalendarSource: Send + Sync + fmt::Debug {
         Box::pin(async move {
             let mut out = Vec::with_capacity(queries.len());
             for query in queries {
-                out.push(preview::shape(&self.route(query, scenario).await?));
+                out.push(preview::shape(&self.route(query, scenario).await?, query));
             }
             Ok(out)
         })

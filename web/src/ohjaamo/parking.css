@@ -144,6 +144,15 @@
   align-items: start;
   gap: 5px;
 }
+.stop-place > span:last-child {
+  min-width: 0;
+}
+.stop-place b {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
 .stop-place b,
 .event-label b {
   gap: 12px;
@@ -669,8 +678,6 @@
   .stop-place b {
     font-size: 17px;
     gap: 9px;
-    white-space: nowrap;
-    flex-wrap: wrap;
   }
   .stop-compact-duration {
     display: inline-flex;

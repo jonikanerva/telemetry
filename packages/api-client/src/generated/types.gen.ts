@@ -1518,6 +1518,12 @@ export type RouteSample = {
 };
 
 export type RouteShape = {
+    destination_area: string | null;
+    /**
+     * Finnish district in Helsinki, Espoo, and Vantaa, otherwise the
+     * municipality. Null without a reliable position in Finland.
+     */
+    origin_area: string | null;
     segments: Array<Array<RelativePoint>>;
 };
 
@@ -2437,7 +2443,7 @@ export type GetRoutePreviewsError = GetRoutePreviewsErrors[keyof GetRoutePreview
 
 export type GetRoutePreviewsResponses = {
     /**
-     * Relative shapes in request order.
+     * Relative shapes and place names in request order.
      */
     200: RoutePreviews;
 };

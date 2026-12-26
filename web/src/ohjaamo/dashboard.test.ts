@@ -26,7 +26,18 @@ import { costGaps, costGroups, costOf, windowSummary } from './reports.js';
 import { energySearch, historySearch } from './search.js';
 import { usageValues } from './Usage.js';
 import { probeTime } from './Plot.js';
-import { buildStays, chargeText, power, powerDrop, parkingDots, liveUse, outsideDuring } from './stays.js';
+import {
+  buildStays,
+  chargeText,
+  stayArea,
+  stayDrives,
+  stayName,
+  power,
+  powerDrop,
+  parkingDots,
+  liveUse,
+  outsideDuring,
+} from './stays.js';
 
 const at = (minute: number) => new Date(Date.parse('2026-11-24T04:30:00Z') + minute * 60000).toISOString();
 it('prefixes Helsinki dates with a weekday and keeps relative terms across midnight', () => {
@@ -214,6 +225,8 @@ describe('battery and charging', () => {
     departure.parking_before = 'work';
     expect(stay()).toBe('work');
     arrival.parking_after = 'favorite';
+    expect(stay()).toBe('work');
+    departure.parking_before = null;
     expect(stay()).toBe('favorite');
     parked.origin = 'home';
     expect(stay()).toBe('home');
@@ -588,7 +601,7 @@ it('only names a route with both places, keeping one known place as context', ()
     detail: 'Eilen · Paluu kotiin',
   });
   expect(tripHeading({ ...trip, origin: 'work', destination: 'home' })).toEqual({
-    title: 'Työpaikka → Koti',
+    title: 'Töistä kotiin',
     detail: '6:30 – 6:50',
   });
   expect(tripHeading({ ...trip, origin: 'favorite', destination: 'home' }).title).toBe('Suosikki → Koti');
@@ -609,7 +622,55 @@ it('names a trip with one known place without a placeholder for the other', () =
     'Lähtö suosikista',
     'Saapuminen suosikkiin',
   ];
-  expect(oneSided.map(tripName)).toEqual(labels);
+  expect(oneSided.map((t) => tripName(t))).toEqual(labels);
   expect(oneSided.map((t) => tripHeading(t).detail)).toEqual(labels);
   expect(tripName({ ...trip, origin: 'favorite', destination: 'home' })).toBe('Suosikki → Koti');
+});
+
+it.each([
+  [null, null, 'Kamppi', 'Turku', 'Kamppi → Turku'],
+  [null, null, 'Kamppi', 'Kamppi', 'Kamppi'],
+  [null, null, 'Kamppi', null, 'Lähtöpaikka · Kamppi'],
+  [null, null, null, 'Turku', 'Määränpää · Turku'],
+  [null, null, null, null, 'Ajo'],
+  ['home', null, 'Pasila', 'Kamppi', 'Koti → Kamppi'],
+  [null, 'work', 'Kamppi', 'Pasila', 'Kamppi → Työpaikka'],
+  ['home', 'work', 'Pasila', 'Kamppi', 'Kotoa töihin'],
+  ['work', 'home', null, null, 'Töistä kotiin'],
+  ['home', 'home', null, null, 'Koti'],
+  [null, 'favorite', null, 'Turku', 'Määränpää · Turku'],
+  ['favorite', 'favorite', 'Kamppi', null, 'Kamppi → Suosikki'],
+] as const)('names %s and %s with the areas %s and %s as %s', (origin, destination, from, to, name) => {
+  const trip = { ...item('drive', 0, 20, 70, 68, -1), origin, destination };
+  expect(tripName(trip, { origin_area: from, destination_area: to })).toBe(name);
+});
+
+it('names a stay from its arrival, then its departure, and keeps home and work', () => {
+  const [before, parked, after] = [
+    item('drive', 0, 20, 70, 68, -1),
+    item('parked', 20, 80, 68, 68, 0),
+    item('drive', 80, 100, 68, 66, -1),
+  ];
+  const [stay] = buildStays(report([before, parked, after]), false);
+  if (!stay) throw new Error('No stay');
+  const drives = stayDrives([stay]);
+  expect(drives.map((d) => d.start)).toEqual([before.event.start, after.event.start]);
+  const read = (arrival: string | null, departure: string | null) =>
+    stayArea(stay, drives, {
+      shapes: [
+        { segments: [], origin_area: 'Espoo', destination_area: arrival },
+        { segments: [], origin_area: departure, destination_area: 'Espoo' },
+      ],
+    });
+  expect(read('Kamppi', 'Kluuvi')).toBe('Kamppi');
+  expect(read(null, 'Kluuvi')).toBe('Kluuvi');
+  expect(read(null, null)).toBeNull();
+  expect(stayName(stay, [], 'Kamppi')).toBe('Kamppi');
+  expect(stayName({ ...stay, place: 'favorite' }, [], 'Kamppi')).toBe('Kamppi');
+  expect(stayName({ ...stay, place: 'home' }, [], 'Kamppi')).toBe('Koti');
+  const favorite = { ...charge([]), place: 'favorite' as const };
+  expect(stayName(stay, [favorite, charge([])], 'Kamppi')).toBe('Koti');
+  expect(stayName(stay, [favorite], 'Kamppi')).toBe('Kamppi');
+  expect(stayName({ ...stay, place: 'work' }, [favorite], 'Kamppi')).toBe('Työpaikka');
+  expect(stayDrives([{ ...stay, place: 'home' }])).toEqual([]);
 });

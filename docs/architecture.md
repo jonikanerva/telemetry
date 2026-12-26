@@ -88,7 +88,8 @@ for the calendar. No location samples, maps, or full measurement series
 are in the response. History requests run sequentially, with two browser
 data reads at most across panels. The server verifies each completed
 drive in `POST /api/v1/drive/previews`. Up to eight drives share one
-read-only transaction. Only relative strokes return to the list.
+read-only transaction. Only relative strokes and place names return to
+the browser.
 
 ## Owner access and integrations
 

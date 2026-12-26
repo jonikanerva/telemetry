@@ -16,10 +16,22 @@ import { formatClock, formatDuration, formatSigned } from '../format/format.js';
 import { channels, crosses, reading, type Field } from '../inspection/trace.js';
 import { Glyph } from './Glyph.js';
 import { DetailHeader, LostSelection, useDetail } from './detail.js';
-import { archiveTime, periodTime, show, tadFor, tripName, place, day, tadQuery } from './data.js';
+import {
+  archiveTime,
+  periodTime,
+  show,
+  tadFor,
+  tripName,
+  tripEnds,
+  day,
+  tadQuery,
+  completed,
+  previewQuery,
+} from './data.js';
+import type { Areas } from './data.js';
 import { Plot, type Track, type Dot } from './Plot.js';
 import { pctStyle } from './TripRow.js';
-import { Feedback } from './Shared.js';
+import { Feedback, PreviewNotice } from './Shared.js';
 
 type TadEvidence = TadDrive['evidence'];
 const views = ['Nopeus', 'Varaustaso', 'Energia', 'Lämpötilat', 'Ennen lähtöä'] as const;
@@ -271,10 +283,12 @@ function Summary({
 }
 function Inspection({
   item,
+  areas,
   tad,
   view,
 }: {
   readonly item: ActivityItem;
+  readonly areas: Areas | undefined;
   readonly tad: TadEvidence | undefined;
   readonly view: DriveView;
 }) {
@@ -288,14 +302,7 @@ function Inspection({
       )}
       {view.includes_pre_departure && <p className="early-notice">Energia-arvioon sisältyy aikaa ennen lähtöä.</p>}
       <div className="drive-feature">
-        <Route
-          view={view}
-          manual={manual}
-          time={ms}
-          select={select}
-          origin={place(item.origin)}
-          destination={place(item.destination)}
-        />
+        <Route view={view} manual={manual} time={ms} select={select} {...tripEnds(item, areas)} />
         <Summary item={item} tad={tad} view={view} select={select} />
       </div>
       <section className="plots" aria-label="Ajon mittaukset">
@@ -318,7 +325,15 @@ function Inspection({
     </>
   );
 }
-function DriveRead({ item, tad }: { readonly item: ActivityItem; readonly tad: TadEvidence | undefined }) {
+function DriveRead({
+  item,
+  areas,
+  tad,
+}: {
+  readonly item: ActivityItem;
+  readonly areas: Areas | undefined;
+  readonly tad: TadEvidence | undefined;
+}) {
   const { start, end } = item.event;
   const extra = useQuery({ ...tadQuery({ end: day(start), days: '1' }), enabled: !tad });
   const result = useQuery({
@@ -337,21 +352,26 @@ function DriveRead({ item, tad }: { readonly item: ActivityItem; readonly tad: T
       />
     );
   if (result.isPending) return <Feedback kind="loading" />;
-  return <Inspection item={item} tad={tad ?? tadFor(extra.data?.drives ?? [], item)} view={result.data} />;
+  return (
+    <Inspection item={item} areas={areas} tad={tad ?? tadFor(extra.data?.drives ?? [], item)} view={result.data} />
+  );
 }
 export function DriveDetail() {
   const selection = useDetail();
+  const item = selection?.type === 'drive' ? selection.rows[selection.index] : undefined;
+  const previews = useQuery(previewQuery(item ? completed(item) : []));
+  const areas = previews.data?.shapes[0];
   if (selection?.type !== 'drive') return <LostSelection drive />;
-  const item = selection.rows[selection.index];
   if (!item) return <LostSelection drive />;
   return (
     <article className="drive-view">
       <DetailHeader
         selection={selection}
-        title={tripName(item)}
+        title={tripName(item, areas)}
         subtitle={archiveTime(item.event.start, item.event.end, undefined, true)}
       />
-      <DriveRead key={item.event.start} item={item} tad={tadFor(selection.tad, item)} />
+      <PreviewNotice query={previews} />
+      <DriveRead key={item.event.start} item={item} areas={areas} tad={tadFor(selection.tad, item)} />
     </article>
   );
 }

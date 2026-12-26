@@ -1,12 +1,26 @@
 import './rows.css';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, unwrap, type ActivityItem, type RouteShape, type TadDrive } from 'telemetry-web-api-client';
+import type { ActivityItem, RouteShape, TadDrive } from 'telemetry-web-api-client';
 import { tadShare } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
 import { Glyph } from './Glyph.js';
-import { archiveDate, day, driveWh, duration, show, tadFor, time, tripHeading, tripName } from './data.js';
+import {
+  archiveDate,
+  completed,
+  day,
+  driveWh,
+  duration,
+  previewQuery,
+  show,
+  tadFor,
+  time,
+  tripHeading,
+  tripName,
+  useNearby,
+} from './data.js';
 import { useOpen } from './detail.js';
+import { PreviewNotice } from './Shared.js';
 
 export function pctStyle(percent: number): CSSProperties & { '--pct': string } {
   return { '--pct': String(Math.min(Math.max(0, percent), 100)) + '%' };
@@ -72,44 +86,24 @@ function Batch({
   neighbors = rows,
 }: ListProps & { readonly block: readonly ActivityItem[] }) {
   const first = useRef<HTMLButtonElement>(null);
-  const [visible, setVisible] = useState(mode === 'auto');
-  useEffect(() => {
-    const target = first.current;
-    if (mode === 'auto' || !target) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setVisible(entries.some((e) => e.isIntersecting));
-      },
-      { rootMargin: '660px 0px' },
-    );
-    observer.observe(target);
-    return () => {
-      observer.disconnect();
-    };
-  }, [mode]);
+  const visible = useNearby(first, mode === 'auto');
   const start = block[0] ? Math.max(0, neighbors.indexOf(block[0])) : 0;
   const base = start - (start % 8);
-  const drives = neighbors
-    .slice(base, base + 8)
-    .flatMap((r) => (r.event.end ? [{ start: r.event.start, end: r.event.end }] : []));
-  const shapes = useQuery({
-    queryKey: ['shapes', drives],
-    enabled: visible && drives.length > 0,
-    gcTime: 0,
-    queryFn: async ({ signal }) => unwrap(await api.getRoutePreviews({ drives }, { signal })),
-  });
+  const drives = neighbors.slice(base, base + 8).flatMap(completed);
+  const shapes = useQuery(previewQuery(drives, visible));
   const open = useOpen();
   const home = mode === 'auto',
     assist = mode === 'tad';
-  return block.map((item, i) => {
+  const buttons = block.map((item, i) => {
     const e = item.event,
       v = e.values;
     const evidence = tadFor(tad, item);
     const known = evidence?.kind === 'observed' ? evidence : null;
     const observed = tadShare(evidence) ?? '–';
+    const shape = shapes.data?.shapes[start - base + i];
     const { title, detail } = assist
-      ? { title: tripName(item), detail: archiveDate(day(e.start), today) + ' · ' + time(e.start) }
-      : tripHeading(item, home ? today : undefined);
+      ? { title: tripName(item, shape), detail: archiveDate(day(e.start), today) + ' · ' + time(e.start) }
+      : tripHeading(item, home ? today : undefined, shape);
     const label = [detail, e.data_loss && 'Katkos'].filter(Boolean).join(' · ');
     const a = v.soc_start_percent?.value,
       b = v.soc_end_percent?.value;
@@ -130,7 +124,7 @@ function Batch({
           });
         }}
       >
-        <Mini shape={shapes.data?.shapes[start - base + i]} />
+        <Mini shape={shape} />
         <span className={home ? 'r-when' : 'trip-place'}>
           <b>{title}</b>
           {label && <small>{label}</small>}
@@ -177,4 +171,10 @@ function Batch({
       </button>
     );
   });
+  return (
+    <>
+      <PreviewNotice query={shapes} />
+      {buttons}
+    </>
+  );
 }

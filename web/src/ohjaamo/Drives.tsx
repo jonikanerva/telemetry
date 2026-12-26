@@ -260,7 +260,7 @@ export function Statistics() {
       x.origin !== 'favorite' &&
       x.destination !== 'favorite',
   );
-  const routes = [...Map.groupBy(known, tripName)].filter(([, group]) => group.length > 1);
+  const routes = [...Map.groupBy(known, (item) => tripName(item))].filter(([, group]) => group.length > 1);
   const items = routes.find(([name]) => name === selected)?.[1] ?? all;
   const inMonths = (months: readonly number[]) =>
     items.filter((x) => months.includes(Number(day(x.event.start).slice(5, 7))));

@@ -71,7 +71,7 @@ for (const size of sizes) {
       await expect(img).not.toHaveAttribute('src', initial ?? '');
       await page.getByRole('button', { name: 'Edestä' }).click();
       await expect(page.locator('.row-trip')).toHaveCount(3);
-      await expect(page.locator('.row-trip').first()).toContainText('Työpaikka → Koti');
+      await expect(page.locator('.row-trip').first()).toContainText('Töistä kotiin');
       await expect(page.locator('.row-trip').first()).toContainText('29 km');
       await expect(page.locator('.row-trip').first()).toContainText('TAD 100 %');
       await expect(page.locator('.row-trip').first()).not.toContainText('osasta ajoa');
@@ -284,5 +284,190 @@ for (const viewport of sizes) {
       await page.screenshot({ path: info.outputPath('usage.png'), fullPage: true });
       await accessible(page);
     });
+    test('reliable positions name districts and municipalities on every drive and parking view', async ({
+      page,
+      baseURL,
+    }, info) => {
+      await dashboard(page, baseURL, 'drive-areas');
+      const foreign = recordForeignRequests(page, baseURL ?? '');
+      const previews: string[] = [];
+      page.on('response', (response) => {
+        if (response.url().includes('/drive/previews')) void response.text().then((body) => previews.push(body));
+      });
+      const shot = async (name: string) => {
+        await page.screenshot({ path: info.outputPath(name + '.png'), fullPage: true });
+      };
+      await page.goto('/ajot');
+      const trips = page.locator('.journey-row .trip-place');
+      await expect(trips).toHaveText([
+        '12:50 – 13:10Määränpää · Kamppi',
+        '12:20 – 12:30',
+        'Turku → Kamppi11:40 – 12:00',
+        '10:50 – 11:20Lähtöpaikka · Turku',
+        'Turku10:20 – 10:30',
+        'Kamppi → Turku8:30 – 10:00',
+        'Työpaikka → Kamppi7:50 – 8:10',
+        'Kotoa töihin7:00 – 7:30',
+      ]);
+      await shot('ajot');
+      await accessible(page);
+      expect(previews.join()).not.toMatch(/latitude|longitude|2026-|60\.\d|24\.\d/);
+
+      await page.goto('/auto');
+      await expect(page.locator('.row-trip .r-when')).toHaveText([
+        '12:50 – 13:10Tänään · Määränpää · Kamppi',
+        '12:20 – 12:30Tänään',
+        'Turku → KamppiTänään 11:40 – 12:00',
+      ]);
+      await shot('auto');
+      await accessible(page);
+
+      await page.goto('/ajot/tad');
+      await expect(page.locator('.tad-mode .trip-place b')).toHaveText([
+        'Määränpää · Kamppi',
+        'Ajo',
+        'Turku → Kamppi',
+        'Lähtöpaikka · Turku',
+        'Turku',
+        'Kamppi → Turku',
+        'Työpaikka → Kamppi',
+      ]);
+      await shot('tad');
+      // Only the opened drive may ask for its map background (ADR 0022).
+      expect(foreign).toEqual([]);
+      await page.locator('.tad-mode').nth(2).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Turku → Kamppi');
+      await expect(page.locator('.route-first text')).toHaveText('Turku');
+      await expect(page.locator('.route-last text')).toHaveText('Kamppi');
+      await shot('ajo');
+      await accessible(page);
+      await page.getByRole('button', { name: 'Vanhempi ajo' }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lähtöpaikka · Turku');
+
+      expect([...new Set(foreign)]).toEqual(['https://tiles.openfreemap.org']);
+
+      await page.goto('/parkissa');
+      // The second stay has no neighbour with a position at its end. The
+      // departure names the fourth one, and the live stay uses its arrival.
+      const sites = page.locator('.park-row .stop-place b');
+      await expect(sites).toHaveText([
+        /^Kamppi/,
+        /^Pysäköinti/,
+        /^Kamppi/,
+        /^Turku/,
+        /^Turku/,
+        /^Turku/,
+        /^Kamppi/,
+        /^Työpaikka/,
+      ]);
+      await shot('parkissa');
+      await accessible(page);
+      // The map worker of the earlier page has stopped now.
+      foreign.length = 0;
+      await sites.nth(3).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Turku');
+      expect(foreign).toEqual([]);
+    });
   });
 }
+
+test('a charge can name both the stay row and its detail when boundary flags are absent', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/activity?**', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { items: Record<string, unknown>[] };
+    for (const item of body.items)
+      Object.assign(item, { origin: null, destination: null, parking_before: null, parking_after: null });
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: 'Kamppi', destination_area: 'Kamppi' })) },
+    });
+  });
+  await page.goto('/parkissa');
+  const home = page.locator('.park-row').filter({ hasText: '10,9 → 7,3 kW' });
+  await expect(home.locator('.stop-place b')).toContainText('Koti');
+  await home.click();
+  await expect(page.locator('.charge-breakdown')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Koti');
+});
+
+test('a preview outage keeps drives and stays usable and differs from a successful unnamed preview', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'drive-areas');
+  let failing = true;
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    if (failing) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Unavailable',
+          status: 503,
+          code: 'database_unavailable',
+          detail: 'Temporarily unavailable.',
+        },
+      });
+      return;
+    }
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: null, destination_area: null })) },
+    });
+  });
+  const notice = page.getByText('Paikkatietojen haku epäonnistui.').first();
+  for (const [path, row, detail] of [
+    ['/ajot', '.journey-row', '.drive-view'],
+    ['/parkissa', '.park-row', '.single-stop'],
+  ] as const) {
+    await page.goto(path);
+    await expect(notice).toBeVisible();
+    await page.locator(row).first().click();
+    await expect(page.locator(detail)).toBeVisible();
+    await expect(notice).toBeVisible();
+  }
+  failing = false;
+  const restored = page.waitForResponse((response) => response.url().endsWith('/drive/previews') && response.ok());
+  await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+  await restored;
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pysäköinti');
+});
+
+test('a long district stays inside its column on a narrow phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await dashboard(page, baseURL, 'drive-areas');
+  const district = 'Helsingin pitäjän kirkonkylä';
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: district, destination_area: null })) },
+    });
+  });
+  for (const [path, row, selector, adjacent] of [
+    ['/ajot', '.journey-row', '.trip-place small', '.trace'],
+    ['/parkissa', '.park-row', '.stop-place b', '.stop-used'],
+  ] as const) {
+    await page.goto(path);
+    const named = page.locator(row).filter({ hasText: district }).first();
+    await expect(named.locator(selector)).toContainText(district);
+    await page.evaluate(() => document.fonts.ready);
+    const fits = await named.evaluate(
+      (element, [text, neighbor]) => {
+        const label = element.querySelector(text);
+        const column = element.querySelector(neighbor);
+        if (!label || !column) throw new Error('Missing row content');
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return [...range.getClientRects()].every((r) => r.right <= column.getBoundingClientRect().left + 1);
+      },
+      [selector, adjacent] as const,
+    );
+    expect(fits, path).toBe(true);
+  }
+});

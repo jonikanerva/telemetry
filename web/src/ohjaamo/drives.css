@@ -727,7 +727,8 @@ body:has(.enlarged) {
   border-bottom: 1px solid #a2b9d923;
   border-radius: 0 0 16px 16px;
 }
-.trip-place b {
+.trip-place b,
+.trip-place small {
   white-space: normal;
   line-height: 1.21;
   overflow-wrap: anywhere;

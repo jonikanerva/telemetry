@@ -17,7 +17,7 @@ installation.
 | [0017 Local test PostgreSQL](0017-local-test-postgres.md) | Isolated tests and selection of the Neon test target |
 | [0019 PostgreSQL 19](0019-postgresql-19.md) | Major version and the historical data move |
 | [0020 Agent token and snapshot](0020-agent-token-and-vehicle-snapshot.md) | Three read-only routes. See 0024 for browser sign-in. |
-| [0022 Drive positions](0022-drive-positions.md) | One verified drive per location query |
+| [0022 Drive positions](0022-drive-positions.md) | One verified drive per location query, and the names of its ends |
 | [0023 Charging prices](0023-home-charging-prices.md) | Spot Price integration and privacy boundaries |
 | [0024 Owner passkeys](0024-owner-passkeys.md) | Current sign-in, QR approval, recovery, and durable sessions |
 
