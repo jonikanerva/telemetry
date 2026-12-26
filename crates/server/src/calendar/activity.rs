@@ -81,10 +81,10 @@ pub struct ActivityItem {
     #[schema(required = true)]
     pub destination: Option<KnownPlace>,
     /// Parking-side evidence only, for a stay just before this drive.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = true)]
     pub parking_before: Option<KnownPlace>,
     /// Parking-side evidence only, for a stay just after this drive.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = true)]
     pub parking_after: Option<KnownPlace>,
     #[schema(required = true)]
     pub mean_outside_c: Option<f64>,

@@ -594,8 +594,8 @@ export const zActivityItem = z.object({
     hvac_at: zInstant.nullable(),
     mean_outside_c: z.number().nullable(),
     origin: zKnownPlace.nullable(),
-    parking_after: zKnownPlace.nullish(),
-    parking_before: zKnownPlace.nullish(),
+    parking_after: zKnownPlace.nullable(),
+    parking_before: zKnownPlace.nullable(),
     precondition_at: zInstant.nullable(),
     sentry_at: zInstant.nullable()
 });

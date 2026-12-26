@@ -52,6 +52,8 @@ function item(
   return {
     origin: null,
     destination: null,
+    parking_before: null,
+    parking_after: null,
     defrost_at: null,
     heater_at: null,
     hvac_at: null,

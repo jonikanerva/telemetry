@@ -2659,6 +2659,8 @@
           "event",
           "origin",
           "destination",
+          "parking_before",
+          "parking_after",
           "mean_outside_c",
           "heater_at",
           "hvac_at",
