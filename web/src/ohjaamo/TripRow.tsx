@@ -19,6 +19,7 @@ import {
   tripName,
 } from './data.js';
 import { useOpen } from './detail.js';
+import { PreviewNotice } from './Shared.js';
 
 export function pctStyle(percent: number): CSSProperties & { '--pct': string } {
   return { '--pct': String(Math.min(Math.max(0, percent), 100)) + '%' };
@@ -111,7 +112,7 @@ function Batch({
   const open = useOpen();
   const home = mode === 'auto',
     assist = mode === 'tad';
-  return block.map((item, i) => {
+  const buttons = block.map((item, i) => {
     const e = item.event,
       v = e.values;
     const evidence = tadFor(tad, item);
@@ -188,4 +189,10 @@ function Batch({
       </button>
     );
   });
+  return (
+    <>
+      <PreviewNotice query={shapes} />
+      {buttons}
+    </>
+  );
 }

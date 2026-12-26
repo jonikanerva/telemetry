@@ -132,7 +132,10 @@ A drive with one known end has a name such as **Paluu kotiin**,
 **Lähtöpaikka · Kamppi**, or **Määränpää · Turku**. A place stays unnamed
 when the car sent no reliable position within a minute of the start or
 the end, for example in an underground car park, and close to a municipal
-border. A stay uses the drive before it, then the drive after it. See
+border. A stay keeps a home or work label from parking or charging.
+Otherwise it uses the arrival district or municipality, then the departure
+area. If the lookup fails, **Paikkatietojen haku epäonnistui** appears
+with **Yritä uudelleen**. You can still open the drive or stay. See
 [ADR 0022](adr/0022-drive-positions.md#place-names-of-the-drive-ends).
 
 ## Tesla Assisted Driving

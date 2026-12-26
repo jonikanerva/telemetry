@@ -31,7 +31,7 @@ import {
 import type { Areas } from './data.js';
 import { Plot, type Track, type Dot } from './Plot.js';
 import { pctStyle } from './TripRow.js';
-import { Feedback } from './Shared.js';
+import { Feedback, PreviewNotice } from './Shared.js';
 
 type TadEvidence = TadDrive['evidence'];
 const views = ['Nopeus', 'Varaustaso', 'Energia', 'Lämpötilat', 'Ennen lähtöä'] as const;
@@ -359,7 +359,8 @@ function DriveRead({
 export function DriveDetail() {
   const selection = useDetail();
   const item = selection?.type === 'drive' ? selection.rows[selection.index] : undefined;
-  const areas = useQuery(previewQuery(item ? completed(item) : [])).data?.shapes[0];
+  const previews = useQuery(previewQuery(item ? completed(item) : []));
+  const areas = previews.data?.shapes[0];
   if (selection?.type !== 'drive') return <LostSelection drive />;
   if (!item) return <LostSelection drive />;
   return (
@@ -369,6 +370,7 @@ export function DriveDetail() {
         title={tripName(item, areas)}
         subtitle={archiveTime(item.event.start, item.event.end, undefined, true)}
       />
+      <PreviewNotice query={previews} />
       <DriveRead key={item.event.start} item={item} areas={areas} tad={tadFor(selection.tad, item)} />
     </article>
   );

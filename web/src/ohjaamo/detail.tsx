@@ -13,7 +13,7 @@ declare module '@tanstack/react-router' {
 }
 
 type Origin = 'Auto' | 'Ajot' | 'TAD' | 'Parkissa' | 'Energiankäyttö';
-type Selection = (
+export type Selection = (
   { type: 'drive'; rows: readonly ActivityItem[]; tad: readonly TadDrive[] } | { type: 'stay'; rows: readonly Stay[] }
 ) & { index: number; origin: Origin };
 

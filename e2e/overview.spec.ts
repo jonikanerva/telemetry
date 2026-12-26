@@ -370,3 +370,104 @@ for (const viewport of sizes) {
     });
   });
 }
+
+test('a charge can name both the stay row and its detail when boundary flags are absent', async ({ page, baseURL }) => {
+  await dashboard(page, baseURL, 'ohjaamo');
+  await page.route('**/api/v1/activity?**', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { items: Record<string, unknown>[] };
+    for (const item of body.items)
+      Object.assign(item, { origin: null, destination: null, parking_before: null, parking_after: null });
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: 'Kamppi', destination_area: 'Kamppi' })) },
+    });
+  });
+  await page.goto('/parkissa');
+  const home = page.locator('.park-row').filter({ hasText: '10,9 → 7,3 kW' });
+  await expect(home.locator('.stop-place b')).toContainText('Koti');
+  await home.click();
+  await expect(page.locator('.charge-breakdown')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Koti');
+});
+
+test('a preview outage keeps drives and stays usable and differs from a successful unnamed preview', async ({
+  page,
+  baseURL,
+}) => {
+  await dashboard(page, baseURL, 'drive-areas');
+  let failing = true;
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    if (failing) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/problem+json',
+        json: {
+          type: 'about:blank',
+          title: 'Unavailable',
+          status: 503,
+          code: 'database_unavailable',
+          detail: 'Temporarily unavailable.',
+        },
+      });
+      return;
+    }
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: null, destination_area: null })) },
+    });
+  });
+  const notice = page.getByText('Paikkatietojen haku epäonnistui.').first();
+  for (const [path, row, detail] of [
+    ['/ajot', '.journey-row', '.drive-view'],
+    ['/parkissa', '.park-row', '.single-stop'],
+  ] as const) {
+    await page.goto(path);
+    await expect(notice).toBeVisible();
+    await page.locator(row).first().click();
+    await expect(page.locator(detail)).toBeVisible();
+    await expect(notice).toBeVisible();
+  }
+  failing = false;
+  const restored = page.waitForResponse((response) => response.url().endsWith('/drive/previews') && response.ok());
+  await page.getByRole('button', { name: 'Yritä uudelleen' }).click();
+  await restored;
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pysäköinti');
+});
+
+test('a long district stays inside its column on a narrow phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await dashboard(page, baseURL, 'drive-areas');
+  const district = 'Helsingin pitäjän kirkonkylä';
+  await page.route('**/api/v1/drive/previews', async (route) => {
+    const { drives } = route.request().postDataJSON() as { drives: unknown[] };
+    await route.fulfill({
+      json: { shapes: drives.map(() => ({ segments: [], origin_area: district, destination_area: null })) },
+    });
+  });
+  for (const [path, row, selector, adjacent] of [
+    ['/ajot', '.journey-row', '.trip-place small', '.trace'],
+    ['/parkissa', '.park-row', '.stop-place b', '.stop-used'],
+  ] as const) {
+    await page.goto(path);
+    const named = page.locator(row).filter({ hasText: district }).first();
+    await expect(named.locator(selector)).toContainText(district);
+    await page.evaluate(() => document.fonts.ready);
+    const fits = await named.evaluate(
+      (element, [text, neighbor]) => {
+        const label = element.querySelector(text);
+        const column = element.querySelector(neighbor);
+        if (!label || !column) throw new Error('Missing row content');
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return [...range.getClientRects()].every((r) => r.right <= column.getBoundingClientRect().left + 1);
+      },
+      [selector, adjacent] as const,
+    );
+    expect(fits, path).toBe(true);
+  }
+});

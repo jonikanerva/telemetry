@@ -6,9 +6,9 @@ import type { CalendarSeries, CalendarView, ChargeDetail, Gaps } from 'telemetry
 import { formatClock, formatFixed, formatSigned } from '../format/format.js';
 import { Glyph } from './Glyph.js';
 import { useArchive, usePinned, More } from './Archive.js';
-import { DetailHeader, LostSelection, useDetail, useOpen } from './detail.js';
+import { DetailHeader, LostSelection, type Selection, useDetail, useOpen } from './detail.js';
 import { ChargeArea, Plot, type Dot } from './Plot.js';
-import { Feedback } from './Shared.js';
+import { Feedback, PreviewNotice } from './Shared.js';
 import { useNearby } from './TripRow.js';
 import {
   calendarQuery,
@@ -129,7 +129,7 @@ function StayRows({
   const block = stays.slice(from, from + 4);
   const drives = stayDrives(block);
   const previews = useQuery(previewQuery(drives, useNearby(first)));
-  return block.map((s, i) => {
+  const buttons = block.map((s, i) => {
     const index = from + i;
     const charges = chargeMatches(s, all);
     const site = stayName(s, charges, stayArea(s, drives, previews.data));
@@ -180,6 +180,12 @@ function StayRows({
       </button>
     );
   });
+  return (
+    <>
+      <PreviewNotice query={previews} />
+      {buttons}
+    </>
+  );
 }
 export function Parking() {
   const archive = useArchive('/parkissa');
@@ -432,7 +438,9 @@ function Climate({
     </>
   );
 }
-function StayInfo({ s }: { readonly s: Stay }) {
+function StayInfo({ s, selection }: { readonly s: Stay; readonly selection: Selection }) {
+  const drives = stayDrives([s]);
+  const previews = useQuery(previewQuery(drives));
   const { rate } = useRange();
   const detailDay = day(s.until);
   const calendar = useQuery(calendarQuery({ end: detailDay, days: '30' }));
@@ -449,7 +457,13 @@ function StayInfo({ s }: { readonly s: Stay }) {
   const events = activities(s);
   const markers = [events.find((e) => e.icon === 'watch'), events.find((e) => e.icon === 'air')];
   return (
-    <>
+    <article className="parking-page single-stop">
+      <DetailHeader
+        selection={selection}
+        title={stayName(s, charges, stayArea(s, drives, previews.data))}
+        subtitle={archiveTime(s.start, s.end, undefined, true) + ' · ' + duration(s.start, s.until)}
+      />
+      <PreviewNotice query={previews} />
       {(s.cut || calendar.data?.gaps.truncated || calendar.data?.journal.truncated || charging.data?.cut) && (
         <Feedback kind="partial" />
       )}
@@ -544,23 +558,12 @@ function StayInfo({ s }: { readonly s: Stay }) {
           </div>
         </div>
       </section>
-    </>
+    </article>
   );
 }
 export function StayDetail() {
   const selection = useDetail();
   const s = selection?.type === 'stay' ? selection.rows[selection.index] : undefined;
-  const drives = stayDrives(s ? [s] : []);
-  const previews = useQuery(previewQuery(drives)).data;
   if (selection?.type !== 'stay' || !s) return <LostSelection drive={false} />;
-  return (
-    <article className="parking-page single-stop">
-      <DetailHeader
-        selection={selection}
-        title={stayName(s, [], stayArea(s, drives, previews))}
-        subtitle={archiveTime(s.start, s.end, undefined, true) + ' · ' + duration(s.start, s.until)}
-      />
-      <StayInfo key={s.start} s={s} />
-    </article>
-  );
+  return <StayInfo key={s.start} s={s} selection={selection} />;
 }

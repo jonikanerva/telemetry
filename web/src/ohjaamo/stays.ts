@@ -56,8 +56,11 @@ export function stayArea(s: Stay, drives: readonly DriveQuery[], previews: Route
   return read(s.arrival)?.destination_area ?? read(s.departure)?.origin_area ?? null;
 }
 export function stayName(s: Stay, charges: readonly ChargeDetail[] = [], area: string | null = null) {
-  const charged = charges.flatMap(({ place: p }) => (p === 'home' || p === 'work' || p === 'favorite' ? [p] : []))[0];
-  return placeName(atKnown(s) ? s.place : (charged ?? s.place), area) ?? 'Pysäköinti';
+  const place = preferredPlace([s.place, ...charges.map((charge) => charge.place)]);
+  return placeName(place, area) ?? 'Pysäköinti';
+}
+function preferredPlace(labels: readonly (KnownPlace | ChargeDetail['place'] | null | undefined)[]): KnownPlace | null {
+  return labels.find((p) => p === 'home' || p === 'work') ?? (labels.includes('favorite') ? 'favorite' : null);
 }
 
 // The calendar stores disjoint parked and charging events; a drive or
@@ -81,11 +84,11 @@ export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
     const idle = parts.filter((p) => p.event.kind === 'parked' && p.event.state === 'ended');
     const charges = parts.filter((p) => p.event.kind === 'charge').map((p) => p.event);
     const cut = parts.some((p) => p.event.data_loss || p.event.state === 'end_unknown');
-    const named =
-      parts.flatMap((p) => [p.origin, p.destination]).find((label) => label !== null) ??
-      lastArrival?.parking_after ??
-      next?.parking_before ??
-      null;
+    const named = preferredPlace([
+      ...parts.flatMap((p) => [p.origin, p.destination]),
+      lastArrival?.parking_after,
+      next?.parking_before,
+    ]);
     list.push({
       start,
       end: live ? null : until,

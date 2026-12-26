@@ -225,6 +225,8 @@ describe('battery and charging', () => {
     departure.parking_before = 'work';
     expect(stay()).toBe('work');
     arrival.parking_after = 'favorite';
+    expect(stay()).toBe('work');
+    departure.parking_before = null;
     expect(stay()).toBe('favorite');
     parked.origin = 'home';
     expect(stay()).toBe('home');
@@ -652,5 +654,9 @@ it('names a stay from its arrival, then its departure, and keeps home and work',
   expect(stayName(stay, [], 'Kamppi')).toBe('Kamppi');
   expect(stayName({ ...stay, place: 'favorite' }, [], 'Kamppi')).toBe('Kamppi');
   expect(stayName({ ...stay, place: 'home' }, [], 'Kamppi')).toBe('Koti');
+  const favorite = { ...charge([]), place: 'favorite' as const };
+  expect(stayName(stay, [favorite, charge([])], 'Kamppi')).toBe('Koti');
+  expect(stayName(stay, [favorite], 'Kamppi')).toBe('Kamppi');
+  expect(stayName({ ...stay, place: 'work' }, [favorite], 'Kamppi')).toBe('Työpaikka');
   expect(stayDrives([{ ...stay, place: 'home' }])).toEqual([]);
 });
