@@ -90,6 +90,9 @@ level, battery use, temperature, and the 30 minutes before departure.
 Speed and temperature lines connect successive readings. Temperature
 extends the first and last readings to the drive edges. These visual
 estimates never add observations to the cursor, map, or calculations.
+The temperature cursor lists all four series. Each shows its last
+observation, because the car sends a temperature only when it changes. A
+dash marks an invalid reading, a recorded loss, or no reading yet.
 The pre-departure interval starts no earlier than the previous return
 to Park. Icons mark observed active functions. The energy change is
 the net battery change over the measured portion of that interval.

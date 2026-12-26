@@ -34,7 +34,15 @@ export function probeTime(times: readonly number[], intervals: readonly Dot[], a
   return interval && interval.value !== null ? interval.at : null;
 }
 
-export type Track = { title: string; color: string; dots: readonly Dot[]; extend?: boolean };
+export type Track = {
+  title: string;
+  color: string;
+  dots: readonly Dot[];
+  extend?: boolean;
+  // The readout of a plot with several tracks, whose samples have
+  // different times. Null means no reliable reading.
+  read?: (at: number) => number | null;
+};
 type Props = {
   readonly title: string;
   readonly tracks: readonly Track[];
@@ -207,15 +215,19 @@ export function Plot({
   const ms = times[index] ?? from;
   const label = (v: number) => formatNumber(v, unit === 'kWh' ? 2 : unit === 'kW' ? 1 : 0) + (unit ? ' ' + unit : '');
   const clock = (at: number) => (to - from > 86400000 ? formatDayMonth(at) + ' ' : '') + formatClock(at);
-  const caption = tracks.flatMap((s) => {
-    const value = s.dots.find((d) => d.at === ms);
-    if (!value || value.value === null) return [];
-    return [
-      (tracks.length > 1 ? s.title + ' ' : '') +
-        (value.low !== undefined && value.high !== undefined && value.low !== value.high
-          ? formatNumber(value.low) + '–' + label(value.high)
-          : label(value.value)),
-    ];
+  const several = tracks.length > 1;
+  const readings = tracks.flatMap(({ title, color, dots, read }) => {
+    if (several) {
+      const value = read?.(ms) ?? null;
+      return [{ title, color, text: value === null ? '–' : label(value) }];
+    }
+    const dot = dots.find((d) => d.at === ms);
+    if (!dot || dot.value === null) return [];
+    const text =
+      dot.low !== undefined && dot.high !== undefined && dot.low !== dot.high
+        ? formatNumber(dot.low) + '–' + label(dot.high)
+        : label(dot.value);
+    return [{ title, color, text }];
   });
   const position = x(ms) / 10;
   function choose(i: number) {
@@ -256,7 +268,7 @@ export function Plot({
         aria-valuetext={
           active === 'gap' || (observed === null && cursor !== undefined)
             ? 'Ei mittausta'
-            : [clock(ms), ...caption].join(', ')
+            : [clock(ms), ...readings.map((r) => (several ? r.title + ' ' : '') + r.text)].join(', ')
         }
         aria-describedby={help}
         onPointerDown={point}
@@ -392,9 +404,17 @@ export function Plot({
           <div className={'plot-probe' + (position > 50 ? ' flip' : '')} style={{ left: String(position) + '%' }}>
             <span>
               <b>{clock(ms)}</b>
-              {caption.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
+              {readings.map((r) =>
+                several ? (
+                  <span className="plot-reading" key={r.title}>
+                    <i style={{ background: r.color }} />
+                    <span>{r.title}</span>
+                    <strong>{r.text}</strong>
+                  </span>
+                ) : (
+                  <span key={r.title}>{r.text}</span>
+                ),
+              )}
             </span>
           </div>
         )}
