@@ -10,11 +10,10 @@
 // behind the Railway proxy. The tests open https://localhost, the host
 // name of the certificate.
 // Before the server starts, e2e/tls-cert.sh makes a new self-signed
-// certificate in e2e/.tls/ (ignored by Git). The browsers and the readiness
-// check do not trust that certificate, so both ignore HTTPS errors:
-// `use.ignoreHTTPSErrors` and `webServer.ignoreHTTPSErrors` of Playwright
-// 1.66 (https://playwright.dev/docs/api/class-testoptions#test-options-ignore-https-errors,
-// https://playwright.dev/docs/api/class-testconfig#test-config-web-server).
+// certificate in e2e/.tls/ (ignored by Git). The worker fixture in support.ts
+// supplies its public key to Chromium before the first navigation. Playwright's
+// API requests and readiness probe use separate clients and still need
+// ignoreHTTPSErrors for the self-signed localhost certificate.
 // The port is fixed, because every worker process loads this file and a
 // random port would differ between the processes. E2E_PORT changes it.
 // E2E_SERVER_BINARY replaces the path of the server binary, for a binary

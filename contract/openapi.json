@@ -2659,6 +2659,8 @@
           "event",
           "origin",
           "destination",
+          "parking_before",
+          "parking_after",
           "mean_outside_c",
           "heater_at",
           "hvac_at",
@@ -2721,6 +2723,28 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/KnownPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parking_after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnownPlace",
+                "description": "Parking-side evidence only, for a stay just after this drive."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parking_before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnownPlace",
+                "description": "Parking-side evidence only, for a stay just before this drive."
               },
               {
                 "type": "null"

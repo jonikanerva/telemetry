@@ -72,8 +72,8 @@ export function buildStays(journal: Journal, allowLive: boolean): Stay[] {
     const cut = parts.some((p) => p.event.data_loss || p.event.state === 'end_unknown');
     const named =
       parts.flatMap((p) => [p.origin, p.destination]).find((label) => label !== null) ??
-      lastArrival?.destination ??
-      next?.origin ??
+      lastArrival?.parking_after ??
+      next?.parking_before ??
       null;
     list.push({
       start,

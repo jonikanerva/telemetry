@@ -24,9 +24,9 @@ use axum::{
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use telemetry_web_domain::{
-    battery::{Gap, derive_gaps},
+    battery::{Gap, Limited, derive_gaps},
     calendar::{
-        Day,
+        Day, Period,
         activity::{self, Evidence, Place},
     },
     charge::SessionEnd,
@@ -80,6 +80,12 @@ pub struct ActivityItem {
     pub origin: Option<KnownPlace>,
     #[schema(required = true)]
     pub destination: Option<KnownPlace>,
+    /// Parking-side evidence only, for a stay just before this drive.
+    #[schema(required = true)]
+    pub parking_before: Option<KnownPlace>,
+    /// Parking-side evidence only, for a stay just after this drive.
+    #[schema(required = true)]
+    pub parking_after: Option<KnownPlace>,
     #[schema(required = true)]
     pub mean_outside_c: Option<f64>,
     #[schema(required = true)]
@@ -168,11 +174,13 @@ pub struct ActivityPage {
 fn entry(
     item: &Entry,
     evidence: &Evidence,
-    until: Timestamp,
-    losses: &[Gap],
-    previous: Option<Timestamp>,
+    period: &Period,
+    gaps: &Limited<Gap>,
+    arriving: Option<(Timestamp, Timestamp)>,
     next: Option<Timestamp>,
 ) -> Result<ActivityItem, MapError> {
+    let losses = &gaps.items;
+    let until = period.to;
     let end = match item.end {
         SessionEnd::Ended(t) => Some(t),
         _ => None,
@@ -180,8 +188,8 @@ fn entry(
     let driving = item.kind == Kind::Drive;
     let (from, to) = if driving {
         (
-            previous
-                .unwrap_or(Timestamp::MIN)
+            arriving
+                .map_or(Timestamp::MIN, |(_, parked)| parked)
                 .max(item.start - SignedDuration::from_mins(30)),
             item.start,
         )
@@ -198,28 +206,31 @@ fn entry(
         activity.defrost = near.defrost.or(activity.defrost);
         activity.precondition = near.precondition.or(activity.precondition);
     }
-    let origin = evidence
-        .place_before_boundary(
-            item.start,
-            driving,
-            losses,
-            if driving { previous } else { end.or(next) },
+    let (origin, destination) = if driving && gaps.truncated {
+        (None, None)
+    } else if driving {
+        (
+            evidence.drive_origin(item.start, arriving, losses, period),
+            end.and_then(|t| evidence.drive_destination((item.start, t), next, losses, period)),
         )
-        .map(Into::into);
-    let destination = end
-        .and_then(|t| {
-            evidence.place_before_boundary(
-                t,
-                !driving,
-                losses,
-                if driving { next } else { Some(item.start) },
-            )
-        })
-        .map(Into::into);
+    } else {
+        (
+            evidence.stay_place(item.start, false, losses, end.or(next)),
+            end.and_then(|t| evidence.stay_place(t, true, losses, Some(item.start))),
+        )
+    };
     Ok(ActivityItem {
         event: dto::event(item)?,
-        origin,
-        destination,
+        origin: origin.map(Into::into),
+        destination: destination.map(Into::into),
+        parking_before: driving
+            .then(|| evidence.stay_place(item.start, true, losses, arriving.map(|(_, t)| t)))
+            .flatten()
+            .map(Into::into),
+        parking_after: end
+            .filter(|_| driving)
+            .and_then(|t| evidence.stay_place(t, false, losses, next))
+            .map(Into::into),
         mean_outside_c: item
             .drive_context
             .and_then(|c| c.mean_outside_c)
@@ -316,14 +327,14 @@ fn view(
                 .iter()
                 .rfind(|e| e.kind == Kind::Drive)
                 .map(|e| match e.end {
-                    SessionEnd::Ended(t) | SessionEnd::Unknown(t) => t,
-                    SessionEnd::InProgress => event.start,
+                    SessionEnd::Ended(t) | SessionEnd::Unknown(t) => (e.start, t),
+                    SessionEnd::InProgress => (e.start, event.start),
                 });
             let after = c.journal.items[i + 1..]
                 .iter()
                 .find(|e| e.kind == Kind::Drive)
                 .map(|e| e.start);
-            entry(event, hints, c.period.to, &gaps_seen.items, before, after)
+            entry(event, hints, &c.period, &gaps_seen, before, after)
         })
         .collect::<Result<_, _>>()?;
     let energy = activity::energy(
@@ -434,7 +445,7 @@ pub(crate) async fn get_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use telemetry_web_domain::calendar::Period;
+
     #[test]
     fn an_interval_crossing_local_midnight_only_contributes_its_share_to_each_day() {
         let zone = crate::calendar::helsinki().unwrap();

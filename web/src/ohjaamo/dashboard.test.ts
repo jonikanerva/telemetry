@@ -18,6 +18,7 @@ import {
   show,
   periodTime,
   tripHeading,
+  tripName,
   isShort,
   type Journal,
 } from './data.js';
@@ -51,6 +52,8 @@ function item(
   return {
     origin: null,
     destination: null,
+    parking_before: null,
+    parking_after: null,
     defrost_at: null,
     heater_at: null,
     hvac_at: null,
@@ -199,6 +202,21 @@ describe('battery and charging', () => {
     expect(outsideDuring(stay, samples([9, null, 8], [0, 30, 50]))).toBeNull();
     expect(outsideDuring(stay, samples([9, 0, 8], [0, 30, 50]))).toBe('0 °C');
     expect(outsideDuring(stay, samples([9, 3, 1, 8], [0, 20, 35, 50]))).toBe('3 → 1 °C');
+  });
+  it('uses only parking-side readings from the adjacent drives to name a stay', () => {
+    const arrival = item('drive', 0, 25, 65, 60, -3);
+    const parked = item('parked', 25, 90, 60, 60, 0);
+    const departure = item('drive', 90, 115, 60, 55, -3);
+    arrival.destination = 'home';
+    departure.origin = 'home';
+    const stay = () => buildStays(report([arrival, parked, departure]), false)[0]?.place;
+    expect(stay()).toBeNull();
+    departure.parking_before = 'work';
+    expect(stay()).toBe('work');
+    arrival.parking_after = 'favorite';
+    expect(stay()).toBe('favorite');
+    parked.origin = 'home';
+    expect(stay()).toBe('home');
   });
   it('filters only completed stays shorter than fifteen minutes', () => {
     expect(buildStays(report([item('parked', 0, 14, 55, 54, -0.7)]), true)).toHaveLength(0);
@@ -567,10 +585,31 @@ it('only names a route with both places, keeping one known place as context', ()
   expect(tripHeading({ ...trip, origin: 'home' })).toEqual({ title: '6:30 – 6:50', detail: 'Lähtö kotoa' });
   expect(tripHeading({ ...trip, destination: 'home' }, '2026-11-25')).toEqual({
     title: '6:30 – 6:50',
-    detail: 'Eilen · Saapuminen kotiin',
+    detail: 'Eilen · Paluu kotiin',
   });
   expect(tripHeading({ ...trip, origin: 'work', destination: 'home' })).toEqual({
     title: 'Työpaikka → Koti',
     detail: '6:30 – 6:50',
   });
+  expect(tripHeading({ ...trip, origin: 'favorite', destination: 'home' }).title).toBe('Suosikki → Koti');
+});
+
+it('names a trip with one known place without a placeholder for the other', () => {
+  const trip = item('drive', 0, 20, 70, 68, -1);
+  expect(tripName(trip)).toBe('Ajo');
+  const oneSided = (['home', 'work', 'favorite'] as const).flatMap((known) => [
+    { ...trip, origin: known },
+    { ...trip, destination: known },
+  ]);
+  const labels = [
+    'Lähtö kotoa',
+    'Paluu kotiin',
+    'Lähtö työpaikalta',
+    'Matka töihin',
+    'Lähtö suosikista',
+    'Saapuminen suosikkiin',
+  ];
+  expect(oneSided.map(tripName)).toEqual(labels);
+  expect(oneSided.map((t) => tripHeading(t).detail)).toEqual(labels);
+  expect(tripName({ ...trip, origin: 'favorite', destination: 'home' })).toBe('Suosikki → Koti');
 });
