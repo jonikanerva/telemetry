@@ -4,7 +4,7 @@ import { formatFixed, formatNumber } from '../format/format.js';
 import { Glyph } from './Glyph.js';
 import { EnergyPage, Feedback, dayRanges } from './Shared.js';
 import { dates, show, useJournal, useToday, type Journal } from './data.js';
-import { costGroups, tickDate, usePeriod, windowSummary } from './reports.js';
+import { costGaps, costGroups, tickDate, usePeriod, windowSummary } from './reports.js';
 import { useInspection } from './inspect.js';
 
 const modes = [
@@ -45,6 +45,7 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
     hi = Math.max(lo + 1, Math.ceil(max / step));
   const percent = (n: number) => (100 * (n / step - lo)) / (hi - lo);
   const selected = selection ?? summary.charge;
+  const gaps = costGaps(selected);
   const start = summary.rows[0]?.date,
     end = summary.rows.at(-1)?.date;
   return (
@@ -75,7 +76,6 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
               !selection && m.key === 'amount' ? null : (
                 <span className={'cost-figure' + (metric === m ? ' emphasis' : '')} key={m.key}>
                   <Value value={selected[m.key]} unit={m.unit} precision={m.key === 'grid' ? 1 : 2} />
-                  {m.key === 'rate' && selected.partial && selected.rate !== null && <em>Hinnoiteltu osuus</em>}
                   {m.key === 'amount' && selected.partial && (
                     <em>{selected.amount === null ? 'Hinta puuttuu' : 'Osasumma'}</em>
                   )}
@@ -148,6 +148,7 @@ function Chart({ period, summary }: { readonly period: number; readonly summary:
           })}
         </div>
       </div>
+      {gaps.length > 0 && <p className="cost-gaps">{gaps.join(' ')}</p>}
     </section>
   );
 }
@@ -220,7 +221,9 @@ function Comparison({
                   ) : (
                     <>
                       <Value value={c.amount} unit="€" />
-                      {c.partial && <em>{c.amount === null ? 'Hinta puuttuu' : 'Osasumma'}</em>}
+                      {c.partial && (
+                        <em>{c.amount !== null ? 'Osasumma' : c.pricePartial ? 'Hinta puuttuu' : 'Mittaus puuttuu'}</em>
+                      )}
                     </>
                   )}
                 </b>
@@ -274,7 +277,9 @@ function Comparison({
               {selected.per100 === null ? 'Arvioon tarvitaan riittävät mittaukset.' : show(selected.per100, '€', 2)}
               {selected.per100 !== null &&
                 (selected.partial || selected.charge.partial) &&
-                ' Arvio perustuu mitattuun kulutukseen ja hinnoiteltuun osuuteen.'}
+                (selected.charge.pricePartial
+                  ? ' Arvio perustuu mitattuun kulutukseen ja hinnoiteltuun osuuteen.'
+                  : ' Arvio perustuu mitattuun osuuteen.')}
             </p>
           </div>
         </div>

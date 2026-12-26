@@ -2930,7 +2930,8 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
             row(36, mid, 5, 94.0),
             row(158, mid, 5, 38.0),
             row(158, end, 5, 43.0),
-            row(36, end, 5, 100.0),
+            // The last counter reading follows the state change.
+            row(36, "2026-11-26T22:30:04Z", 5, 100.0),
             row(8, end, 5, 61.0),
             row(179, end, 32, 5.0),
             row(179, second, 32, 4.0),
@@ -2950,7 +2951,8 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
             assert_eq!(ac.place, Place::Home);
             assert_eq!(ac.mode, Mode::Ac);
             assert_eq!(ac.grid.subtotal(), Some(10.0));
-            assert_eq!(ac.grid.efficiency_percent, Some(80.0));
+            assert!(ac.grid.complete);
+            assert_eq!(ac.grid.efficiency_percent(), Some(80.0));
         }
         let activity = telemetry_web_server::calendar::postgres::read_activity(
             &mut conn,
