@@ -203,11 +203,6 @@ generation settings. Export `TELEMETRY_HOSTNAME`, `TELEMETRY_PORT`, and
 `TELEMETRY_CA_FILE` before the TLS check. Use the CA matching the installed
 certificate.
 
-Check the resolver before and after each release, and on a change of
-service variables or DNS settings. Follow the [shared check](../security/image-advisories.md#resolver-settings)
-for `telemetry`. Check the variable names for the migration too. Its
-short-lived container has no persistent SSH target.
-
 | Check (ADR 0001) | Command | Expected |
 | ---------------- | ------- | -------- |
 | TLS on the public port | `openssl s_client -connect "${TELEMETRY_HOSTNAME:?}:${TELEMETRY_PORT:?}" -servername "$TELEMETRY_HOSTNAME" -verify_hostname "$TELEMETRY_HOSTNAME" -CAfile "${TELEMETRY_CA_FILE:?}" -verify_return_error < /dev/null` | `verify return:1` for the chain. The server can end with an alert, because it asks for a client certificate. |

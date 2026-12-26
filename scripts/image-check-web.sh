@@ -64,7 +64,7 @@ set -euf
 
 # The glibc entry points that the server must not import (W4, W5). Each row
 # for the resolver guards access to mutable state. Normal getaddrinfo
-# remains necessary. The image and release checks cover resolver options.
+# remains necessary. The image check covers resolver options.
 # Each row has a key and its symbol patterns. The key is the ID of the advisory, or
 # W5 for the earlier glibc advisories, or W4 for the functions that change
 # the environment. An entry of docs/security/osv-scanner-web-debian.toml

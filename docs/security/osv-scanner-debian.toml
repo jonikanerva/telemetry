@@ -100,8 +100,8 @@ reason = "Accepted: no fix in Debian 13 on 2026-12-09. The running server proces
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-148716"
-effectiveUntil = 2027-01-25
-reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-15. Both services use DNS. RES_NOAAAA is off. See docs/security/image-advisories.md#resolver-settings"
+effectiveUntil = 2027-04-25
+reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-26 (no-dsa). Both services use DNS. RES_NOAAAA is off in the image; CI checks it. See docs/security/image-advisories.md#resolver-settings"
 
 
 # --- ncurses ---
