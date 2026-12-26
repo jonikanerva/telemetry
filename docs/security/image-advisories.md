@@ -672,7 +672,9 @@ each start (see "Static C libraries").
 
 Reassessment rule:
 
-- The ignore entries expire on 2027-01-25. Then `vuln` fails. Repeat the
+- The ignore entries expire on 2027-01-25. The entry for
+  DEBIAN-CVE-2026-148716 expires on 2027-04-25 ([resolver
+  settings](#resolver-settings)). Then `vuln` fails. Repeat the
   scan without the Debian ignore file, and record the new state.
 - When Debian publishes a fix for a group of glibc or gcc-14 (loaded by the
   server), start a rebuild of the ingest image. `apt-get upgrade` installs
@@ -719,22 +721,30 @@ and context imports on web. The Tesla binary imports neither `_res` nor
 
 CI runs `scripts/image-check-resolver.sh` inside each test image. A missing
 file, `RES_OPTIONS` or any occurrence of `no-aaaa` fails the check. The
-script reports no settings or addresses. For each Railway service, before
-and after deployment and whenever DNS settings change, check the following.
+script reports no settings or addresses. No release step repeats the
+check on Railway.
 
-1. Inspect service variable **names only**. Confirm `RES_OPTIONS` is absent.
-2. Run the same script in the service shell over Railway SSH. Require
-   success. Report only the result. A failed read leaves the check pending.
-3. On a changed premise, reopen the decision before release. If a
-   deployed setting enables the option, restore safe settings or roll
-   back. Rebuild both services when Debian ships the fix.
+Owner decision of 26 December 2026 (issue #147): the release guides no
+longer require a check of the Railway variable names and of the resolver
+file over SSH. Reasons:
 
-Both checks passed on both running services on 15 December. They sample
-the service configuration, SSH environment and mounted resolver file.
-They do not read process environments or observe the short-lived
-migration container. They assume the platform supplies no separate
-per-process override. Repeat on a base or linking change, a KEV listing,
-or by 25 January 2027.
+- Debian marks trixie "no-dsa: Minor issue". Only forky and sid have the
+  fix (2.43-10). No stable Debian release has a fixed glibc.
+- The worst case is a crash of the process. The out-of-bounds read
+  returns no data to the attacker. Railway restarts the service.
+- The fault needs a compromised DNS server. Such a server can already
+  stop both services without this fault: it can withhold or forge the
+  answer for the database host.
+- The manual check added work to every release, also to a change that
+  touches no image input.
+
+Accepted consequence: Railway mounts its own resolver file. No check
+reads it, or the variables of the running services. Both manual checks
+last passed on both services on 15 December 2026.
+
+Rebuild both services when Debian ships the fix. Then remove both ignore
+entries and `scripts/image-check-resolver.sh`. Reassess on a base or
+linking change, a KEV listing, or by 25 April 2027.
 
 ## Web image
 
@@ -845,7 +855,8 @@ Limits of the glibc decisions:
 
 `osv-scanner-web-debian.toml` holds one entry for each of these 93
 groups, with the reason of its web decision and the expiry of the
-ingest entry (2027-01-25). The web image does not extend an expiry.
+ingest entry (2027-01-25; DEBIAN-CVE-2026-148716: 2027-04-25). The web
+image does not extend an expiry.
 
 Reassessment (ADR 0010, decision 9): when Debian publishes a fix (a
 rebuild installs it), when CISA KEV lists a CVE, when W3 or W5 breaks
@@ -858,10 +869,11 @@ the server changes, or at the expiry date.
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
 - `docs/security/osv-scanner-debian.toml`: 93 entries, one for each
-  gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
+  gating Debian 13 group, for the ingest image. Expiry 2027-01-25;
+  DEBIAN-CVE-2026-148716 expires on 2027-04-25.
 - `docs/security/osv-scanner-web-debian.toml`: the same 93 groups for the
-  web image, with the reasons of the "Web image" decisions. Expiry
-  2027-01-25. The 11 glibc and gcc-14 decisions rest on W3, W4,
+  web image, with the reasons of the "Web image" decisions. The same
+  expiry dates. The 11 glibc and gcc-14 decisions rest on W3, W4,
   W5 and the resolver settings.
 - The `vuln` task selects the file from the Dockerfile and the image
   repository name: `osv-scanner-<repository, / replaced by ->.toml` for
@@ -899,7 +911,7 @@ The checks of the deployment facts (`deployment.rs` is
 | W2: the server is the only process, as user 10001 | `crates/server/tests/deployment.rs`, `the_image_runs_the_release_server_as_user_10001`; `image-check` (`scripts/image-check-web.sh`) |
 | W3: the server loads only glibc and `libgcc_s` | `image-check` (`ldd`, `scripts/image-check-web.sh`) |
 | W4: the custom domain, no TCP proxy | `crates/server/tests/deployment.rs`, `the_settings_table_of_stack_md_holds_the_same_values` (the STACK.md table; the lead sets the values by hand). No check reads the Railway settings. The glibc and gcc-14 decisions do not rest on this fact. |
-| Both images use the default resolver option for AAAA queries | `scripts/image-check-resolver.sh` in CI and the release checks |
+| Both images use the default resolver option for AAAA queries | `scripts/image-check-resolver.sh` in the CI job `image-check`. No check reads the Railway resolver file. |
 | W5: the server imports none of the guarded glibc functions | `image-check` (`nm -D`, `scripts/image-check-web.sh`); `scripts/image-check-web-test.sh` in `checks`: the import check with symbol-name fixtures, and a row of `faulty_imports` for each entry of `osv-scanner-web-debian.toml` that rests on W5 |
 
 ## `vuln` and `verify`
