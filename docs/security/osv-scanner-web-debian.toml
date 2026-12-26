@@ -12,7 +12,7 @@
 # function, not on the network exposure: the server does not load
 # libstdc++ (W3), limits glibc imports (W5), and no HTTP request sets
 # the environment (W4). The resolver decision also requires the absence
-# of RES_NOAAAA in the deployment.
+# of RES_NOAAAA. CI checks the image; no check reads the deployment.
 # An accepted glibc entry, or an entry with W5 in its reason, needs a row
 # with its ID and the faulty functions in the table faulty_imports of
 # scripts/image-check-web.sh. scripts/image-check-web-test.sh (in
@@ -119,8 +119,8 @@ reason = "Web image, group glibc: accepted, not affected. No fix in Debian 13 on
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2026-148716"
-effectiveUntil = 2027-01-25
-reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-15. Both services use DNS. RES_NOAAAA is off. W5 also checks direct resolver state imports. See docs/security/image-advisories.md#resolver-settings"
+effectiveUntil = 2027-04-25
+reason = "Accepted until reassessment. No Debian 13 fix on 2026-12-26 (no-dsa). Both services use DNS. RES_NOAAAA is off in the image; CI checks it. W5 also checks direct resolver state imports. See docs/security/image-advisories.md#resolver-settings"
 
 
 # --- ncurses ---

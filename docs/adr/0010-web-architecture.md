@@ -169,7 +169,8 @@
      each decision, including functions that change the environment.
      For CVE-2026-148716, the server uses DNS. The decision depends on
      the absence of `RES_NOAAAA`. W5 also checks direct access to
-     resolver state. CI checks the test container, and the lead checks
+     resolver state. CI checks the test container. Since the owner
+     decision of 26 December 2026 (issue #147), no release step checks the
      [resolver settings](../security/image-advisories.md#resolver-settings)
      on Railway. The service has a public address and no HTTP request
      sets the environment (W4). Reassess on a DNS change, when Debian
