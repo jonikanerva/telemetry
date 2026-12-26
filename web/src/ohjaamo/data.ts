@@ -58,13 +58,17 @@ export function place(p: KnownPlace | null): string | null {
   if (p === 'favorite') return t.favourite;
   return null;
 }
+const departure = { home: 'Lähtö kotoa', work: 'Lähtö työpaikalta', favorite: 'Lähtö suosikista' };
+const arrival = { home: 'Paluu kotiin', work: 'Matka töihin', favorite: 'Saapuminen suosikkiin' };
+/** A label for a trip with one known place. The other one stays unsaid. */
+function oneSided({ origin, destination }: ActivityItem) {
+  if (origin) return departure[origin];
+  return destination ? arrival[destination] : null;
+}
 export function tripName(item: ActivityItem) {
   const a = place(item.origin),
     b = place(item.destination);
-  if (a && b) return a + ' → ' + b;
-  if (a) return a + ' → …';
-  if (b) return '… → ' + b;
-  return 'Ajo';
+  return a && b ? a + ' → ' + b : (oneSided(item) ?? 'Ajo');
 }
 export function tripHeading(item: ActivityItem, today?: string) {
   const { start, end } = item.event;
@@ -73,10 +77,7 @@ export function tripHeading(item: ActivityItem, today?: string) {
   if (item.origin && item.destination) {
     return { title: tripName(item), detail: date ? date + ' ' + when : when };
   }
-  const from = { home: 'Lähtö kotoa', work: 'Lähtö työpaikalta', favorite: 'Lähtö suosikista' };
-  const to = { home: 'Paluu kotiin', work: 'Saapuminen työpaikalle', favorite: 'Saapuminen suosikkiin' };
-  const location = item.origin ? from[item.origin] : item.destination ? to[item.destination] : null;
-  return { title: when, detail: [date, location].filter(Boolean).join(' · ') };
+  return { title: when, detail: [date, oneSided(item)].filter(Boolean).join(' · ') };
 }
 export function clockDate(date: string, today: string) {
   if (date === today) return t.today;

@@ -18,6 +18,7 @@ import {
   show,
   periodTime,
   tripHeading,
+  tripName,
   isShort,
   type Journal,
 } from './data.js';
@@ -560,4 +561,24 @@ it('only names a route with both places, keeping one known place as context', ()
     detail: '6:30 – 6:50',
   });
   expect(tripHeading({ ...trip, origin: 'favorite', destination: 'home' }).title).toBe('Suosikki → Koti');
+});
+
+it('names a trip with one known place without a placeholder for the other', () => {
+  const trip = item('drive', 0, 20, 70, 68, -1);
+  expect(tripName(trip)).toBe('Ajo');
+  const oneSided = (['home', 'work', 'favorite'] as const).flatMap((known) => [
+    { ...trip, origin: known },
+    { ...trip, destination: known },
+  ]);
+  const labels = [
+    'Lähtö kotoa',
+    'Paluu kotiin',
+    'Lähtö työpaikalta',
+    'Matka töihin',
+    'Lähtö suosikista',
+    'Saapuminen suosikkiin',
+  ];
+  expect(oneSided.map(tripName)).toEqual(labels);
+  expect(oneSided.map((t) => tripHeading(t).detail)).toEqual(labels);
+  expect(tripName({ ...trip, origin: 'favorite', destination: 'home' })).toBe('Suosikki → Koti');
 });

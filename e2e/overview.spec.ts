@@ -261,6 +261,25 @@ for (const viewport of sizes) {
       ]);
       await page.screenshot({ path: info.outputPath('drive-places.png'), fullPage: true });
       await accessible(page);
+      await page.locator('.journey-row').first().click();
+      await expect(page.getByRole('heading', { name: 'Paluu kotiin' })).toBeVisible();
+      await accessible(page);
+      await page.goto('/ajot/tad');
+      await expect(page.locator('.tad-mode .trip-place b')).toHaveText([
+        'Paluu kotiin',
+        'Lähtö kotoa',
+        'Suosikki → Koti',
+        'Saapuminen suosikkiin',
+      ]);
+      await accessible(page);
+      await page.goto('/energia/energiankaytto?jakso=7d');
+      await page.locator('.use-group.use-drive').click();
+      const usage = page.locator('.use-event');
+      await expect(usage).toHaveCount(3);
+      await expect(usage.first()).toContainText('Saapuminen suosikkiin');
+      await expect(page.locator('.use-list')).not.toContainText('…');
+      await page.screenshot({ path: info.outputPath('usage.png'), fullPage: true });
+      await accessible(page);
     });
   });
 }
