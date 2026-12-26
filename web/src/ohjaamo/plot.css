@@ -102,6 +102,22 @@
 .plot-probe b {
   color: var(--link);
 }
+.plot-reading {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.plot-reading i {
+  height: 8px;
+  border-radius: 50%;
+}
+.plot-reading strong {
+  min-width: 7ch;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .plot-probe {
   z-index: 1;
 }
@@ -128,7 +144,17 @@
     max-width: 126px;
     font-size: 13px;
   }
+  .plot-probe > span:has(.plot-reading) {
+    max-width: none;
+    white-space: nowrap;
+  }
   .plot-probe.flip > span {
     right: 3px;
+  }
+  .plot-reading {
+    gap: 5px;
+  }
+  .plot-reading strong {
+    min-width: 6ch;
   }
 }

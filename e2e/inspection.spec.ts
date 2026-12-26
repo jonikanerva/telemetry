@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { accessible, dashboard, sizes } from './dashboard-support.js';
 import { expect, test } from './support.js';
 for (const size of sizes) {
@@ -70,6 +71,63 @@ for (const size of sizes) {
       await page.goBack();
       await expect(page).toHaveURL(/\/ajot\?lyhyet=true$/);
       await expect(rows.last()).toBeFocused();
+    });
+    test('the temperature cursor lists four series sampled at different times', async ({ page, baseURL }) => {
+      await dashboard(page, baseURL, 'inspection');
+      await page.route('**/api/v1/drive', async (route) => {
+        const response = await route.fetch();
+        const view = (await response.json()) as { start: string; during: Record<string, unknown> };
+        const start = Date.parse(view.start);
+        const rows = (...points: [number, number | null][]) =>
+          points.map(([seconds, value]) => ({ at: new Date(start + seconds * 1000).toISOString(), value }));
+        Object.assign(view.during, {
+          inside_c: rows([0, 19], [80, 21]),
+          outside_c: rows([10, -12]),
+          module_min_c: rows([20, 8], [50, null], [90, 10]),
+          module_max_c: rows([59, 11], [100, 12]),
+        });
+        await route.fulfill({ response, json: view });
+      });
+      await page.goto('/ajot?lyhyet=true');
+      await page.locator('.journey-row').last().click();
+      await page.getByRole('button', { name: 'Lämpötilat' }).click();
+      const slider = page.getByRole('slider');
+      const probe = page.locator('.plot-probe > span');
+      const legend = page.locator('.chart-caption > span');
+      const colors = (rows: Locator) =>
+        rows.locator('i').evaluateAll((all) => all.map((i) => getComputedStyle(i).backgroundColor));
+      await slider.press('Home');
+      const shape = await probe.evaluate((e) => [e.clientWidth, e.clientHeight]);
+      for (const [clock, ...values] of [
+        ['11:00', '19 °C', '−12 °C', '8 °C', '11 °C'],
+        ['11:00', '19 °C', '−12 °C', '8 °C', '11 °C'],
+        ['11:00', '19 °C', '−12 °C', '8 °C', '11 °C'],
+        ['11:00', '19 °C', '−12 °C', '–', '11 °C'],
+        ['11:01', '21 °C', '−12 °C', '–', '11 °C'],
+        ['11:01', '21 °C', '−12 °C', '10 °C', '11 °C'],
+        ['11:01', '21 °C', '−12 °C', '10 °C', '12 °C'],
+      ]) {
+        await expect(probe.locator('b')).toHaveText(clock ?? '');
+        await expect(probe.locator('.plot-reading > span')).toHaveText([
+          'Sisällä',
+          'Ulkona',
+          'Akku, alin',
+          'Akku, ylin',
+        ]);
+        await expect(probe.locator('strong')).toHaveText(values);
+        expect(await probe.evaluate((e) => [e.clientWidth, e.clientHeight])).toEqual(shape);
+        const box = await probe.boundingBox();
+        expect(box?.x).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? Infinity)).toBeLessThanOrEqual(size.width);
+        expect(await probe.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+        await slider.press('ArrowRight');
+      }
+      expect(await colors(probe)).toEqual(await colors(legend));
+      await expect(slider).toHaveAttribute(
+        'aria-valuetext',
+        '11:01, Sisällä 21 °C, Ulkona −12 °C, Akku, alin 10 °C, Akku, ylin 12 °C',
+      );
+      await accessible(page);
     });
   });
 }

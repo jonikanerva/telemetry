@@ -30,6 +30,16 @@ export function nearby(rows: readonly DrivePoint[], t: number, field: Field, gap
   return { time, value: p.value };
 }
 
+// The vehicle sends a field only when its value changes, so the last
+// observation holds until the next row or a recorded loss. Before the
+// first row, only a nearby observation counts.
+export function reading(rows: readonly DrivePoint[], t: number, field: Field, gaps: Gaps) {
+  const last = rows.findLast((p) => Date.parse(p.at) <= t);
+  if (last === undefined) return nearby(rows, t, field, gaps)?.value ?? null;
+  const time = Date.parse(last.at);
+  return time !== t && crosses(gaps, time, t) ? null : last.value;
+}
+
 export function trace(rows: readonly DrivePoint[], field: Field, gaps: Gaps, from: number, to: number) {
   const values = rows.map((p) => p.value).filter((value) => value !== null);
   const x = linearScale([from, to], [0, 1000]).at;
