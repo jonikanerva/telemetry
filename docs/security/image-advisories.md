@@ -613,7 +613,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (58 groups). Besides its shell builtins, the entrypoint runs
+packages (77 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -802,7 +802,7 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (58) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (77) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (3) | Accepted, not affected | The server does not import the listed functions (W4, W5). |
 | glibc resolver (1) | Conditional acceptance | [Resolver settings](#resolver-settings) and W5. |
