@@ -13,7 +13,7 @@ import { Route } from '../route/Route.js';
 import { manualReading, tadShare, type Manual } from '../tad/view-state.js';
 import { fi } from '../i18n/fi.js';
 import { formatClock, formatDuration, formatSigned } from '../format/format.js';
-import { channels, crosses, type Field } from '../inspection/trace.js';
+import { channels, crosses, reading, type Field } from '../inspection/trace.js';
 import { Glyph } from './Glyph.js';
 import { DetailHeader, LostSelection, useDetail } from './detail.js';
 import { archiveTime, periodTime, show, tadFor, tripName, place, day, tadQuery } from './data.js';
@@ -102,7 +102,8 @@ function Graph({
       // These are visual joins. Only real samples can drive the map,
       // keyboard steps, hover readout, and statistics.
       const dots = points.flatMap((p) => (p.value === null ? [] : [{ at: Date.parse(p.at), value: p.value }]));
-      return { title, color, dots, extend: mode === 'Lämpötilat' };
+      if (mode === 'Nopeus') return { title, color, dots };
+      return { title, color, dots, extend: true, read: (at) => reading(points, at, field, view.gaps) };
     }
     const dots = points.map((p, i) => {
       const at = Date.parse(p.at),
