@@ -267,14 +267,13 @@ fn home(day: &Day, rows: &Rows, prices: Option<&Historical>) -> DailyCharge {
         charge.incomplete |= !s.grid.complete;
         for i in s.grid.intervals.iter().filter_map(|i| clipped(i, day)) {
             charge.grid_kwh += i.kwh;
-            if let Some(percent) = s
-                .grid
-                .efficiency_percent
-                .filter(|n| *n > 0.0 && *n <= 100.0)
-                && !s.event.data_loss
+            if let Some(e) = s.grid.efficiency
+                && e.percent > 0.0
+                && e.from <= i.from
+                && i.to <= e.to
             {
                 charge.matched_grid_kwh += i.kwh;
-                charge.matched_gain_kwh += i.kwh * percent / 100.0;
+                charge.matched_gain_kwh += i.kwh * e.percent / 100.0;
             }
             if let Some(amount) = prices.and_then(|p| estimate(&[i], &p.prices)) {
                 charge.priced_kwh += amount.kwh;
@@ -492,6 +491,11 @@ mod tests {
         near(after.grid_kwh, 0.936);
         near(after.euros, 0.1872);
         near(after.priced_kwh, after.grid_kwh);
+        // Only the inner counter readings have matching battery samples.
+        near(before.matched_grid_kwh, 0.864);
+        near(after.matched_grid_kwh, 0.756);
+        near(before.matched_gain_kwh, 0.864 * 0.8);
+        near(after.matched_gain_kwh, 0.756 * 0.8);
         // Missing readings, and a price for all measured energy.
         let [gap] = home_days("home-cost-gap").await.try_into().unwrap();
         assert!(gap.incomplete);

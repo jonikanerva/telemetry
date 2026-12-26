@@ -202,15 +202,12 @@ active period. Invalid samples and recorded losses break coverage.
 No reset is assumed.
 
 The counter reports about once a minute, independently of the charge
-state. An edge of active charging has meter coverage in one of these
-cases:
-
-- A reading lies within 10 seconds inside the edge.
-- The adjacent reading lies within two minutes outside the edge, without
-  a loss, a reset, or another charge between them. Its energy change
-  counts up to the edge.
-- The first reading comes within two minutes of the start and is at most
-  0.2 kWh. The energy before that reading stays out of the total.
+state. Each active period needs a counter reading at or just before
+its start and another at or just after its end. An adjacent reading
+outside the period can supply the boundary within two minutes, without
+a loss, a reset, or another charge between them. The measured difference
+counts over the active time only. A small positive reading after the
+start cannot establish the starting value.
 
 Any other edge is a measurement gap. A session is complete when every
 active period has both edges and no gap inside.

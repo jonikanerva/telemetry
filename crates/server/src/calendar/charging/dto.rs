@@ -229,7 +229,7 @@ fn detail(s: &Detail, history: &Historical) -> Result<ChargeDetail, MapError> {
                 })
             })
             .collect::<Result<_, MapError>>()?,
-        efficiency_percent: s.grid.efficiency_percent,
+        efficiency_percent: s.grid.efficiency_percent(),
         peak: s.peak(),
         soc_percent: points(&s.soc)?,
         ac_power: points(&s.ac)?,

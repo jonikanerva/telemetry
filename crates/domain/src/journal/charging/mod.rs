@@ -35,11 +35,6 @@ pub const FIELDS: [i32; 10] = [SOC, ENERGY, AC, DC, GRID, HOME, WORK, FAVORITE, 
 // state on its own clock. A counter reading this close to an edge of
 // active charging belongs to that edge.
 const METER_REACH: SignedDuration = SignedDuration::from_mins(2);
-// A reading this close stands for the edge itself. Eleven kilowatts add
-// 0.03 kWh in this time.
-const METER_COINCIDES: SignedDuration = SignedDuration::from_secs(10);
-// About one minute at 11 kW. A counter cannot hide more than its own value.
-const METER_NEAR_ZERO_KWH: f64 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -69,13 +64,25 @@ pub struct GridInterval {
 pub struct Grid {
     pub intervals: Vec<GridInterval>,
     pub decreased: bool,
-    /// The readings reach both edges of all active charging. The total can
-    /// still leave out a near-zero start, or a few seconds at an edge.
+    /// Each active interval has a measured baseline and final reading.
     pub complete: bool,
-    pub efficiency_percent: Option<f64>,
+    pub efficiency: Option<Efficiency>,
+}
+
+/// Only this part of the counter trace has matching battery readings.
+#[derive(Debug, Clone, Copy)]
+pub struct Efficiency {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub percent: f64,
 }
 
 impl Grid {
+    #[must_use]
+    pub fn efficiency_percent(&self) -> Option<f64> {
+        self.efficiency.map(|e| e.percent)
+    }
+
     #[must_use]
     pub fn subtotal(&self) -> Option<f64> {
         self.intervals.iter().map(|s| s.kwh).reduce(|a, b| a + b)
@@ -479,10 +486,9 @@ impl Evidence<'_> {
             let b = points.get(i)?;
             (b.join && b.value >= a.value).then_some((a.value, b.value))
         };
-        let coincides = |a: Timestamp, b: Timestamp| b.duration_since(a) <= METER_COINCIDES;
 
         let mut line = points[first..last].to_vec();
-        let opened = if line.first().is_some_and(|p| coincides(from, p.at)) {
+        let opened = if line.first().is_some_and(|p| p.at == from) {
             true
         } else if let Some((value, _)) = across(first) {
             let edge = Point {
@@ -493,11 +499,9 @@ impl Evidence<'_> {
             line.insert(0, edge);
             true
         } else {
-            line.first().is_some_and(|p| {
-                p.value <= METER_NEAR_ZERO_KWH && p.at.duration_since(from) <= METER_REACH
-            })
+            false
         };
-        let closed = if line.last().is_some_and(|p| coincides(p.at, to)) {
+        let closed = if line.last().is_some_and(|p| p.at == to) {
             true
         } else if let Some((_, value)) = across(last) {
             line.push(Point {
@@ -520,7 +524,10 @@ impl Evidence<'_> {
         };
         for (i, &(from, to)) in self.active.iter().enumerate() {
             let (line, whole) = self.meter(from, to, ended || i + 1 < self.active.len());
-            grid.complete &= whole;
+            grid.complete &= whole && line.len() >= 2;
+            if ended && !event.data_loss && self.active.len() == 1 {
+                grid.efficiency = self.efficiency(&line);
+            }
             for pair in line.windows(2) {
                 let [a, b] = pair else { continue };
                 if !b.join || b.value < a.value {
@@ -535,22 +542,31 @@ impl Evidence<'_> {
                 });
             }
         }
-        if ended && !event.data_loss && !grid.decreased && self.active.len() == 1 {
-            grid.efficiency_percent = self.efficiency();
-        }
         grid
     }
 
-    /// Counter and battery readings have independent clocks. Compare only
-    /// the common metered span, never extrapolate to session edges.
-    fn efficiency(&self) -> Option<f64> {
-        let meter = self.trace(GRID);
-        let (first, rest) = meter.split_first()?;
-        let last = rest.last().filter(|_| rest.iter().all(|p| p.join))?;
-        let kwh = last.value - first.value;
+    /// A counter delta clipped to a charge boundary can only extend the
+    /// efficiency measurement if the battery also covers that boundary.
+    fn efficiency(&self, meter: &[Point]) -> Option<Efficiency> {
+        if meter
+            .windows(2)
+            .any(|p| !p[1].join || p[1].value < p[0].value)
+        {
+            return None;
+        }
         let battery = self.trace(ENERGY);
-        let gain = battery_at(&battery, last.at)? - battery_at(&battery, first.at)?;
-        (kwh > 0.0 && (0.0..=kwh).contains(&gain)).then(|| gain / kwh * 100.0)
+        let matched = |point: &Point| {
+            battery_at(&battery, point.at).map(|value| (point.at, point.value, value))
+        };
+        let (from, start, a) = meter.iter().find_map(matched)?;
+        let (to, end, b) = meter.iter().rev().find_map(matched)?;
+        let kwh = end - start;
+        let gain = b - a;
+        (kwh > 0.0 && (0.0..=kwh).contains(&gain)).then(|| Efficiency {
+            from,
+            to,
+            percent: gain / kwh * 100.0,
+        })
     }
 }
 

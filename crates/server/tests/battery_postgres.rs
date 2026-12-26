@@ -2952,7 +2952,7 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
             assert_eq!(ac.mode, Mode::Ac);
             assert_eq!(ac.grid.subtotal(), Some(10.0));
             assert!(ac.grid.complete);
-            assert_eq!(ac.grid.efficiency_percent, Some(75.0));
+            assert_eq!(ac.grid.efficiency_percent(), Some(80.0));
         }
         let activity = telemetry_web_server::calendar::postgres::read_activity(
             &mut conn,

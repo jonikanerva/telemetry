@@ -163,9 +163,9 @@ for (const size of sizes) {
       const readout = page.locator('.cost-readout');
       for (const [i, euros, kwh, cents, bars] of [
         [0, '0,27', '1,8', '15,20', 2],
-        [1, '0,45', '3,6', '12,62', 3],
-        [2, '0,63', '5,4', '11,74', 3],
-        [3, '0,99', '7,2', '13,82', 3],
+        [1, '0,45', '3,6', '12,60', 3],
+        [2, '0,63', '5,4', '11,73', 3],
+        [3, '0,99', '7,2', '13,80', 3],
       ] as const) {
         const range = ranges.nth(i);
         await expect(range.locator('.cost-euros')).toContainText(euros);

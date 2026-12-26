@@ -159,7 +159,7 @@ fn ac_needs_coincident_endpoints_for_efficiency_and_never_uses_the_counter_as_a_
                 kwh: 0.0
             }
         );
-        assert_eq!(s.grid.efficiency_percent, (initial == 10).then_some(80.0));
+        assert_eq!(s.grid.efficiency_percent(), (initial == 10).then_some(80.0));
     }
 }
 
@@ -196,7 +196,7 @@ fn pauses_resets_invalid_markers_and_losses_break_counter_coverage() {
     assert!(s.event.data_loss && s.grid.decreased && !s.grid.complete);
     assert_eq!(s.grid.subtotal(), Some(3.0));
     assert_eq!(s.grid.intervals.len(), 3);
-    assert_eq!(s.grid.efficiency_percent, None);
+    assert_eq!(s.grid.efficiency_percent(), None);
 }
 
 #[test]
@@ -482,25 +482,25 @@ fn efficiency_matches_the_meter_span_without_claiming_complete_coverage() {
     let h = history(&states, &rows, &[]);
     let grid = &h.sessions[0].grid;
     assert!(!grid.complete);
-    assert!((grid.efficiency_percent.unwrap() - 80.0).abs() < 1e-8);
+    assert!((grid.efficiency_percent().unwrap() - 80.0).abs() < 1e-8);
     assert_eq!(
         history(&states, &rows, &[100]).sessions[0]
             .grid
-            .efficiency_percent,
+            .efficiency_percent(),
         None
     );
     rows.pop();
     assert_eq!(
         history(&states, &rows, &[]).sessions[0]
             .grid
-            .efficiency_percent,
+            .efficiency_percent(),
         None
     );
     rows.push((ENERGY, 310, 22.0));
     assert_eq!(
         history(&states, &rows, &[]).sessions[0]
             .grid
-            .efficiency_percent,
+            .efficiency_percent(),
         None
     );
 }
@@ -518,14 +518,14 @@ fn close(a: Option<f64>, b: f64) {
 #[test]
 fn a_minute_counter_covers_the_charge_through_its_adjacent_readings() {
     let states = [(1000, Charging), (1200, Complete)];
-    // A near-zero start, and the last increment after the state change.
+    // A positive first sample alone cannot establish a zero baseline.
     let h = metered(
         &states,
         &[(1012, 0.03), (1072, 0.21), (1132, 0.39), (1204, 0.6)],
         &[],
     );
     let grid = &h.sessions[0].grid;
-    assert!(grid.complete);
+    assert!(!grid.complete);
     close(grid.subtotal(), 0.57);
     let last = grid.intervals.last().unwrap();
     assert_eq!((last.from, last.to), (at(1132), at(1200)));
@@ -538,7 +538,7 @@ fn a_minute_counter_covers_the_charge_through_its_adjacent_readings() {
     );
     let grid = &h.sessions[0].grid;
     assert!(grid.complete);
-    close(grid.subtotal(), 0.5);
+    close(grid.subtotal(), 0.6);
     assert_eq!(
         (grid.intervals[0].from, grid.intervals[0].to),
         (at(1000), at(1045))
@@ -553,6 +553,24 @@ fn a_minute_counter_covers_the_charge_through_its_adjacent_readings() {
         (grid.intervals[0].from, grid.intervals[0].to),
         (at(1000), at(1040))
     );
+}
+
+#[test]
+fn nearby_interior_samples_do_not_hide_edge_increments_or_missing_coverage() {
+    let states = [(1000, Charging), (1200, Complete)];
+    let readings = [(950, 0.0), (1001, 0.001), (1198, 0.58), (1205, 0.59)];
+    let h = metered(&states, &readings, &[]);
+    let grid = &h.sessions[0].grid;
+    assert!(grid.complete);
+    close(grid.subtotal(), 0.59);
+    close(Some(grid.intervals[0].kwh), 0.001);
+    for partial in [&readings[1..], &readings[..3], &readings[1..3]] {
+        assert!(!metered(&states, partial, &[]).sessions[0].grid.complete);
+    }
+    let short = [(1000, Charging), (1010, Stopped)];
+    let h = metered(&short, &[(1005, 0.01)], &[]);
+    assert!(!h.sessions[0].grid.complete);
+    assert_eq!(h.sessions[0].grid.subtotal(), None);
 }
 
 #[test]
@@ -634,6 +652,11 @@ fn a_pause_splits_the_meter_into_separately_covered_parts() {
             .iter()
             .all(|i| i.to <= at(1100) || i.from >= at(2000))
     );
+    // A lone reading near the end of a resumed charge cannot cover it.
+    let h = metered(&states, &[(1000, 0.0), (1100, 0.3), (2095, 0.16)], &[]);
+    let grid = &h.sessions[0].grid;
+    assert!(!grid.complete);
+    close(grid.subtotal(), 0.3);
     let h = metered(&states, &rows[..5], &[]);
     assert!(!h.sessions[0].grid.complete);
     // An open charge has a subtotal, never a complete total.
