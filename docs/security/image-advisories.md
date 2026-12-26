@@ -1,6 +1,6 @@
 # Image advisories: triage of the ingest image and the web image
 
-Updated on 23 December 2026 for Tesla v0.10.2 and Debian 13.8.
+Updated on 26 December 2026 for Tesla v0.10.2 and Debian 13.8.
 The image filters record individual decisions for the Go binary and
 both uses of Debian 13. See [the expiry rules](#ignore-files-and-deployment-facts)
 and [the resolver checks](#resolver-settings). The separate Debian 12
@@ -32,9 +32,10 @@ The 60 gating Debian 12 groups of the upstream image are not in the
 production image, because the Dockerfile copies only the binary.
 
 **Debian runtime.** The 18 December base already contains fixes for
-29 groups. Both filters drop those entries. Of the 74 remaining groups,
-11 concern libraries loaded by the ingest processes. The 14 new groups
-concern unused SQLite and Debian OpenSSL libraries. See the [package
+29 groups. Both filters drop those entries. Of the 93 remaining groups,
+11 concern libraries loaded by the ingest processes. The 14 groups of
+23 December concern unused SQLite and Debian OpenSSL libraries. The 19
+groups of 26 December concern the same unused SQLite library. See the [package
 decisions](#debian-13-base) and [web checks](#web-image).
 
 **Known exploited.** On 23 December the [CISA catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)
@@ -69,7 +70,7 @@ Counts of the scan without ignore files:
   standard library and x/net. The remaining 78 Debian 12 rows cover
   60 gating groups. The scanner counts gcc-12 against four files and
   hides 12 additional low-priority rows.
-- `debian:trixie-slim` has 84 rows across 74 gating groups. Five
+- `debian:trixie-slim` has 103 rows across 93 gating groups. Five
   util-linux groups each occur at three versions. The scanner hides
   another 28 low-priority rows.
 
@@ -563,7 +564,7 @@ the build log (STACK.md §15).
 
 ### No Debian fix: accepted as a group
 
-On 23 December 2026, 74 groups had no Debian 13 fix. The acceptance
+On 26 December 2026, 93 groups had no Debian 13 fix. The acceptance
 depends on the individual conditions below.
 
 Loaded by the ingest processes (11 groups). The Rust binary loads glibc
@@ -612,7 +613,7 @@ the file fails `vuln` and repeats this split.
 | util-linux | DEBIAN-CVE-2026-3184 (5.3), -76642 (8.5), -78408 (7.9), -78409 (7.0), -78410 (7.8) |
 
 On disk only; the running service does not execute or load these
-packages (58 groups). Besides its shell builtins, the entrypoint runs
+packages (77 groups). Besides its shell builtins, the entrypoint runs
 only `rm`, `chown`, and `setpriv` (above); dash and these programs load only the libraries
 named above. The `chmod` and `install` steps run at build time.
 
@@ -638,6 +639,14 @@ groups as open in trixie. OSV reports no fix for the installed versions.
 | --- | --- | --- |
 | [OpenSSL](https://security-tracker.debian.org/tracker/CVE-2026-120664) 3.5.10-1~deb13u1 | 120664 | The RFC 3779 chain verification issue requires accepting verification errors. Neither server uses Debian OpenSSL for TLS. |
 | [SQLite](https://security-tracker.debian.org/tracker/source-package/sqlite3) 3.46.1-7+deb13u2 | 154739, 154740, 154741, 154742, 156327, 156328, 156329, 156330, 156331, 156332, 156333, 156334, 156335 | Neither server nor the entrypoint runs SQLite. |
+
+On 26 December the scan reports 19 more SQLite groups for the same
+version, published on 24 December (DEBIAN-CVE-2026- prefix): 159445, 159446, 159447, 159448, 159449, 159450, 159451, 159452, 159453, 159454, 159455, 159456, 159457, 159458, 159459, 159460, 159502, 159503, 159504.
+The Debian tracker lists each as open in trixie with no fixed version.
+The faults are in the SQLite library and its extensions, for SQL or a
+database file that an attacker supplies. The base image digest is
+unchanged. None is in CISA KEV 2026.12.23. The decision of the 13
+groups above applies: neither server nor the entrypoint runs SQLite.
 
 Classify these groups as on disk only for both services. Before release,
 `ldd` on the deployed ingest binary, Tesla binary, shell, rm, chown,
@@ -793,7 +802,7 @@ Decisions for the web image, by group of the "Debian 13 base" section:
 | Groups | Decision for the web image | Reason |
 | ------ | -------------------------- | ------ |
 | util-linux, run by the entrypoint (5) | Applies, not affected | The web image runs no entrypoint and no util-linux program (W2). |
-| On disk only (58) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
+| On disk only (77) | Applies, not affected | The server does not execute these programs or load these libraries (W2, W3). |
 | gcc-14 (7) | Accepted, not affected | Each fault is in libstdc++. The server loads only `libgcc_s` of gcc-14 (W3). |
 | glibc (3) | Accepted, not affected | The server does not import the listed functions (W4, W5). |
 | glibc resolver (1) | Conditional acceptance | [Resolver settings](#resolver-settings) and W5. |
@@ -834,7 +843,7 @@ Limits of the glibc decisions:
 - The three earlier glibc advisories are not in the DNS resolver. A forged DNS answer
   to `getaddrinfo` does not reach them.
 
-`osv-scanner-web-debian.toml` holds one entry for each of these 74
+`osv-scanner-web-debian.toml` holds one entry for each of these 93
 groups, with the reason of its web decision and the expiry of the
 ingest entry (2027-01-25). The web image does not extend an expiry.
 
@@ -848,9 +857,9 @@ the server changes, or at the expiry date.
 - `docs/security/osv-scanner-tesla-fleet-telemetry.toml`: 11 entries
   (one for each Go group; osv-scanner also ignores the aliases) and the
   Debian 12 package override. Expiry 2027-02-24.
-- `docs/security/osv-scanner-debian.toml`: 74 entries, one for each
+- `docs/security/osv-scanner-debian.toml`: 93 entries, one for each
   gating Debian 13 group, for the ingest image. Expiry 2027-01-25.
-- `docs/security/osv-scanner-web-debian.toml`: the same 74 groups for the
+- `docs/security/osv-scanner-web-debian.toml`: the same 93 groups for the
   web image, with the reasons of the "Web image" decisions. Expiry
   2027-01-25. The 11 glibc and gcc-14 decisions rest on W3, W4,
   W5 and the resolver settings.
@@ -924,13 +933,13 @@ days (ADR 0005).
 
 ## Reproduction
 
-1. `mise run vuln` (needs the network). Expected on 23 December 2026:
+1. `mise run vuln` (needs the network). Expected on 26 December 2026:
    exit 0; "Filtered 15 vulnerabilities" for the upstream image and
-   "Filtered 148 vulnerabilities" for each of the two Debian scans
+   "Filtered 167 vulnerabilities" for each of the two Debian scans
    (ingest and web).
 2. Raw counts: run `osv-scanner scan image --archive <tar>` without
    `--config` on the archive that `crane pull --platform linux/amd64`
-   writes. Expected on 23 December 2026: 91 and 84 in the summary lines.
+   writes. Expected on 26 December 2026: 91 and 103 in the summary lines.
 3. Call graph: the govulncheck commands above, on a checkout of tag
    `v0.10.2` in a scratch directory.
 4. KEV: download
