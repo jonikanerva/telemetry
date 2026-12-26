@@ -245,3 +245,22 @@ test('a long named route fits the recent drive row on a narrow phone', async ({ 
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await accessible(page);
 });
+
+for (const viewport of sizes) {
+  test.describe(viewport.name, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+    test('a flag from the approach names a short stop and a return home', async ({ page, baseURL }, info) => {
+      await dashboard(page, baseURL, 'drive-places');
+      await page.goto('/ajot');
+      const trips = page.locator('.journey-row .trip-place');
+      await expect(trips).toHaveText([
+        '12:00 – 12:20Paluu kotiin',
+        '10:00 – 10:25Lähtö kotoa',
+        'Suosikki → Koti8:31 – 8:55',
+        '8:00 – 8:30Saapuminen suosikkiin',
+      ]);
+      await page.screenshot({ path: info.outputPath('drive-places.png'), fullPage: true });
+      await accessible(page);
+    });
+  });
+}

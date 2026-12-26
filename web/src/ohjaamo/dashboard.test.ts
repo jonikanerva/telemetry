@@ -553,10 +553,11 @@ it('only names a route with both places, keeping one known place as context', ()
   expect(tripHeading({ ...trip, origin: 'home' })).toEqual({ title: '6:30 – 6:50', detail: 'Lähtö kotoa' });
   expect(tripHeading({ ...trip, destination: 'home' }, '2026-11-25')).toEqual({
     title: '6:30 – 6:50',
-    detail: 'Eilen · Saapuminen kotiin',
+    detail: 'Eilen · Paluu kotiin',
   });
   expect(tripHeading({ ...trip, origin: 'work', destination: 'home' })).toEqual({
     title: 'Työpaikka → Koti',
     detail: '6:30 – 6:50',
   });
+  expect(tripHeading({ ...trip, origin: 'favorite', destination: 'home' }).title).toBe('Suosikki → Koti');
 });

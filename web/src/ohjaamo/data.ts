@@ -74,7 +74,7 @@ export function tripHeading(item: ActivityItem, today?: string) {
     return { title: tripName(item), detail: date ? date + ' ' + when : when };
   }
   const from = { home: 'Lähtö kotoa', work: 'Lähtö työpaikalta', favorite: 'Lähtö suosikista' };
-  const to = { home: 'Saapuminen kotiin', work: 'Saapuminen työpaikalle', favorite: 'Saapuminen suosikkiin' };
+  const to = { home: 'Paluu kotiin', work: 'Saapuminen työpaikalle', favorite: 'Saapuminen suosikkiin' };
   const location = item.origin ? from[item.origin] : item.destination ? to[item.destination] : null;
   return { title: when, detail: [date, location].filter(Boolean).join(' · ') };
 }

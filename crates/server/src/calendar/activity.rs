@@ -166,7 +166,7 @@ fn entry(
     evidence: &Evidence,
     until: Timestamp,
     losses: &[Gap],
-    previous: Option<Timestamp>,
+    arriving: Option<(Timestamp, Timestamp)>,
     next: Option<Timestamp>,
 ) -> Result<ActivityItem, MapError> {
     let end = match item.end {
@@ -176,8 +176,8 @@ fn entry(
     let driving = item.kind == Kind::Drive;
     let (from, to) = if driving {
         (
-            previous
-                .unwrap_or(Timestamp::MIN)
+            arriving
+                .map_or(Timestamp::MIN, |(_, parked)| parked)
                 .max(item.start - SignedDuration::from_mins(30)),
             item.start,
         )
@@ -194,28 +194,21 @@ fn entry(
         activity.defrost = near.defrost.or(activity.defrost);
         activity.precondition = near.precondition.or(activity.precondition);
     }
-    let origin = evidence
-        .place_before_boundary(
-            item.start,
-            driving,
-            losses,
-            if driving { previous } else { end.or(next) },
+    let (origin, destination) = if driving {
+        (
+            evidence.drive_origin(item.start, arriving, losses),
+            end.and_then(|t| evidence.drive_destination((item.start, t), next, losses)),
         )
-        .map(Into::into);
-    let destination = end
-        .and_then(|t| {
-            evidence.place_before_boundary(
-                t,
-                !driving,
-                losses,
-                if driving { next } else { Some(item.start) },
-            )
-        })
-        .map(Into::into);
+    } else {
+        (
+            evidence.stay_place(item.start, false, losses, end.or(next)),
+            end.and_then(|t| evidence.stay_place(t, true, losses, Some(item.start))),
+        )
+    };
     Ok(ActivityItem {
         event: dto::event(item)?,
-        origin,
-        destination,
+        origin: origin.map(Into::into),
+        destination: destination.map(Into::into),
         mean_outside_c: item
             .drive_context
             .and_then(|c| c.mean_outside_c)
@@ -306,8 +299,8 @@ fn view(
                 .iter()
                 .rfind(|e| e.kind == Kind::Drive)
                 .map(|e| match e.end {
-                    SessionEnd::Ended(t) | SessionEnd::Unknown(t) => t,
-                    SessionEnd::InProgress => event.start,
+                    SessionEnd::Ended(t) | SessionEnd::Unknown(t) => (e.start, t),
+                    SessionEnd::InProgress => (e.start, event.start),
                 });
             let after = c.journal.items[i + 1..]
                 .iter()

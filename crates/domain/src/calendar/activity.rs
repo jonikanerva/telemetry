@@ -36,6 +36,9 @@ pub const EXTRA_FIELDS: [i32; 11] = [
     BATTERY_LEVEL,
 ];
 
+/// How far from parking a location flag can be.
+const NEAR: SignedDuration = SignedDuration::from_mins(20);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Home,
@@ -48,6 +51,25 @@ struct Flag {
     at: Timestamp,
     field: i32,
     active: bool,
+}
+
+/// A reading and a boundary with a recorded loss between them do not
+/// describe the same place.
+fn connected(flag: &Flag, at: Timestamp, gaps: &[Gap]) -> bool {
+    !gaps
+        .iter()
+        .any(|g| g.from <= at.max(flag.at) && g.to >= at.min(flag.at))
+}
+
+/// Home and work can also be favourites. Home and work together conflict.
+fn named(at: impl Fn(i32) -> bool) -> Option<Place> {
+    match (at(HOME), at(WORK), at(FAVOURITE)) {
+        (true, true, _) => None,
+        (true, ..) => Some(Place::Home),
+        (_, true, _) => Some(Place::Work),
+        (.., true) => Some(Place::Favorite),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -191,60 +213,79 @@ impl Evidence {
         }
     }
 
-    /// Use the parking side of a drive boundary. Do not infer named places
-    /// from a distant reading, an explicit negative or a lost interval.
+    /// Where a drive started. The vehicle reports a flag only when it
+    /// changes, often before it parks. The latest reading since the approach
+    /// of the preceding drive stays valid until this departure. Without a
+    /// preceding drive, only a reading close to the departure counts.
     #[must_use]
-    pub fn place(&self, at: Timestamp, departure: bool, gaps: &[Gap]) -> Option<Place> {
-        self.place_before_boundary(at, departure, gaps, None)
+    pub fn drive_origin(
+        &self,
+        start: Timestamp,
+        arriving: Option<(Timestamp, Timestamp)>,
+        gaps: &[Gap],
+    ) -> Option<Place> {
+        let from = arriving.map_or(start - NEAR, |(from, parked)| from.max(parked - NEAR));
+        let known = self.between(from, start);
+        named(|field| {
+            known
+                .iter()
+                .rfind(|f| f.field == field)
+                .is_some_and(|f| f.active && connected(f, start, gaps))
+        })
     }
 
-    /// The optional outer edge is the closest adjoining drive. Never
-    /// borrow a flag from its opposite side during a short stop.
+    /// Where a drive ended. The first reading after parking decides. Without
+    /// one, the last reading of the approach does: an exit clears the flag.
     #[must_use]
-    pub fn place_before_boundary(
+    pub fn drive_destination(
+        &self,
+        (start, end): (Timestamp, Timestamp),
+        next: Option<Timestamp>,
+        gaps: &[Gap],
+    ) -> Option<Place> {
+        let approach = self.between(start.max(end - NEAR), end);
+        let parked = self.between(end, next.map_or(end + NEAR, |t| t.min(end + NEAR)));
+        let usable = |f: &&Flag| connected(f, end, gaps);
+        named(|field| {
+            parked
+                .iter()
+                .find(|f| f.field == field)
+                .filter(usable)
+                .or_else(|| approach.iter().rfind(|f| f.field == field).filter(usable))
+                .is_some_and(|f| f.active)
+        })
+    }
+
+    /// The place at one end of a stay, from a close reading inside it. The
+    /// outer edge is the other end of the stay, when it is known.
+    #[must_use]
+    pub fn stay_place(
         &self,
         at: Timestamp,
         departure: bool,
         gaps: &[Gap],
         edge: Option<Timestamp>,
     ) -> Option<Place> {
-        let span = SignedDuration::from_mins(20);
-        let (from, to) = if departure {
-            ((at - span).max(edge.unwrap_or(at - span)), at)
+        let near = if departure {
+            self.between(edge.map_or(at - NEAR, |t| t.max(at - NEAR)), at)
         } else {
-            (at, (at + span).min(edge.unwrap_or(at + span)))
+            self.between(at, edge.map_or(at + NEAR, |t| t.min(at + NEAR)))
         };
-        if from > to {
-            return None;
-        }
-        let first = self.flags.partition_point(|f| f.at < from);
-        let last = self.flags.partition_point(|f| f.at <= to);
-        let near = &self.flags[first..last];
-        let mut matched = None;
-        for (field, place) in [
-            (HOME, Place::Home),
-            (WORK, Place::Work),
-            (FAVOURITE, Place::Favorite),
-        ] {
+        named(|field| {
             let mut events = near.iter().filter(|f| f.field == field);
             let closest = if departure {
                 events.next_back()
             } else {
                 events.next()
             };
-            if closest.is_some_and(|f| {
-                f.active
-                    && !gaps
-                        .iter()
-                        .any(|g| g.from <= at.max(f.at) && g.to >= at.min(f.at))
-            }) {
-                if matched.is_some() && place != Place::Favorite {
-                    return None;
-                }
-                matched.get_or_insert(place);
-            }
-        }
-        matched
+            closest.is_some_and(|f| f.active && connected(f, at, gaps))
+        })
+    }
+
+    fn between(&self, from: Timestamp, to: Timestamp) -> &[Flag] {
+        let first = self.flags.partition_point(|f| f.at < from);
+        let last = self.flags.partition_point(|f| f.at <= to);
+        self.flags.get(first..last).unwrap_or_default()
     }
 
     #[must_use]
@@ -512,11 +553,21 @@ mod tests {
             ],
             ..Evidence::default()
         };
-        assert_eq!(evidence.place(plus(1), true, &[]), Some(Place::Home));
-        assert_eq!(evidence.place(plus(4), true, &[]), None);
-        assert_eq!(evidence.place(plus(28), false, &[]), Some(Place::Work));
-        assert!(evidence.place(plus(28), false, &[gap(plus(29))]).is_none());
-        assert!(evidence.place(plus(51), true, &[]).is_none());
+        assert_eq!(
+            evidence.stay_place(plus(1), true, &[], None),
+            Some(Place::Home)
+        );
+        assert_eq!(evidence.stay_place(plus(4), true, &[], None), None);
+        assert_eq!(
+            evidence.stay_place(plus(28), false, &[], None),
+            Some(Place::Work)
+        );
+        assert!(
+            evidence
+                .stay_place(plus(28), false, &[gap(plus(29))], None)
+                .is_none()
+        );
+        assert!(evidence.stay_place(plus(51), true, &[], None).is_none());
         assert_eq!(
             evidence.moments(plus(6), plus(7)),
             Moments {
@@ -524,6 +575,96 @@ mod tests {
                 ..Moments::default()
             }
         );
+    }
+
+    fn seconds(n: i64) -> Timestamp {
+        at("2026-11-27T08:00:00Z") + SignedDuration::from_secs(n)
+    }
+
+    fn reported(flags: &[(i64, i32, bool)]) -> Evidence {
+        Evidence {
+            flags: flags
+                .iter()
+                .map(|&(t, field, active)| Flag {
+                    at: seconds(t),
+                    field,
+                    active,
+                })
+                .collect(),
+            ..Evidence::default()
+        }
+    }
+
+    // 08:00-08:30, a stop of one minute, then 08:31-08:55.
+    const FIRST: (i64, i64) = (0, 1800);
+    const SECOND: (i64, i64) = (1860, 3300);
+
+    fn origin(evidence: &Evidence, gaps: &[Gap]) -> Option<Place> {
+        let arriving = (seconds(FIRST.0), seconds(FIRST.1));
+        evidence.drive_origin(seconds(SECOND.0), Some(arriving), gaps)
+    }
+
+    fn destination(evidence: &Evidence, drive: (i64, i64), gaps: &[Gap]) -> Option<Place> {
+        let next = (drive == FIRST).then(|| seconds(SECOND.0));
+        evidence.drive_destination((seconds(drive.0), seconds(drive.1)), next, gaps)
+    }
+
+    #[test]
+    fn a_flag_from_the_approach_names_a_short_stop_and_the_return_home() {
+        let evidence = reported(&[
+            (600, FAVOURITE, true),
+            (690, FAVOURITE, false),
+            (1680, FAVOURITE, true),
+            (1980, FAVOURITE, false),
+            (2700, FAVOURITE, true),
+            (2760, FAVOURITE, false),
+            (3210, HOME, true),
+        ]);
+        assert_eq!(destination(&evidence, FIRST, &[]), Some(Place::Favorite));
+        assert_eq!(origin(&evidence, &[]), Some(Place::Favorite));
+        assert_eq!(destination(&evidence, SECOND, &[]), Some(Place::Home));
+        // Nothing repeats overnight. The car has not moved.
+        let arriving = (seconds(SECOND.0), seconds(SECOND.1));
+        let morning = seconds(50_000);
+        assert_eq!(
+            evidence.drive_origin(morning, Some(arriving), &[]),
+            Some(Place::Home)
+        );
+        assert_eq!(evidence.drive_origin(morning, None, &[]), None);
+    }
+
+    #[test]
+    fn an_exit_or_a_negative_reading_on_the_stay_rejects_the_approach() {
+        let passed = reported(&[(1500, FAVOURITE, true), (1560, FAVOURITE, false)]);
+        assert_eq!(destination(&passed, FIRST, &[]), None);
+        assert_eq!(origin(&passed, &[]), None);
+        let corrected = reported(&[(1680, FAVOURITE, true), (1815, FAVOURITE, false)]);
+        assert_eq!(destination(&corrected, FIRST, &[]), None);
+        assert_eq!(origin(&corrected, &[]), None);
+        let both = reported(&[(1680, HOME, true), (1690, WORK, true)]);
+        assert_eq!(destination(&both, FIRST, &[]), None);
+        assert_eq!(origin(&both, &[]), None);
+    }
+
+    #[test]
+    fn a_place_never_crosses_a_gap_or_comes_from_another_drive() {
+        let evidence = reported(&[(1680, FAVOURITE, true)]);
+        assert_eq!(destination(&evidence, FIRST, &[gap(seconds(1740))]), None);
+        assert_eq!(origin(&evidence, &[gap(seconds(1740))]), None);
+        // A loss during the stop leaves the arrival known.
+        let lost = [gap(seconds(1830))];
+        assert_eq!(destination(&evidence, FIRST, &lost), Some(Place::Favorite));
+        assert_eq!(origin(&evidence, &lost), None);
+        // The next drive has no reading of its own.
+        assert_eq!(destination(&evidence, SECOND, &[]), None);
+        // The next drive reports the place after a departure.
+        let later = reported(&[(1870, FAVOURITE, true)]);
+        assert_eq!(destination(&later, FIRST, &[]), None);
+        assert_eq!(origin(&later, &[]), None);
+        // The reading is too far from parking.
+        let distant = reported(&[(500, FAVOURITE, true)]);
+        assert_eq!(destination(&distant, FIRST, &[]), None);
+        assert_eq!(origin(&distant, &[]), None);
     }
 
     #[test]

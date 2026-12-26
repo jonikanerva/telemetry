@@ -2964,7 +2964,7 @@ async fn charging_reads_whole_sessions_and_day_portions_as_the_web_role() {
                 .calendar
                 .signals
                 .activity
-                .place(at(start), true, &[]),
+                .stay_place(at(start), true, &[], None),
             Some(telemetry_web_domain::calendar::activity::Place::Home)
         );
         assert_eq!(
