@@ -120,19 +120,19 @@ class.
 
 ### Frontend
 
-- TypeScript 7.0.2 (native compiler) for every type check. The profile
+- TypeScript 7.1.2 (native compiler) for every type check. The profile
   flags of `docs/stack-web-profile.md` §1 are in `tsconfig.base.json`;
   each package extends it. Exceptions (§13): TypeScript 6.0.3 resolves only
   for the generator in `packages/api-client`, and the generated directory
   has its own `tsconfig.generated.json` that turns off only
   `exactOptionalPropertyTypes`.
-- Node.js 26.15.1 (LTS) and pnpm 12.29.0, pinned in `mise.toml`. Node is a
+- Node.js 26.15.1 (LTS) and pnpm 12.31.0, pinned in `mise.toml`. Node is a
   build-time runtime only.
 - pnpm workspace (`pnpm-workspace.yaml`): exact versions, committed
   `pnpm-lock.yaml`, `--frozen-lockfile` installs, `minimumReleaseAge: 1440`
   (strict), `strictDepBuilds: true`. pnpm 12 reads only the registry, auth,
   TLS, and proxy settings from `.npmrc`.
-- Oxlint 1.97.0 with `oxlint-tsgolint` 7.0.2009, type-aware, with
+- Oxlint 1.99.0 with `oxlint-tsgolint` 7.1.2000, type-aware, with
   `--deny-warnings` (`.oxlintrc.json`). It enables every rule of
   typescript-eslint `strict-type-checked`, the React hook rules, and
   `no-restricted-imports` for the import boundaries (§0). Gap: a computed
@@ -200,10 +200,10 @@ reads the Rust version from `rust-toolchain.toml`
 
 Tests that need Neon: the two tests of `tests/storage/roles.rs` that read the membership of `neon_superuser` (`the_roles_get_the_privileges_of_adr_0002`, `the_role_script_is_idempotent`). They run only in `test-neon` (ADR 0017). The filter of `test-db` and the filter of `test-neon` are complements.
 
-Pinned tools: cargo-nextest 0.9.152, cargo-deny 0.22.3, cargo-shear 1.14.1,
-Gitleaks 8.30.1, osv-scanner 2.7.1, SQLx CLI 0.9.1 (features `postgres` and
+Pinned tools: cargo-nextest 0.9.154, cargo-deny 0.22.3, cargo-shear 1.14.1,
+Gitleaks 8.30.1, osv-scanner 2.8.1, SQLx CLI 0.9.1 (features `postgres` and
 `rustls`, built from source, both programs `sqlx` and `cargo-sqlx`), jq
-1.8.2, crane 0.22.1, Node.js 26.15.1, and pnpm 12.29.0. `package.json` and
+1.8.2, crane 0.22.1, Node.js 26.15.1, and pnpm 12.31.0. `package.json` and
 `pnpm-lock.yaml` pin the npm tools (§6).
 
 **Database tests (ADR 0017).** `scripts/test-postgres.sh` starts the test
@@ -441,15 +441,15 @@ of the web server. A feature that only the web server uses is in
 | hyper | 1.13.1 | `client`, `http1`, `server` | HTTP/1 with a header read timeout; client of the metrics read | MIT |
 | hyper-util | 0.1.22 | `service`, `tokio` | Tokio and router adapters for hyper | MIT |
 | socket2 | 0.6.7 | `all` | TCP keep-alive on gate sockets (ADR 0001, gate rule 3) | MIT OR Apache-2.0 |
-| tokio | 1.54.2 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
-| tracing | 0.1.44 | `std` | Structured log events | MIT |
-| tracing-subscriber | 0.3.23 | `fmt`, `std` | Subscriber and writer of the JSON formatter | MIT |
+| tokio | 1.55.0 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
+| tracing | 0.1.45 | `std` | Structured log events | MIT |
+| tracing-subscriber | 0.3.24 | `fmt`, `std` | Subscriber and writer of the JSON formatter | MIT |
 | serde_json | 1.0.157 | `std` | JSON encoding of each log line | MIT OR Apache-2.0 |
-| thiserror | 2.0.21 | `std` | Error types with static text only | MIT OR Apache-2.0 |
+| thiserror | 2.0.24 | `std` | Error types with static text only | MIT OR Apache-2.0 |
 | jiff | 1.1.1 | `std` | `Timestamp` of records and events (§10) | Unlicense OR MIT |
 | prost | 0.14.6 | `derive`, `std` | Protobuf decode (ADR 0001) | Apache-2.0 |
 | prost-types, also build | 0.14.6 | `std` | `google.protobuf.Timestamp`; schema descriptors in `build.rs` | Apache-2.0 |
-| uuid | 1.29.3 | `std` | Typed connection ID (ADR 0002); run and connection IDs of the web reads | Apache-2.0 OR MIT |
+| uuid | 1.30.0 | `std` | Typed connection ID (ADR 0002); run and connection IDs of the web reads | Apache-2.0 OR MIT |
 | prost-build, build | 0.14.6 | none | Rust types of `crates/ingest/proto/` | Apache-2.0 |
 | protox, build and dev | 0.10.0 | none | `.proto` parser in Rust, no `protoc` | MIT OR Apache-2.0 |
 | proptest, dev | 1.12.0 | `std` | Property tests of the decode | MIT OR Apache-2.0 |
@@ -488,25 +488,25 @@ at the pin.
 
 | Package | Version | Package of the workspace | Use | Licence |
 | ------- | ------- | ------------------------ | --- | ------- |
-| typescript | 7.0.2 | root | `tsc` for every type check (§1) | Apache-2.0 |
+| typescript | 7.1.2 | root | `tsc` for every type check (§1) | Apache-2.0 |
 | typescript | 6.0.3 | `telemetry-web-api-client` (dev) | Compiler API for the generator only (§13) | Apache-2.0 |
-| oxlint, oxlint-tsgolint | 1.97.0, 7.0.2009 | root | Type-aware lint | MIT |
+| oxlint, oxlint-tsgolint | 1.99.0, 7.1.2000 | root | Type-aware lint | MIT |
 | prettier | 3.10.3 | root | Format | MIT |
 | vitest | 5.1.2 | root | Unit tests | MIT |
-| vite | 8.4.3 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
-| @vitejs/plugin-react | 6.3.1 | `telemetry-web-spa` (dev) | React transform | MIT |
-| maplibre-gl | 6.22.0 | `telemetry-web-spa` | Selected drive background and local map worker (ADR 0022) | BSD-3-Clause |
+| vite | 8.4.6 | root, `telemetry-web-spa` | SPA build; the peer of Vitest | MIT |
+| @vitejs/plugin-react | 6.4.0 | `telemetry-web-spa` (dev) | React transform | MIT |
+| maplibre-gl | 6.23.1 | `telemetry-web-spa` | Selected drive background and local map worker (ADR 0022) | BSD-3-Clause |
 | qrcode.react | 4.2.0 | `telemetry-web-spa` | Local SVG encoding of a one-use login link (ADR 0024) | ISC |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
-| @tanstack/react-router | 1.171.0 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
-| @tanstack/react-query | 5.108.7 | `telemetry-web-spa` | Server state and cache | MIT |
+| @tanstack/react-router | 1.172.1 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
+| @tanstack/react-query | 5.108.11 | `telemetry-web-spa` | Server state and cache | MIT |
 | zod | 4.6.7 | `telemetry-web-api-client` | Executed validation of responses and problem bodies | MIT |
 | @hey-api/openapi-ts | 0.99.0 | `telemetry-web-api-client` (dev) | Generation of the SDK, types, and Zod schemas | MIT |
-| @playwright/test | 1.66.0 | root, `telemetry-web-e2e` | Browser journeys with Chromium build 1259 (`browsers.json` of `playwright-core`) | Apache-2.0 |
+| @playwright/test | 1.66.1 | root, `telemetry-web-e2e` | Browser journeys with Chromium build 1260 (`browsers.json` of `playwright-core`) | Apache-2.0 |
 | @axe-core/playwright | 4.14.1 | `telemetry-web-e2e` | Accessibility checks in the journeys | MPL-2.0 (test only; the image holds no file of it) |
-| @types/react, @types/react-dom, @types/node | 19.3.3, 19.3.0, 26.6.12 | dev | Types; `@types/node` follows the Node 26 runtime | MIT |
+| @types/react, @types/react-dom, @types/node | 19.3.4, 19.3.0, 26.6.12 | dev | Types; `@types/node` follows the Node 26 runtime | MIT |
 
-Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.2 for
+Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.3 for
 `@hey-api/json-schema-ref-parser@1.4.4`, which pins js-yaml 4.2.0 with
 three high advisories (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
 GHSA-2883-xcg3-v3hh). It sets `cross-spawn` 7.1.2 for
@@ -515,7 +515,7 @@ Windows-only advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
 GHSA-w3gc-668g-rf8f). The same helper pins semver 7.8.4. Its scoped
 override selects 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
 `contract-check` verifies that the generated client stays the same.
-Remove each override when the generator selects at least js-yaml 4.3.2,
+Remove each override when the generator selects at least js-yaml 4.3.3,
 cross-spawn 7.1.1, or semver 7.8.6, respectively.
 
 Facts of the dependency tree:
@@ -653,7 +653,7 @@ an exception. Record each lasting exception as one row. No ADR is required.
 | §3, §14: Gitleaks 8.30.1 contains the brotli decoder of CVE-2026-111497 (CISA KEV) | A scan into archives, or another Gitleaks version, can run the decoder on fork input: a denial of service of the scan. Substitute evidence: The scan reads no archive content (depth 0); `scripts/gitleaks-guard.sh` in `checks` fails on the literal archive depth flag in any tracked file (also a binary one), on a `git grep` error, and on a version other than 8.30.1; ADR 0011 lists the known limits. Decision: ADR 0011. | A Gitleaks release with brotli 1.2.7 or later; any Gitleaks version change; a need to scan archives; or by 2027-01-25. |
 | §1, §14: runtime tests on linux/amd64 before merge | A Linux-only fault in the container, as PID 1, behind the Railway proxy, or in a test that needs Neon shows only after deployment. Substitute evidence: The Linux checks 1 to 6 of ADR 0001 ("To verify at first deployment"): CI, `image-check`, and the Railway checks of `docs/operations/ingest-release.md`. Open: check 3 on Railway, check 4, and check 5. Decision: ADR 0008. | Ends when the release records checks 1 to 5 and check 6 has CI evidence. Reassess on 2027-02-28 if open, and when CI can run the tests that need Neon. |
 | §14: build and test of the ingest image before merge | The Railway build, settings, proxy, and healthcheck are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head; the post-release checks and the recovery of `docs/operations/ingest-release.md`. Decision: ADR 0008. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
-| Web profile §2.1: TypeScript 6.0.3 for the generator | Two TypeScript versions in the lockfile; the generator runs on the older compiler API. Substitute evidence: Only `telemetry-web-api-client` resolves it (dev dependency, `pnpm why`); every type check runs TypeScript 7.0.2; `contract-check` compares the output. Decision: ADR 0010. | A Hey API release that supports TypeScript 7. |
+| Web profile §2.1: TypeScript 6.0.3 for the generator | Two TypeScript versions in the lockfile; the generator runs on the older compiler API. Substitute evidence: Only `telemetry-web-api-client` resolves it (dev dependency, `pnpm why`); every type check runs TypeScript 7.1.2; `contract-check` compares the output. Decision: ADR 0010. | A Hey API release that supports TypeScript 7. |
 | §1: `exactOptionalPropertyTypes` off for `packages/api-client/src/generated/` | The copied client runtime of Hey API is not checked with that one flag. Substitute evidence: Nothing edits the directory; `contract-check`; every other strict flag stays on; the facade and the SPA keep the flag and read the generated code only as declarations. Decision: ADR 0010. | A Hey API release whose runtime passes the flag. |
 | §3: no scan of the web builder images `node:<version>-trixie-slim` and `rust:<version>-slim-trixie` | A vulnerability in Node, npm, pnpm, or a builder Debian package that changes the SPA files or the server binary is not found by a scanner. Substitute evidence: The tags equal the pins of `mise.toml` and `rust-toolchain.toml` (`crates/server/tests/deployment.rs`); `deps` prints the newest tags; `pnpm audit` and the source scan cover the npm packages of the build; `vuln` allows only the binary and `web/dist` out of the builder stages; `image-check` runs the built image; manual KEV comparison. Decision: ADR 0010. | A scanner of the built image in CI; a builder-stage advisory in CISA KEV; a change of a builder image. |
 | §14: build and test of the web image before merge | The Railway build, settings, and healthcheck of `telemetry-web` are unverified before the merge. Substitute evidence: A green `image-check` job of the PR head (`image-check-web.sh`); the post-release checks and the recovery of `docs/operations/web-release.md`. Decision: ADR 0008, ADR 0010. | Railway documents its Dockerfile build, or the Railway builder can run before the merge. |
@@ -732,7 +732,7 @@ start with "CI" and the row "Test PostgreSQL image" for its pins.
 | Web base image | `debian:trixie-slim` | The same image as the ingest base; the build runs `apt-get upgrade`. The final stage installs no package. |
 | Web builder images | `node:26.15.1-trixie-slim` (SPA) and `rust:1.100.1-slim-trixie` (server) | Only `web/dist` and the server binary leave the stages (§13). |
 | Node.js | 26.15.1 (LTS), `mise.toml` and the web builder image | Build-time only; not a production runtime. |
-| pnpm | 12.29.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
+| pnpm | 12.31.0, `mise.toml`; `npm install -g` in the web builder image | `pnpm-workspace.yaml` sets `minimumReleaseAge: 1440`. |
 | Rust toolchain | 1.100.1, `rust-toolchain.toml` | Local, CI, and Railway builds. |
 | Railway TCP proxy | Assigned TCP endpoint to container port 4443 | The signed vehicle configuration uses the DNS name and external port of this installation. |
 | Railway container | Kernel `6.18.15+deb13-cloud-amd64`; `tcp_retries2` 15; Yama `ptrace_scope` 0; open files 1048576 soft and hard | Listeners `0.0.0.0:4443`, `0.0.0.0:8080`, `127.0.0.1:4444`, `127.0.0.1:5284`, `127.0.0.1:9090`. `railway ssh` (UID 0) cannot read `/proc/<pid>/environ` of UID 10001. Read again after a platform change. |
@@ -745,9 +745,9 @@ start with "CI" and the row "Test PostgreSQL image" for its pins.
 | Neon production compute | Fixed 0.25 CU (autoscaling minimum and maximum 0.25) | `suspend_timeout_seconds` 0 (5 minutes). No connection pool (ADR 0001, lead decision 3). |
 | PostgreSQL test database | Isolated Neon branch `test`, fixed 0.25 CU | Only for `test-neon` (ADR 0017). Holds no production data. At most 5 CU-hours each month (ADR 0002). |
 | CI runner image | GitHub-hosted `ubuntu-26.04`, x86_64 | GitHub updates the image within the label; the log of each job shows its version. |
-| CI mise | 2026.12.18 | `version` input of the mise action. Local mise is installed separately. |
+| CI mise | 2026.12.19 | `version` input of the mise action. Local mise is installed separately. |
 | CI action: checkout | `actions/checkout` v7.0.1, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | Full commit SHA. |
-| CI action: mise | `jdx/mise-action` v5.7.0, commit `c722c743dbd892aaee8cd40b27c07c71f159aa28` | Full commit SHA. |
+| CI action: mise | `jdx/mise-action` v5.7.1, commit `a5ec3d509d64a7ab52a24d42140b1d69468bb72d` | Full commit SHA. |
 | Test PostgreSQL image | `postgres:19.0-trixie`, index digest `sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8` | The one pin: `postgres_image` of the job `ci`, which the local test server reads too (`scripts/test-postgres.sh`); `linux/amd64` in CI, `linux/arm64` with Apple `container`, the platform of the machine with local Docker. The version of the Neon branch `test`. Not scanned (§13). |
 | Apple `container` | 1.7.1 on the macOS development machine; version 1 or later required | Runs the local test server on macOS. mise cannot pin it; `setup` checks it, and `deps` prints the installed version and the newest release. |
 | Docker on a Linux development machine | Not pinned; 29.8.2 verified | Runs the local test server when Apple `container` is not installed. |

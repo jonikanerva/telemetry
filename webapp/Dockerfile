@@ -31,7 +31,7 @@
 # both extend tsconfig.base.json.
 FROM node:26.15.1-trixie-slim AS web
 WORKDIR /build
-RUN npm install -g pnpm@12.29.0
+RUN npm install -g pnpm@12.31.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.base.json ./
 COPY packages packages
 COPY web web

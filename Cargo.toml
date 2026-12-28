@@ -17,16 +17,16 @@ serde_json ={ version = "1.0.157", default-features = false, features = ["std"] 
 socket2 = { version = "0.6.7", default-features = false, features = ["all"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs", "uuid"] }
 jiff-sqlx = { version = "1.0.0", default-features = false, features = ["postgres"] }
-thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
-tokio = { version = "1.54.2", default-features = false, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+thiserror = { version = "2.0.24", default-features = false, features = ["std"] }
+tokio = { version = "1.55.0", default-features = false, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std"] }
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = { version = "0.4.4", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 prost = { version = "0.14.6", default-features = false, features = ["derive", "std"] }
 prost-types = { version = "0.14.6", default-features = false, features = ["std"] }
-uuid = { version = "1.29.3", default-features = false, features = ["std"] }
+uuid = { version = "1.30.0", default-features = false, features = ["std"] }
 zeromq = { version = "0.7.0", default-features = false, features = ["tcp-transport", "tokio-runtime"] }
 # Web server only (crates/server). `crates/server/Cargo.toml` selects the
 # features of tower and tower-http.
