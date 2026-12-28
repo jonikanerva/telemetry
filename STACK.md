@@ -506,7 +506,7 @@ at the pin.
 | @axe-core/playwright | 4.14.1 | `telemetry-web-e2e` | Accessibility checks in the journeys | MPL-2.0 (test only; the image holds no file of it) |
 | @types/react, @types/react-dom, @types/node | 19.3.4, 19.3.0, 26.6.12 | dev | Types; `@types/node` follows the Node 26 runtime | MIT |
 
-Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.2 for
+Overrides: `pnpm-workspace.yaml` sets `js-yaml` 4.3.3 for
 `@hey-api/json-schema-ref-parser@1.4.4`, which pins js-yaml 4.2.0 with
 three high advisories (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
 GHSA-2883-xcg3-v3hh). It sets `cross-spawn` 7.1.2 for
@@ -515,7 +515,7 @@ Windows-only advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
 GHSA-w3gc-668g-rf8f). The same helper pins semver 7.8.4. Its scoped
 override selects 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
 `contract-check` verifies that the generated client stays the same.
-Remove each override when the generator selects at least js-yaml 4.3.2,
+Remove each override when the generator selects at least js-yaml 4.3.3,
 cross-spawn 7.1.1, or semver 7.8.6, respectively.
 
 Facts of the dependency tree:
