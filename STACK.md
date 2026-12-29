@@ -441,11 +441,11 @@ of the web server. A feature that only the web server uses is in
 | hyper | 1.13.1 | `client`, `http1`, `server` | HTTP/1 with a header read timeout; client of the metrics read | MIT |
 | hyper-util | 0.1.22 | `service`, `tokio` | Tokio and router adapters for hyper | MIT |
 | socket2 | 0.6.7 | `all` | TCP keep-alive on gate sockets (ADR 0001, gate rule 3) | MIT OR Apache-2.0 |
-| tokio | 1.55.0 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
+| tokio | 1.55.1 | `rt-multi-thread`, `net`, `signal`, `time`, `sync`, `macros`, `io-util`, `process` | Runtime, listeners, signals, deadlines, gate copy, child process; tests add `test-util` | MIT |
 | tracing | 0.1.45 | `std` | Structured log events | MIT |
 | tracing-subscriber | 0.3.24 | `fmt`, `std` | Subscriber and writer of the JSON formatter | MIT |
 | serde_json | 1.0.157 | `std` | JSON encoding of each log line | MIT OR Apache-2.0 |
-| thiserror | 2.0.24 | `std` | Error types with static text only | MIT OR Apache-2.0 |
+| thiserror | 2.0.27 | `std` | Error types with static text only | MIT OR Apache-2.0 |
 | jiff | 1.1.1 | `std` | `Timestamp` of records and events (§10) | Unlicense OR MIT |
 | prost | 0.14.6 | `derive`, `std` | Protobuf decode (ADR 0001) | Apache-2.0 |
 | prost-types, also build | 0.14.6 | `std` | `google.protobuf.Timestamp`; schema descriptors in `build.rs` | Apache-2.0 |
@@ -499,7 +499,7 @@ at the pin.
 | qrcode.react | 4.2.0 | `telemetry-web-spa` | Local SVG encoding of a one-use login link (ADR 0024) | ISC |
 | react, react-dom | 19.3.1 | `telemetry-web-spa` | UI | MIT |
 | @tanstack/react-router | 1.172.1 | `telemetry-web-spa` | Code-based routes and URL state | MIT |
-| @tanstack/react-query | 5.108.11 | `telemetry-web-spa` | Server state and cache | MIT |
+| @tanstack/react-query | 5.109.0 | `telemetry-web-spa` | Server state and cache | MIT |
 | zod | 4.6.7 | `telemetry-web-api-client` | Executed validation of responses and problem bodies | MIT |
 | @hey-api/openapi-ts | 0.99.0 | `telemetry-web-api-client` (dev) | Generation of the SDK, types, and Zod schemas | MIT |
 | @playwright/test | 1.66.1 | root, `telemetry-web-e2e` | Browser journeys with Chromium build 1260 (`browsers.json` of `playwright-core`) | Apache-2.0 |
